@@ -24,6 +24,10 @@ class Comment(Base, TimestampMixin):
         "LikeComment", back_populates="comment", cascade="all, delete-orphan"
     )
 
+    @property
+    def author(self) -> "User":
+        return self.user
+
     def __repr__(self) -> str:
         return (
             f"<Comment(id={self.id}, article_id={self.article_id}, "

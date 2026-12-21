@@ -1,6 +1,8 @@
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
 
+from core.schemas.common import AuthorBriefSchema
+
 
 class CommentCreate(BaseModel):
     model_config = ConfigDict(strict=True)
@@ -18,7 +20,10 @@ class CommentOut(BaseModel):
     content: str
     article_id: int
     user_id: int
+    author: AuthorBriefSchema
     created_at: datetime
+    like_count: int = 0
+    is_liked: bool = False
 
     class Config:
         from_attributes = True

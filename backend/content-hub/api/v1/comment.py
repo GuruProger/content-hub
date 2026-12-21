@@ -1,24 +1,88 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from api.auth.auth_config import (
+    get_current_auth_user,
+    get_current_auth_user_optional,
+)
 from core.models import db_helper, User
 from core.schemas.comment import CommentCreate, CommentOut, CommentUpdate
-from crud.comment import CommentManager
-from api.auth.auth_config import get_current_auth_user
+from core.schemas.pagination import Page
+from crud.comment import CommentManager, attach_comment_stats
 
 router = APIRouter(tags=["Comments"])
+
+
+@router.get("/article/{article_id:int}", response_model=Page[CommentOut])
+async def list_comments_by_article_endpoint(
+    article_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort_by: Literal["created_at"] = Query(default="created_at"),
+    order: Literal["asc", "desc"] = Query(default="asc"),
+    db: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
+):
+    manager = CommentManager(db)
+    comments, total = await manager.list_comments_by_article(
+        article_id,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    await attach_comment_stats(
+        db, comments, viewer_id=current_user.id if current_user else None
+    )
+    return Page[CommentOut](
+        items=comments, total=total, limit=limit, offset=offset
+    )
+
+
+@router.get("/user/{user_id:int}", response_model=Page[CommentOut])
+async def list_comments_by_user_endpoint(
+    user_id: int,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort_by: Literal["created_at"] = Query(default="created_at"),
+    order: Literal["asc", "desc"] = Query(default="asc"),
+    db: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
+):
+    manager = CommentManager(db)
+    comments, total = await manager.list_comments_by_user(
+        user_id,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    await attach_comment_stats(
+        db, comments, viewer_id=current_user.id if current_user else None
+    )
+    return Page[CommentOut](
+        items=comments, total=total, limit=limit, offset=offset
+    )
+
 
 @router.get("/{comment_id:int}", response_model=CommentOut)
 async def get_comment_endpoint(
     comment_id: int,
-    db: AsyncSession = Depends(db_helper.session_getter)
+    db: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
 ):
     manager = CommentManager(db)
     comment = await manager.get_comment(comment_id)
     if not comment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Comment not found"
+            detail="Comment not found",
         )
+    await attach_comment_stats(
+        db, [comment], viewer_id=current_user.id if current_user else None
+    )
     return comment
 
 
@@ -26,19 +90,20 @@ async def get_comment_endpoint(
 async def create_comment_endpoint(
     comment_in: CommentCreate,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     if current_user.id != comment_in.user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
+            detail="No access.",
         )
     manager = CommentManager(db)
     comment = await manager.create_comment(
         content=comment_in.content,
         article_id=comment_in.article_id,
-        user_id=comment_in.user_id
+        user_id=comment_in.user_id,
     )
+    await attach_comment_stats(db, [comment], viewer_id=current_user.id)
     return comment
 
 
@@ -47,21 +112,24 @@ async def update_comment_endpoint(
     comment_id: int,
     comment_update: CommentUpdate,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
     if not existing_comment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Comment not found"
+            detail="Comment not found",
         )
     if existing_comment.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
+            detail="No access.",
         )
-    updated_comment = await manager.update_comment(comment_id, comment_update.content)
+    updated_comment = await manager.update_comment(
+        comment_id, comment_update.content
+    )
+    await attach_comment_stats(db, [updated_comment], viewer_id=current_user.id)
     return updated_comment
 
 
@@ -69,38 +137,18 @@ async def update_comment_endpoint(
 async def delete_comment_endpoint(
     comment_id: int,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
     if not existing_comment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Comment not found"
+            detail="Comment not found",
         )
     if existing_comment.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
+            detail="No access.",
         )
     await manager.delete_comment(comment_id)
-
-
-@router.get("/article/{article_id:int}", response_model=list[CommentOut])
-async def list_comments_by_article_endpoint(
-    article_id: int,
-    db: AsyncSession = Depends(db_helper.session_getter)
-):
-    manager = CommentManager(db)
-    comments = await manager.list_comments_by_article(article_id)
-    return comments
-
-
-@router.get("/user/{user_id:int}", response_model=list[CommentOut])
-async def list_comments_by_user_endpoint(
-    user_id: int,
-    db: AsyncSession = Depends(db_helper.session_getter)
-):
-    manager = CommentManager(db)
-    comments = await manager.list_comments_by_user(user_id)
-    return comments

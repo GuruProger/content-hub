@@ -1,6 +1,7 @@
 import pytest
 import pytest_asyncio
 from typing import Any, AsyncGenerator
+from uuid import uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models.comment import Comment
@@ -125,7 +126,11 @@ async def test_list_comments_by_article(authorized_client, setup_test_user, setu
 
     list_resp = await authorized_client.get(f"/api/v1/comments/article/{setup_test_article.id}")
     assert list_resp.status_code == 200
-    contents = {c["content"] for c in list_resp.json()}
+    payload = list_resp.json()
+    assert payload["total"] == 2
+    assert payload["limit"] == 20
+    assert payload["offset"] == 0
+    contents = {c["content"] for c in payload["items"]}
     assert "Article Comment 1" in contents
     assert "Article Comment 2" in contents
 
@@ -143,7 +148,9 @@ async def test_list_comments_by_user(authorized_client, setup_test_user, setup_t
 
     list_resp = await authorized_client.get(f"/api/v1/comments/user/{setup_test_user.id}")
     assert list_resp.status_code == 200
-    contents = {c["content"] for c in list_resp.json()}
+    payload = list_resp.json()
+    assert payload["total"] == 2
+    contents = {c["content"] for c in payload["items"]}
     assert "User Comment 1" in contents
     assert "User Comment 2" in contents
 
@@ -175,3 +182,187 @@ async def test_create_comment_unknown_article_returns_404(
     )
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "Related object not found"
+
+
+async def _create_comment_user(async_client):
+    username = f"comment_user_{uuid4().hex[:8]}"
+    password = "test_password123"
+    data = {
+        "username": username,
+        "email": f"{username}@example.com",
+        "password": password,
+    }
+    create_resp = await async_client.post("/api/v1/users/", data=data)
+    assert create_resp.status_code == 201, create_resp.text
+    login_resp = await async_client.post(
+        "/jwt/login/", data={"username": username, "password": password}
+    )
+    assert login_resp.status_code == 200, login_resp.text
+    return create_resp.json()["id"], login_resp.json()["access_token"]
+
+
+@pytest.mark.asyncio
+async def test_comment_includes_author_and_like_stats(
+    async_client, setup_test_user, setup_test_article
+):
+    headers1 = {
+        "Authorization": f"Bearer "
+        + encode_jwt(
+            {
+                "sub": setup_test_user.username,
+                "username": setup_test_user.username,
+                "email": setup_test_user.email,
+            }
+        )
+    }
+    create_resp = await async_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": "Comment with stats",
+            "article_id": setup_test_article.id,
+            "user_id": setup_test_user.id,
+        },
+        headers=headers1,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()
+    assert created["author"] == {
+        "id": setup_test_user.id,
+        "username": setup_test_user.username,
+    }
+    assert created["like_count"] == 0
+    assert created["is_liked"] is False
+    comment_id = created["id"]
+
+    second_id, second_token = await _create_comment_user(async_client)
+    headers2 = {"Authorization": f"Bearer {second_token}"}
+    like_resp = await async_client.post(
+        "/api/v1/like_comments/",
+        json={"comment_id": comment_id, "user_id": second_id},
+        headers=headers2,
+    )
+    assert like_resp.status_code == 201, like_resp.text
+
+    anon_get = await async_client.get(f"/api/v1/comments/{comment_id}")
+    assert anon_get.status_code == 200
+    anon_data = anon_get.json()
+    assert anon_data["author"]["id"] == setup_test_user.id
+    assert anon_data["like_count"] == 1
+    assert anon_data["is_liked"] is False
+
+    liker_get = await async_client.get(
+        f"/api/v1/comments/{comment_id}", headers=headers2
+    )
+    assert liker_get.status_code == 200
+    assert liker_get.json()["like_count"] == 1
+    assert liker_get.json()["is_liked"] is True
+
+    article_list = await async_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}?offset=0&limit=100"
+    )
+    assert article_list.status_code == 200
+    payload = article_list.json()
+    item = next(c for c in payload["items"] if c["id"] == comment_id)
+    assert item["author"]["username"] == setup_test_user.username
+    assert item["like_count"] == 1
+
+    article_list_auth = await async_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}?limit=100",
+        headers=headers2,
+    )
+    item_auth = next(c for c in article_list_auth.json()["items"] if c["id"] == comment_id)
+    assert item_auth["is_liked"] is True
+
+    update_resp = await async_client.put(
+        f"/api/v1/comments/{comment_id}",
+        json={"content": "Updated with stats"},
+        headers=headers1,
+    )
+    assert update_resp.status_code == 200
+    updated = update_resp.json()
+    assert updated["author"]["id"] == setup_test_user.id
+    assert updated["like_count"] == 1
+    assert updated["is_liked"] is False
+
+
+@pytest.mark.asyncio
+async def test_comment_pagination_sorting_and_validation(
+    async_client, setup_test_user, setup_test_article
+):
+    headers = {
+        "Authorization": f"Bearer "
+        + encode_jwt(
+            {
+                "sub": setup_test_user.username,
+                "username": setup_test_user.username,
+                "email": setup_test_user.email,
+            }
+        )
+    }
+    comment_ids = []
+    for i in range(3):
+        resp = await async_client.post(
+            "/api/v1/comments/",
+            json={
+                "content": f"Sorted comment {i + 1}",
+                "article_id": setup_test_article.id,
+                "user_id": setup_test_user.id,
+            },
+            headers=headers,
+        )
+        assert resp.status_code == 201, resp.text
+        comment_ids.append(resp.json()["id"])
+
+    page = await async_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}?limit=2&offset=1"
+    )
+    assert page.status_code == 200
+    payload = page.json()
+    assert payload["total"] == 3
+    assert payload["limit"] == 2
+    assert payload["offset"] == 1
+    assert [c["id"] for c in payload["items"]] == sorted(comment_ids)[1:3]
+
+    desc = await async_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}?order=desc&limit=100"
+    )
+    assert [c["id"] for c in desc.json()["items"]] == sorted(
+        comment_ids, reverse=True
+    )
+
+    by_user = await async_client.get(
+        f"/api/v1/comments/user/{setup_test_user.id}?limit=100"
+    )
+    assert by_user.status_code == 200
+    assert by_user.json()["total"] == 3
+
+    beyond = await async_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}?limit=2&offset=10"
+    )
+    assert beyond.json()["items"] == []
+    assert beyond.json()["total"] == 3
+
+    invalid_urls = [
+        f"/api/v1/comments/article/{setup_test_article.id}?limit=0",
+        f"/api/v1/comments/article/{setup_test_article.id}?limit=101",
+        f"/api/v1/comments/article/{setup_test_article.id}?offset=-1",
+        f"/api/v1/comments/article/{setup_test_article.id}?sort_by=unknown",
+        f"/api/v1/comments/article/{setup_test_article.id}?order=up",
+        f"/api/v1/comments/user/{setup_test_user.id}?limit=0",
+        f"/api/v1/comments/user/{setup_test_user.id}?sort_by=unknown",
+    ]
+    for url in invalid_urls:
+        resp = await async_client.get(url)
+        assert resp.status_code == 422, f"{url} returned {resp.status_code}: {resp.text}"
+
+
+@pytest.mark.asyncio
+async def test_comment_list_rejects_invalid_bearer(
+    async_client, setup_test_article
+):
+    resp = await async_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}",
+        headers={"Authorization": "Bearer not-a-jwt"},
+    )
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Invalid token"
