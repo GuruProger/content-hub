@@ -1,3 +1,4 @@
+from datetime import timedelta
 from jwt.exceptions import InvalidTokenError
 from fastapi import Depends, HTTPException, status, APIRouter
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
@@ -7,8 +8,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import auth_utils as auth_utils
+from core.config import settings
 from core.models.user import AccountStatus, User
-from api.auth.schemas import UserCreateInput, Token, UserLoginInput
+from api.auth.schemas import (
+    RefreshTokenRequest,
+    UserCreateInput,
+    Token,
+    UserLoginInput,
+)
 from core.models.db_helper import db_helper
 
 session_getter = db_helper.session_getter
@@ -19,13 +26,15 @@ oauth2_scheme = OAuth2PasswordBearer(
 )
 
 security = HTTPBearer(auto_error=True)
+security_optional = HTTPBearer(auto_error=False)
 
 router = APIRouter(prefix="/jwt", tags=["JWT"])
 
 dummy_user = User(
-    id = 456,
+    id=456,
     username="duumy",
-    email = "dummy@gmail.com",
+    email="dummy@gmail.com",
+    status=AccountStatus.ACTIVE,
 )
 
 
@@ -54,10 +63,7 @@ async def validate_auth_user(
     return user
 
 
-async def get_token_payload(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-) -> dict:
-    token = credentials.credentials
+async def _decode_access_payload(token: str) -> dict:
     try:
         payload = auth_utils.decode_jwt(token=token)
     except InvalidTokenError:
@@ -65,12 +71,31 @@ async def get_token_payload(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token",
         )
+    if payload.get("type") != "access":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+        )
     return payload
 
 
-async def get_current_auth_user(
-    payload: dict = Depends(get_token_payload),
-    session: AsyncSession = Depends(session_getter),
+async def get_token_payload(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+) -> dict:
+    return await _decode_access_payload(credentials.credentials)
+
+
+async def get_token_payload_optional(
+    credentials: HTTPAuthorizationCredentials | None = Depends(security_optional),
+) -> dict | None:
+    if credentials is None:
+        return None
+    return await _decode_access_payload(credentials.credentials)
+
+
+async def _get_active_user_from_payload(
+    payload: dict,
+    session: AsyncSession,
 ) -> User:
     username: str | None = payload.get("sub")
     if not username:
@@ -95,6 +120,45 @@ async def get_current_auth_user(
     return user
 
 
+async def get_current_auth_user(
+    payload: dict = Depends(get_token_payload),
+    session: AsyncSession = Depends(session_getter),
+) -> User:
+    return await _get_active_user_from_payload(payload, session)
+
+
+async def get_current_auth_user_optional(
+    payload: dict | None = Depends(get_token_payload_optional),
+    session: AsyncSession = Depends(session_getter),
+) -> User | None:
+    if payload is None:
+        return None
+    return await _get_active_user_from_payload(payload, session)
+
+
+def create_token_pair(user: User) -> Token:
+    access_token = auth_utils.encode_jwt(
+        {
+            "sub": user.username,
+            "username": user.username,
+            "email": user.email,
+        },
+        expire_minutes=settings.access_token_expire_minutes,
+        token_type="access",
+    )
+    refresh_token = auth_utils.encode_jwt(
+        {"sub": user.username},
+        expire_timedelta=timedelta(days=settings.refresh_token_expire_days),
+        token_type="refresh",
+    )
+    return Token(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        token_type="Bearer",
+        expires_in=settings.access_token_expire_minutes * 60,
+    )
+
+
 @router.post("/login/", response_model=Token)
 async def auth_user_jwt(
     form_data: OAuth2PasswordRequestForm = Depends(),
@@ -111,16 +175,40 @@ async def auth_user_jwt(
             detail="Incorrect username or password",
         )
     user = await validate_auth_user(user_login, session)
-    jwt_payload = {
-        "sub": user.username,
-        "username": user.username,
-        "email": user.email,
-    }
-    token = auth_utils.encode_jwt(jwt_payload)
-    return Token(
-        access_token=token,
-        token_type="Bearer",
-    )
+    return create_token_pair(user)
+
+
+@router.post("/refresh/", response_model=Token)
+async def refresh_token_endpoint(
+    token_in: RefreshTokenRequest,
+    session: AsyncSession = Depends(session_getter),
+) -> Token:
+    try:
+        payload = auth_utils.decode_jwt(token=token_in.refresh_token)
+    except InvalidTokenError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+    if payload.get("type") != "refresh":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+    username = payload.get("sub")
+    if not username:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+    result = await session.execute(select(User).where(User.username == username))
+    user = result.scalar_one_or_none()
+    if not user or user.status != AccountStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
+    return create_token_pair(user)
 
 
 @router.get("/users/me/")
@@ -157,13 +245,8 @@ async def register_user(
         )
         session.add(new_user)
         await session.commit()
-        jwt_payload = {
-            "sub": new_user.username,
-            "username": new_user.username,
-            "email": new_user.email,
-        }
-        token = auth_utils.encode_jwt(jwt_payload)
-        return Token(access_token=token, token_type="Bearer")
+        await session.refresh(new_user)
+        return create_token_pair(new_user)
     except IntegrityError:
         await session.rollback()
         raise HTTPException(

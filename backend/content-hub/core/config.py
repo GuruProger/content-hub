@@ -27,6 +27,15 @@ if env_path.stat().st_size == 0:  # env is empty
 
 load_dotenv(env_path)
 
+DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
+
+
+def parse_cors_origins(raw: str | None) -> list[str]:
+    """Parse a comma-separated CORS origins string into a clean list."""
+    if not raw:
+        return []
+    return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
 
 class RunConfig(BaseModel):
     """Configuration for running the application"""
@@ -85,7 +94,6 @@ class AuthJWT(BaseModel):
     private_key_path: Path = BASE_DIR / "keys" / "jwt-private.pem"
     public_key_path: Path = BASE_DIR / "keys" / "jwt-public.pem"
     algorithm: str = "RS256"
-    access_token_expire_minutes: int = 10
 
 
 class ArticleConfig(BaseModel):
@@ -103,6 +111,13 @@ class Settings(BaseSettings):
     auth_jwt: AuthJWT = AuthJWT()  # JWT authentication configuration
     article: ArticleConfig = ArticleConfig()  # Article-related configuration
     disable_auth: bool = False
+    cors_origins: str = DEFAULT_CORS_ORIGINS
+    access_token_expire_minutes: int = 10
+    refresh_token_expire_days: int = 7
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        return parse_cors_origins(self.cors_origins)
 
 
 settings = Settings()

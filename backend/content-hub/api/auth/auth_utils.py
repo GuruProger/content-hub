@@ -17,10 +17,15 @@ def encode_jwt(
     payload: dict,
     private_key: str = settings.auth_jwt.private_key_path.read_text(),
     algorithm: str = settings.auth_jwt.algorithm,
-    expire_minutes: int = settings.auth_jwt.access_token_expire_minutes,
+    expire_minutes: int | None = None,
     expire_timedelta: timedelta | None = None,
+    token_type: str | None = "access",
 ) -> str:
+    if expire_minutes is None:
+        expire_minutes = settings.access_token_expire_minutes
     to_encode = payload.copy()
+    if token_type is not None:
+        to_encode["type"] = token_type
     now = datetime.now(timezone.utc)
     if expire_timedelta:
         expire = now + expire_timedelta

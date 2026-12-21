@@ -44,7 +44,9 @@ async def test_login_user(async_client, setup_test_user: User):
     assert response.status_code == 200
     response_data = response.json()
     assert "access_token" in response_data
+    assert "refresh_token" in response_data
     assert response_data["token_type"] == "Bearer"
+    assert response_data["expires_in"] > 0
 
 
 @pytest.mark.asyncio
@@ -81,7 +83,9 @@ async def test_register_successful(async_client):
     assert response.status_code == 201, f"First registration failed: {response.text}"
     resp_data = response.json()
     assert "access_token" in resp_data
+    assert "refresh_token" in resp_data
     assert resp_data["token_type"] == "Bearer"
+    assert resp_data["expires_in"] > 0
 
 
 @pytest.mark.asyncio
@@ -151,6 +155,17 @@ async def test_inactive_user_cannot_login_or_use_token(async_client, get_async_s
             headers={"Authorization": f"Bearer {token}"},
         )
         assert me_response.status_code == 401, me_response.text
+
+        refresh_token = encode_jwt(
+            {"sub": username},
+            token_type="refresh",
+        )
+        refresh_response = await async_client.post(
+            "/jwt/refresh/",
+            json={"refresh_token": refresh_token},
+        )
+        assert refresh_response.status_code == 401
+        assert refresh_response.json()["detail"] == "Invalid refresh token"
     finally:
         async with get_async_session as session:
             user = await session.get(User, user_id)
@@ -170,6 +185,81 @@ async def test_register_username_too_long(async_client):
         },
     )
     assert response.status_code == 422, response.text
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_flow(async_client, setup_test_user):
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={
+            "username": setup_test_user.username,
+            "password": "test_password",
+        },
+    )
+    assert login_response.status_code == 200
+    tokens = login_response.json()
+
+    refresh_response = await async_client.post(
+        "/jwt/refresh/",
+        json={"refresh_token": tokens["refresh_token"]},
+    )
+    assert refresh_response.status_code == 200, refresh_response.text
+    new_tokens = refresh_response.json()
+    assert new_tokens["access_token"]
+    assert new_tokens["refresh_token"]
+    assert new_tokens["expires_in"] > 0
+
+    me_response = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {new_tokens['access_token']}"},
+    )
+    assert me_response.status_code == 200
+
+    # Access token cannot be used at the refresh endpoint.
+    wrong_type_refresh = await async_client.post(
+        "/jwt/refresh/",
+        json={"refresh_token": tokens["access_token"]},
+    )
+    assert wrong_type_refresh.status_code == 401
+    assert wrong_type_refresh.json()["detail"] == "Invalid refresh token"
+
+    # Refresh token cannot be used as an access token.
+    wrong_type_access = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {tokens['refresh_token']}"},
+    )
+    assert wrong_type_access.status_code == 401
+    assert wrong_type_access.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_token_without_type_is_rejected(async_client, setup_test_user):
+    from api.auth.auth_utils import encode_jwt
+
+    token = encode_jwt(
+        {
+            "sub": setup_test_user.username,
+            "username": setup_test_user.username,
+            "email": setup_test_user.email,
+        },
+        token_type=None,
+    )
+    response = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_refresh_with_malformed_token_returns_401(async_client):
+    response = await async_client.post(
+        "/jwt/refresh/",
+        json={"refresh_token": "not-a-jwt"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid refresh token"
 
 
 @pytest.mark.asyncio

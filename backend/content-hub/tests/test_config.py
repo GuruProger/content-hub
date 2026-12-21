@@ -1,0 +1,39 @@
+from core.config import DEFAULT_CORS_ORIGINS, Settings, parse_cors_origins
+
+
+def test_parse_cors_origins_splits_and_strips():
+    assert parse_cors_origins(
+        "http://localhost:3000, https://app.example.com ,, "
+    ) == ["http://localhost:3000", "https://app.example.com"]
+
+
+def test_parse_cors_origins_empty_values():
+    assert parse_cors_origins("") == []
+    assert parse_cors_origins(None) == []
+    assert parse_cors_origins(" , , ") == []
+
+
+def test_default_cors_origins():
+    assert parse_cors_origins(DEFAULT_CORS_ORIGINS) == [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+
+
+def test_token_ttl_defaults():
+    assert Settings.model_fields["access_token_expire_minutes"].default == 10
+    assert Settings.model_fields["refresh_token_expire_days"].default == 7
+
+
+def test_settings_override_cors_and_ttl():
+    custom = Settings(
+        cors_origins=" https://one.example.com , https://two.example.com ",
+        access_token_expire_minutes=15,
+        refresh_token_expire_days=2,
+    )
+    assert custom.cors_origins_list == [
+        "https://one.example.com",
+        "https://two.example.com",
+    ]
+    assert custom.access_token_expire_minutes == 15
+    assert custom.refresh_token_expire_days == 2
