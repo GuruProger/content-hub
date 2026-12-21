@@ -7,9 +7,33 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.auth.auth_utils import hash_password
 from core.models import User
 from core.models.user import AccountStatus
-from core.schemas.user import UserCreateSchema, UserUpdateSchema
+from core.schemas.user import (
+    UserCreateSchema,
+    UserPublicSchema,
+    UserUpdateSchema,
+)
 from utils.decorators import user_error_handler
 from utils.user_utils import process_avatar, get_user_by_id
+
+
+def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSchema:
+    """Serialize a user without mutating the ORM instance."""
+    avatar = user.avatar
+    if isinstance(avatar, (bytes, bytearray)):
+        avatar = bool(avatar) if avatar_as_bool else base64.b64encode(avatar).decode("utf-8")
+    elif avatar is not None:
+        avatar = bool(avatar) if avatar_as_bool else avatar
+
+    return UserPublicSchema(
+        id=user.id,
+        username=user.username,
+        bio=user.bio,
+        created_at=user.created_at,
+        rating=user.rating,
+        is_admin=user.is_admin,
+        avatar=avatar,
+        status=user.status,
+    )
 
 
 @user_error_handler
@@ -46,34 +70,17 @@ async def create_user(
     session.add(user)
     await session.commit()
     await session.refresh(user)
-    user.avatar = bool(user.avatar)
     return user
 
 
 @user_error_handler
 async def get_user(session: AsyncSession, user_id: int) -> Type[User]:
     """
-    Retrieves a user by their unique identifier with avatar handling.
-
-    This function fetches a complete user profile and processes the avatar:
-    - Converts binary avatar data to base64 string when present
-    - Maintains None for absent avatars
-
-    Args:
-        session: Async database session for operations.
-        user_id: Unique identifier of the target user.
-
-    Returns:
-        User: The requested user object with processed avatar data.
-
-    Note:
-        The avatar is returned as base64-encoded string when present,
-        making it ready for API responses.
+    Retrieves a user by their unique identifier without mutating the ORM
+    instance. Avatar encoding is done by ``serialize_user`` at the response
+    boundary.
     """
-    user = await get_user_by_id(session, user_id)
-    if user.avatar:
-        user.avatar = base64.b64encode(user.avatar).decode("utf-8")
-    return user
+    return await get_user_by_id(session, user_id)
 
 
 @user_error_handler
@@ -120,7 +127,6 @@ async def update_user(
 
     await session.commit()
     await session.refresh(user)
-    user.avatar = bool(user.avatar)
     return user
 
 

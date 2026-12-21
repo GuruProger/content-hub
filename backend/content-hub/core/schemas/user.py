@@ -30,14 +30,16 @@ class UserUpdateSchema(BaseModel):
     password: str | None = Field(None, min_length=8, max_length=30)
 
 
-class UserReadSchema(UserBaseSchema):
-    """Schema for reading user information, includes additional fields."""
+class UserPublicSchema(BaseModel):
+    """Public user response schema (no email)."""
 
     id: int
+    username: str
+    bio: str | None = None
     created_at: datetime
     rating: int
     is_admin: bool
-    avatar: bytes | bool | None
+    avatar: str | bool | None
     status: AccountStatus
 
     class Config:

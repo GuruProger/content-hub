@@ -79,10 +79,10 @@ async def process_avatar(
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"loc": "avatar", "msg": f"Error processing image: {str(e)}"},
+            detail={"loc": "avatar", "msg": "Error processing image"},
         )
     finally:
         await avatar.close()

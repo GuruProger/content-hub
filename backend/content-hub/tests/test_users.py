@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
-from core.schemas.user import UserReadSchema
+from core.schemas.user import UserPublicSchema
 from .conftest import async_client
 
 from core.models import User
@@ -85,11 +85,11 @@ class TestUserAPI:
         assert response.status_code == 201
 
         response_data = response.json()
-        user_schema = UserReadSchema(**response_data)
+        user_schema = UserPublicSchema(**response_data)
 
         # Assert all fields match expected values
         assert user_schema.username == user_data["username"]
-        assert user_schema.email == user_data["email"]
+        assert "email" not in response_data
         assert user_schema.bio == user_data["bio"]
         assert user_schema.rating == 0  # Default rating should be 0
         assert user_schema.is_admin is False  # New user shouldn't be admin
@@ -169,7 +169,7 @@ class TestUserAPI:
         response_data = response.json()
         assert response_data["id"] == user_id
         assert response_data["username"] == user_data["username"]
-        assert response_data["email"] == user_data["email"]
+        assert "email" not in response_data
 
     @pytest.mark.asyncio
     async def test_get_nonexistent_user(self, async_client):
@@ -209,8 +209,43 @@ class TestUserAPI:
         assert response.status_code == 200, f"Response: {response.text}"
         response_data = response.json()
         assert response_data["username"] == new_data["username"]
-        assert response_data["email"] == new_data["email"]
+        assert "email" not in response_data
         assert response_data["bio"] == new_data["bio"]
+
+    @pytest.mark.asyncio
+    async def test_patch_text_preserves_avatar(self, async_client, user_data: dict, avatar_file):
+        """Text-only PATCH must not corrupt stored avatar bytes."""
+        with open(avatar_file, "rb") as avatar:
+            create_response = await async_client.post(
+                BASE_URL,
+                files=[
+                    ("username", (None, user_data["username"])),
+                    ("email", (None, user_data["email"])),
+                    ("password", (None, user_data["password"])),
+                    ("avatar", (avatar_file.name, avatar, "image/jpg")),
+                ],
+            )
+        assert create_response.status_code == 201, create_response.text
+        user_id = create_response.json()["id"]
+
+        get_before = await async_client.get(f"{BASE_URL}{user_id}")
+        assert get_before.status_code == 200
+        avatar_before = get_before.json()["avatar"]
+        assert isinstance(avatar_before, str) and avatar_before
+
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
+        headers = {"Authorization": f"Bearer {token}"}
+        patch_response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={"bio": "Updated bio only"},
+            headers=headers,
+        )
+        assert patch_response.status_code == 200, patch_response.text
+        assert patch_response.json()["avatar"] is True
+
+        get_after = await async_client.get(f"{BASE_URL}{user_id}")
+        assert get_after.status_code == 200
+        assert get_after.json()["avatar"] == avatar_before
 
     @pytest.mark.asyncio
     async def test_update_user_avatar(self, async_client, user_data: dict, avatar_file):

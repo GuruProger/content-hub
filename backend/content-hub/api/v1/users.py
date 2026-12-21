@@ -6,14 +6,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from core.models import User, db_helper
-from core.schemas.user import UserCreateSchema, UserReadSchema, UserUpdateSchema
+from core.schemas.user import (
+    UserCreateSchema,
+    UserPublicSchema,
+    UserUpdateSchema,
+)
 from crud import users as users_crud
 from api.auth.auth_config import get_current_auth_user
 
 router = APIRouter(tags=["Users"])
 
 
-@router.post("/", response_model=UserReadSchema, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=UserPublicSchema, status_code=status.HTTP_201_CREATED)
 async def create_user_endpoint(
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
     username: str = Form(..., max_length=50),
@@ -21,29 +25,30 @@ async def create_user_endpoint(
     bio: str | None = Form(None, max_length=1000),
     password: str = Form(..., min_length=8, max_length=30),
     avatar: UploadFile | None = None,
-) -> User | str:
-
-    return await users_crud.create_user(
+) -> UserPublicSchema:
+    user = await users_crud.create_user(
         session=session,
         user_create=UserCreateSchema(
             username=username, email=email, bio=bio, password=password
         ),
         avatar=avatar,
     )
+    return users_crud.serialize_user(user, avatar_as_bool=True)
 
 
-@router.get("/{user_id}", response_model=UserReadSchema)
+@router.get("/{user_id}", response_model=UserPublicSchema)
 async def get_user_endpoint(
     user_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
-) -> Type[User]:
-    return await users_crud.get_user(
+) -> UserPublicSchema:
+    user = await users_crud.get_user(
         session=session,
         user_id=user_id,
     )
+    return users_crud.serialize_user(user)
 
 
-@router.patch("/{user_id}", response_model=UserReadSchema)
+@router.patch("/{user_id}", response_model=UserPublicSchema)
 async def update_user_endpoint(
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
     user_id: int,
@@ -53,7 +58,7 @@ async def update_user_endpoint(
     password: str | None = Form(None, min_length=8, max_length=30),
     avatar: UploadFile | None = None,
     current_user: User = Depends(get_current_auth_user)
-) -> Type[User]:
+) -> UserPublicSchema:
     if current_user.id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -65,7 +70,7 @@ async def update_user_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access for editing"
         )
-    return await users_crud.update_user(
+    updated_user = await users_crud.update_user(
         session=session,
         user_id=user_id,
         user_update=UserUpdateSchema(
@@ -76,6 +81,7 @@ async def update_user_endpoint(
         ),
         avatar=avatar,
     )
+    return users_crud.serialize_user(updated_user, avatar_as_bool=True)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
