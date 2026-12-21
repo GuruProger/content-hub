@@ -814,6 +814,13 @@ async def test_public_article_endpoints_reject_invalid_bearer(
     assert suggested.status_code == 401
     assert suggested.json()["detail"] == "Invalid token"
 
+    malformed = {"Authorization": "Basic dXNlcjpwYXNz"}
+    malformed_resp = await async_client.get(
+        f"{BASE_URL}{article_id}", headers=malformed
+    )
+    assert malformed_resp.status_code == 401
+    assert malformed_resp.json()["detail"] == "Invalid token"
+
 
 @pytest.mark.asyncio
 async def test_article_pagination_sorting_and_validation(

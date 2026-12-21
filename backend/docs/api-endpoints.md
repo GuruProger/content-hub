@@ -41,7 +41,7 @@ On these endpoints:
 |---------|----------|
 | No `Authorization` header | Anonymous request (`is_liked` is `false`, draft visibility is non-owner) |
 | Valid access token | Request is evaluated as that user (`is_liked`, own drafts) |
-| Invalid/expired/wrong-type/untyped Bearer token | `401 {"detail": "Invalid token"}` |
+| Invalid/expired/wrong-type/untyped Bearer token, or a non-Bearer `Authorization` header | `401 {"detail": "Invalid token"}` |
 | Token for inactive user | `401 {"detail": "Inactive user"}` |
 | Token for missing user | `401 {"detail": "Invalid token"}` |
 

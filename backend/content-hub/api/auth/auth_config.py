@@ -1,6 +1,6 @@
 from datetime import timedelta
 from jwt.exceptions import InvalidTokenError
-from fastapi import Depends, HTTPException, status, APIRouter
+from fastapi import Depends, HTTPException, Request, status, APIRouter
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -86,9 +86,17 @@ async def get_token_payload(
 
 
 async def get_token_payload_optional(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(security_optional),
 ) -> dict | None:
     if credentials is None:
+        # Absent Authorization header means anonymous, but a malformed or
+        # non-Bearer Authorization header must be rejected rather than ignored.
+        if request.headers.get("authorization") is not None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid token",
+            )
         return None
     return await _decode_access_payload(credentials.credentials)
 
@@ -231,11 +239,15 @@ async def auth_user_check_info(
     }
 
 
-@router.post("/register/", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register/",
+    response_model=Token,
+    status_code=status.HTTP_201_CREATED,
+)
 async def register_user(
     user_data: UserCreateInput,
     session: AsyncSession = Depends(session_getter),
-):
+) -> Token:
     try:
         hashed_password = auth_utils.hash_password(user_data.password)
         new_user = User(
