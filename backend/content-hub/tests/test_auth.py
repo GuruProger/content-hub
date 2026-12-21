@@ -253,6 +253,57 @@ async def test_token_without_type_is_rejected(async_client, setup_test_user):
 
 
 @pytest.mark.asyncio
+async def test_expired_access_token_is_rejected(async_client, setup_test_user):
+    from api.auth.auth_utils import encode_jwt
+
+    token = encode_jwt(
+        {
+            "sub": setup_test_user.username,
+            "username": setup_test_user.username,
+            "email": setup_test_user.email,
+        },
+        expire_minutes=-1,
+    )
+    response = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_expired_and_untyped_refresh_tokens_are_rejected(
+    async_client, setup_test_user
+):
+    from datetime import timedelta
+
+    from api.auth.auth_utils import encode_jwt
+
+    expired = encode_jwt(
+        {"sub": setup_test_user.username},
+        expire_timedelta=timedelta(seconds=-1),
+        token_type="refresh",
+    )
+    expired_response = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": expired}
+    )
+    assert expired_response.status_code == 401
+    assert expired_response.json()["detail"] == "Invalid refresh token"
+
+    untyped = encode_jwt(
+        {"sub": setup_test_user.username},
+        expire_timedelta=timedelta(days=1),
+        token_type=None,
+    )
+    untyped_response = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": untyped}
+    )
+    assert untyped_response.status_code == 401
+    assert untyped_response.json()["detail"] == "Invalid refresh token"
+
+
+@pytest.mark.asyncio
 async def test_refresh_with_malformed_token_returns_401(async_client):
     response = await async_client.post(
         "/jwt/refresh/",
