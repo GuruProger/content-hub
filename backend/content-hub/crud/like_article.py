@@ -1,8 +1,26 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from core.models.like_article import LikeArticle
+
+
+LIKE_ARTICLE_SORT_COLUMNS = {"created_at": LikeArticle.created_at}
+
+
+def _apply_like_article_ordering(query, sort_by: str, order: str):
+    column = LIKE_ARTICLE_SORT_COLUMNS[sort_by]
+    if order == "desc":
+        return query.order_by(
+            column.desc(),
+            LikeArticle.article_id.desc(),
+            LikeArticle.user_id.desc(),
+        )
+    return query.order_by(
+        column.asc(),
+        LikeArticle.article_id.asc(),
+        LikeArticle.user_id.asc(),
+    )
 
 
 class LikeManager:
@@ -39,12 +57,38 @@ class LikeManager:
             await self.db_session.delete(like)
             await self.db_session.commit()
 
-    async def list_likes_by_article(self, article_id: int) -> list[LikeArticle]:
-        query = select(LikeArticle).filter(LikeArticle.article_id == article_id)
+    async def list_likes_by_article(
+        self,
+        article_id: int,
+        sort_by: str = "created_at",
+        order: str = "desc",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[LikeArticle], int]:
+        base = select(LikeArticle).filter(LikeArticle.article_id == article_id)
+        total = (
+            await self.db_session.execute(
+                select(func.count()).select_from(base.subquery())
+            )
+        ).scalar_one()
+        query = _apply_like_article_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)
-        return list(result.scalars().all())
+        return list(result.scalars().all()), total
 
-    async def list_likes_by_user(self, user_id: int) -> list[LikeArticle]:
-        query = select(LikeArticle).filter(LikeArticle.user_id == user_id)
+    async def list_likes_by_user(
+        self,
+        user_id: int,
+        sort_by: str = "created_at",
+        order: str = "desc",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[LikeArticle], int]:
+        base = select(LikeArticle).filter(LikeArticle.user_id == user_id)
+        total = (
+            await self.db_session.execute(
+                select(func.count()).select_from(base.subquery())
+            )
+        ).scalar_one()
+        query = _apply_like_article_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)
-        return list(result.scalars().all())
+        return list(result.scalars().all()), total

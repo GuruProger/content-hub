@@ -160,7 +160,9 @@ async def test_list_likes_by_article(authorized_client, setup_test_article, setu
     assert resp2.status_code == 201, f"Response: {resp2.text}"
     list_resp = await authorized_client.get(f"/api/v1/like_articles/article/{setup_test_article.id}")
     assert list_resp.status_code == 200, f"Listing likes for article failed: {list_resp.text}"
-    data = list_resp.json()
+    payload = list_resp.json()
+    assert payload["total"] == 2
+    data = payload["items"]
     user_ids = {item.get("user_id") for item in data}
     assert setup_test_user.id in user_ids
     assert setup_second_user.id in user_ids
@@ -190,7 +192,9 @@ async def test_list_likes_by_user(authorized_client, setup_test_user, get_async_
     assert resp2.status_code == 201, f"Response: {resp2.text}"
     list_resp = await authorized_client.get(f"/api/v1/like_articles/user/{setup_test_user.id}")
     assert list_resp.status_code == 200, f"Listing likes for user failed: {list_resp.text}"
-    data = list_resp.json()
+    payload = list_resp.json()
+    assert payload["total"] == 2
+    data = payload["items"]
     article_ids = {item.get("article_id") for item in data}
     assert article1.id in article_ids
     assert article2.id in article_ids
@@ -209,3 +213,80 @@ async def test_create_like_unknown_article_returns_404(authorized_client, setup_
     )
     assert response.status_code == 404, response.text
     assert response.json()["detail"] == "Related object not found"
+
+
+@pytest.mark.asyncio
+async def test_like_article_list_pagination_sorting_and_validation(
+    async_client, setup_test_article, setup_test_user, setup_second_user
+):
+    token1 = encode_jwt(
+        {
+            "sub": setup_test_user.username,
+            "username": setup_test_user.username,
+            "email": setup_test_user.email,
+        }
+    )
+    token2 = encode_jwt(
+        {
+            "sub": setup_second_user.username,
+            "username": setup_second_user.username,
+            "email": setup_second_user.email,
+        }
+    )
+    headers1 = {"Authorization": f"Bearer {token1}"}
+    headers2 = {"Authorization": f"Bearer {token2}"}
+    for user_id, headers in (
+        (setup_test_user.id, headers1),
+        (setup_second_user.id, headers2),
+    ):
+        resp = await async_client.post(
+            "/api/v1/like_articles/",
+            json={"article_id": setup_test_article.id, "user_id": user_id},
+            headers=headers,
+        )
+        assert resp.status_code == 201, resp.text
+
+    page = await async_client.get(
+        f"/api/v1/like_articles/article/{setup_test_article.id}?limit=1&offset=1"
+    )
+    assert page.status_code == 200
+    payload = page.json()
+    assert payload["total"] == 2
+    assert payload["limit"] == 1
+    assert payload["offset"] == 1
+    assert len(payload["items"]) == 1
+
+    desc = await async_client.get(
+        f"/api/v1/like_articles/article/{setup_test_article.id}?order=desc&limit=100"
+    )
+    asc = await async_client.get(
+        f"/api/v1/like_articles/article/{setup_test_article.id}?order=asc&limit=100"
+    )
+    desc_users = [i["user_id"] for i in desc.json()["items"]]
+    asc_users = [i["user_id"] for i in asc.json()["items"]]
+    assert desc_users == list(reversed(asc_users))
+
+    by_user = await async_client.get(
+        f"/api/v1/like_articles/user/{setup_test_user.id}?limit=100"
+    )
+    assert by_user.status_code == 200
+    assert by_user.json()["total"] == 1
+
+    beyond = await async_client.get(
+        f"/api/v1/like_articles/article/{setup_test_article.id}?limit=1&offset=10"
+    )
+    assert beyond.json()["items"] == []
+    assert beyond.json()["total"] == 2
+
+    invalid_urls = [
+        f"/api/v1/like_articles/article/{setup_test_article.id}?limit=0",
+        f"/api/v1/like_articles/article/{setup_test_article.id}?limit=101",
+        f"/api/v1/like_articles/article/{setup_test_article.id}?offset=-1",
+        f"/api/v1/like_articles/article/{setup_test_article.id}?sort_by=unknown",
+        f"/api/v1/like_articles/article/{setup_test_article.id}?order=up",
+        f"/api/v1/like_articles/user/{setup_test_user.id}?limit=0",
+        f"/api/v1/like_articles/user/{setup_test_user.id}?sort_by=unknown",
+    ]
+    for url in invalid_urls:
+        resp = await async_client.get(url)
+        assert resp.status_code == 422, f"{url} returned {resp.status_code}: {resp.text}"

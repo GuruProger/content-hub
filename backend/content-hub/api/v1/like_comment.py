@@ -1,8 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import db_helper, User
 from core.schemas.like_comment import LikeCommentOut, LikeCommentBase, LikeCommentCreate
+from core.schemas.pagination import Page
 from crud.like_comment import LikeCommentManager
 from api.auth.auth_config import get_current_auth_user
 
@@ -71,21 +74,45 @@ async def delete_like_endpoint(
     return None
 
 
-@router.get("/comment/{comment_id:int}", response_model=list[LikeCommentOut])
+@router.get("/comment/{comment_id:int}", response_model=Page[LikeCommentOut])
 async def list_likes_by_comment_endpoint(
     comment_id: int,
-    db: AsyncSession = Depends(db_helper.session_getter)
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort_by: Literal["created_at"] = Query(default="created_at"),
+    order: Literal["asc", "desc"] = Query(default="desc"),
+    db: AsyncSession = Depends(db_helper.session_getter),
 ):
     manager = LikeCommentManager(db)
-    likes = await manager.list_likes_by_comment(comment_id)
-    return likes
+    likes, total = await manager.list_likes_by_comment(
+        comment_id,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    return Page[LikeCommentOut](
+        items=likes, total=total, limit=limit, offset=offset
+    )
 
 
-@router.get("/user/{user_id:int}", response_model=list[LikeCommentOut])
+@router.get("/user/{user_id:int}", response_model=Page[LikeCommentOut])
 async def list_likes_by_user_endpoint(
     user_id: int,
-    db: AsyncSession = Depends(db_helper.session_getter)
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    sort_by: Literal["created_at"] = Query(default="created_at"),
+    order: Literal["asc", "desc"] = Query(default="desc"),
+    db: AsyncSession = Depends(db_helper.session_getter),
 ):
     manager = LikeCommentManager(db)
-    likes = await manager.list_likes_by_user(user_id)
-    return likes
+    likes, total = await manager.list_likes_by_user(
+        user_id,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    return Page[LikeCommentOut](
+        items=likes, total=total, limit=limit, offset=offset
+    )

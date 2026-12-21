@@ -1,9 +1,26 @@
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from datetime import datetime, timezone
 from core.models.like_comment import LikeComment
+
+
+LIKE_COMMENT_SORT_COLUMNS = {"created_at": LikeComment.created_at}
+
+
+def _apply_like_comment_ordering(query, sort_by: str, order: str):
+    column = LIKE_COMMENT_SORT_COLUMNS[sort_by]
+    if order == "desc":
+        return query.order_by(
+            column.desc(),
+            LikeComment.comment_id.desc(),
+            LikeComment.user_id.desc(),
+        )
+    return query.order_by(
+        column.asc(),
+        LikeComment.comment_id.asc(),
+        LikeComment.user_id.asc(),
+    )
 
 class LikeCommentManager:
     def __init__(self, db_session: AsyncSession):
@@ -40,12 +57,38 @@ class LikeCommentManager:
             await self.db_session.delete(like)
             await self.db_session.commit()
 
-    async def list_likes_by_comment(self, comment_id: int) -> list[LikeComment]:
-        query = select(LikeComment).filter(LikeComment.comment_id == comment_id)
+    async def list_likes_by_comment(
+        self,
+        comment_id: int,
+        sort_by: str = "created_at",
+        order: str = "desc",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[LikeComment], int]:
+        base = select(LikeComment).filter(LikeComment.comment_id == comment_id)
+        total = (
+            await self.db_session.execute(
+                select(func.count()).select_from(base.subquery())
+            )
+        ).scalar_one()
+        query = _apply_like_comment_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)
-        return list(result.scalars().all())
+        return list(result.scalars().all()), total
 
-    async def list_likes_by_user(self, user_id: int) -> list[LikeComment]:
-        query = select(LikeComment).filter(LikeComment.user_id == user_id)
+    async def list_likes_by_user(
+        self,
+        user_id: int,
+        sort_by: str = "created_at",
+        order: str = "desc",
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[LikeComment], int]:
+        base = select(LikeComment).filter(LikeComment.user_id == user_id)
+        total = (
+            await self.db_session.execute(
+                select(func.count()).select_from(base.subquery())
+            )
+        ).scalar_one()
+        query = _apply_like_comment_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)
-        return list(result.scalars().all())
+        return list(result.scalars().all()), total
