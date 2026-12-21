@@ -1,4 +1,5 @@
 from uuid import uuid4
+from datetime import datetime, timedelta
 
 import pytest
 import pytest_asyncio
@@ -213,7 +214,9 @@ class TestArticleAPI:
                 assert tag not in tag_names
 
     @pytest.mark.asyncio
-    async def test_update_nonexistent_article(self, async_client, auth_token):
+    async def test_update_nonexistent_article(
+        self, async_client, test_user_id, auth_token
+    ):
         """
         Test updating a non-existent article.
         Verifies the API returns a 404 error.
@@ -256,7 +259,9 @@ class TestArticleAPI:
         assert get_response.status_code == 404
 
     @pytest.mark.asyncio
-    async def test_delete_nonexistent_article(self, async_client, auth_token):
+    async def test_delete_nonexistent_article(
+        self, async_client, test_user_id, auth_token
+    ):
         """
         Test deleting a non-existent article.
         Verifies the API returns a 404 error.
@@ -316,29 +321,93 @@ class TestArticleAPI:
         Test retrieving suggested articles.
         Creates articles and verifies the suggested endpoint returns articles.
         """
-        # Create some articles first
+        # Create test articles
         article_count = 5
+        created_contents = set()
         for i in range(article_count):
             data = article_data.copy()
             data["title"] = f"Suggested Article {i}"
+            # Store all created contents for verification
+            created_contents.add(data["content"])
             await self._create_article(async_client, test_user_id, data, auth_token)
 
-        # Get suggested articles
-        response = await async_client.get(f"{BASE_URL}suggested/?count=3")
-
-        # Verify successful retrieval
+        # Get suggested articles (without content)
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?count=3&user_id={test_user_id}"
+        )
         assert response.status_code == 200
         response_data = response.json()
-
-        # Should have 3 articles as requested by count parameter
         assert len(response_data) <= 3
-
-        # Verify each returned item has expected structure
         for article in response_data:
             assert "id" in article
             assert "title" in article
             assert "user_id" in article
             assert "tags" in article
+            assert "content" not in article or article["content"] is None
+
+        # Test include_content=True
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?count=2&include_content=true&user_id={test_user_id}"
+        )
+        assert response.status_code == 200
+        response_data = response.json()
+        for article in response_data:
+            assert "content" in article
+            assert article["content"] is not None
+            # Verify content exists in created articles
+            assert article["content"] in created_contents
+
+    @pytest.mark.asyncio
+    async def test_suggested_articles_user_id_filter(
+        self, async_client, test_user_id, article_data, auth_token
+    ):
+        """
+        Test suggested articles endpoint with user_id filter.
+        """
+        # Create articles for two different users
+        # First user
+        for i in range(2):
+            data = article_data.copy()
+            data["title"] = f"User1 Article {i}"
+            await self._create_article(async_client, test_user_id, data, auth_token)
+
+        # Second user
+        user2_data = {
+            "username": f"user2_{uuid4().hex[:8]}",
+            "email": f"user2_{uuid4().hex[:8]}@example.com",
+            "password": "test_password123",
+        }
+        user2_resp = await async_client.post("/api/v1/users/", data=user2_data)
+        assert user2_resp.status_code == 201
+        user2_id = user2_resp.json()["id"]
+        user2_token = await _login_user(
+            async_client, user2_data["username"], user2_data["password"]
+        )
+
+        for i in range(2):
+            data = article_data.copy()
+            data["title"] = f"User2 Article {i}"
+            await self._create_article(async_client, user2_id, data, user2_token)
+
+        # Get articles only for the first user
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?user_id={test_user_id}&count=10"
+        )
+        assert response.status_code == 200
+        articles = response.json()
+        assert articles  # There should be at least one result
+        for article in articles:
+            assert article["user_id"] == test_user_id
+
+        # Get articles only for the second user
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?user_id={user2_id}&count=10"
+        )
+        assert response.status_code == 200
+        articles = response.json()
+        assert articles
+        for article in articles:
+            assert article["user_id"] == user2_id
 
     @pytest.mark.asyncio
     async def test_invalid_article_data(self, async_client, test_user_id, auth_token):
@@ -378,3 +447,85 @@ class TestArticleAPI:
 
         assert response.status_code == 422
         assert "detail" in response.json()
+
+    @pytest.mark.asyncio
+    async def test_suggested_articles_with_filters(
+        self, async_client, test_user_id, article_data, auth_token
+    ):
+        """
+        Test retrieving suggested articles with tag and date filters.
+        """
+        # Create articles with different tags and dates
+        for i in range(3):
+            data = article_data.copy()
+            data["title"] = f"Programming Article {i}"
+            data["tags"] = (
+                ["programming", "python"]
+                if i % 2 == 0
+                else ["programming", "javascript"]
+            )
+            await self._create_article(async_client, test_user_id, data, auth_token)
+
+        # Get today's date in yyyy-mm-dd format
+        today = datetime.now().strftime("%Y-%m-%d")
+        yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+        # Test with tag filter
+        response = await async_client.get(f"{BASE_URL}suggested/?tags=python")
+        assert response.status_code == 200
+        python_articles = response.json()
+
+        # All returned articles should have python tag
+        for article in python_articles:
+            tag_names = [tag["name"] for tag in article["tags"]]
+            assert "python" in tag_names
+
+        # Test with date filter
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?start_date={yesterday}&end_date={today}"
+        )
+        assert response.status_code == 200
+        date_filtered_articles = response.json()
+
+        # Should return articles created between yesterday and today
+        assert len(date_filtered_articles) > 0
+
+        # Test with both tag and date filters
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?tags=programming&start_date={yesterday}&end_date={today}"
+        )
+        assert response.status_code == 200
+        filtered_articles = response.json()
+
+        # All returned articles should have programming tag and be created between dates
+        for article in filtered_articles:
+            tag_names = [tag["name"] for tag in article["tags"]]
+            assert "programming" in tag_names
+
+        # Проверка include_content с фильтрами
+        response = await async_client.get(
+            f"{BASE_URL}suggested/?tags=python&include_content=true"
+        )
+        assert response.status_code == 200
+        for article in response.json():
+            assert "content" in article
+            assert article["content"] is not None
+            tag_names = [tag["name"] for tag in article["tags"]]
+            assert "python" in tag_names
+
+    @pytest.mark.asyncio
+    async def test_suggested_articles_invalid_date_format(self, async_client):
+        """
+        Test handling of invalid date formats in suggested articles endpoint.
+        """
+        # Test invalid date format
+        response = await async_client.get(f"{BASE_URL}suggested/?start_date=01.01.2023")
+        assert response.status_code == 422  # Unprocessable Entity
+
+        response = await async_client.get(f"{BASE_URL}suggested/?end_date=01/01/2023")
+        assert response.status_code == 422  # Unprocessable Entity
+
+        # Test valid format
+        today = datetime.now().strftime("%Y-%m-%d")
+        response = await async_client.get(f"{BASE_URL}suggested/?start_date={today}")
+        assert response.status_code == 200  # Should work with valid format
