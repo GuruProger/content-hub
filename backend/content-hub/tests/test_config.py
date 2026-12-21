@@ -1,5 +1,8 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import PostgresDsn
+from pydantic import ValidationError
+from sqlalchemy.engine import make_url
 
 from core.config import (
     DEFAULT_CORS_ORIGINS,
@@ -8,6 +11,7 @@ from core.config import (
     settings,
 )
 from main import create_app
+from utils.db_url import build_postgres_db_url
 
 
 def test_parse_cors_origins_splits_and_strips():
@@ -46,6 +50,86 @@ def test_settings_override_cors_and_ttl():
     ]
     assert custom.access_token_expire_minutes == 15
     assert custom.refresh_token_expire_days == 2
+
+
+def test_env_only_settings_without_env_file(monkeypatch):
+    monkeypatch.setenv("POSTGRES_DB", "env_db")
+    monkeypatch.setenv("POSTGRES_USER", "env_user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "env_password")
+    monkeypatch.setenv("POSTGRES_HOST", "db.example.com")
+    monkeypatch.setenv("POSTGRES_PORT", "5433")
+    for name in (
+        "TEST_POSTGRES_DB",
+        "TEST_POSTGRES_USER",
+        "TEST_POSTGRES_PASSWORD",
+        "TEST_POSTGRES_HOST",
+        "TEST_POSTGRES_PORT",
+        "BACKEND_PORT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    custom = Settings(_env_file=None)
+
+    parsed = make_url(str(custom.db.url))
+    assert parsed.host == "db.example.com"
+    assert parsed.port == 5433
+    assert parsed.database == "env_db"
+    assert custom.run.port == 8000
+    with pytest.raises(ValueError, match="TEST_POSTGRES"):
+        _ = custom.db.test_url
+
+
+def test_settings_requires_postgres_env(monkeypatch):
+    for name in (
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "TEST_POSTGRES_DB",
+        "TEST_POSTGRES_USER",
+        "TEST_POSTGRES_PASSWORD",
+        "TEST_POSTGRES_HOST",
+        "TEST_POSTGRES_PORT",
+        "BACKEND_PORT",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None)
+
+    errors = {error["loc"][0] for error in exc_info.value.errors()}
+    assert {"postgres_db", "postgres_user", "postgres_password"} <= errors
+
+
+def test_backend_port_validated(monkeypatch):
+    monkeypatch.setenv("POSTGRES_DB", "env_db")
+    monkeypatch.setenv("POSTGRES_USER", "env_user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "env_password")
+    monkeypatch.setenv("BACKEND_PORT", "not-a-number")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+    monkeypatch.setenv("BACKEND_PORT", "9000")
+    assert Settings(_env_file=None).run.port == 9000
+
+
+def test_db_url_escapes_special_characters():
+    username = "user@name:test"
+    password = "p@ss:w/rd#1%"
+    url = build_postgres_db_url(
+        user=username,
+        password=password,
+        host="db.example.com",
+        port=5432,
+        database="content-hub",
+    )
+    parsed = make_url(url)
+    assert parsed.username == username
+    assert parsed.password == password
+    assert parsed.host == "db.example.com"
+    assert parsed.database == "content-hub"
+    assert PostgresDsn(url)
 
 
 @pytest.mark.asyncio

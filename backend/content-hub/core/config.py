@@ -1,31 +1,15 @@
-from dotenv import load_dotenv
-import os
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel
-from pydantic import PostgresDsn
-from pydantic_settings import (
-    BaseSettings,
-)
-from utils import generate_postgres_db_url
+from pydantic import BaseModel, Field, PostgresDsn
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Load environment variables from the .env file located in the backend directory
+from utils.db_url import build_postgres_db_url
+
+# Load environment variables from the optional .env file in the backend directory.
 BASE_DIR = Path(__file__).resolve().parent.parent
 backend_path = Path(__file__).resolve().parent.parent.parent
 env_path = backend_path / ".env"
-
-if not env_path.is_file():  # `.env` is not exists
-    raise FileNotFoundError(
-        f"Critical Error: .env file not found at {env_path}\n"
-        "Please create it or check the path."
-    )
-if env_path.stat().st_size == 0:  # env is empty
-    raise ValueError(
-        f"Critical Error: .env file is empty at {env_path}\n"
-        "Please fill it with required environment variables."
-    )
-
-load_dotenv(env_path)
 
 DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
 
@@ -40,42 +24,41 @@ def parse_cors_origins(raw: str | None) -> list[str]:
 class RunConfig(BaseModel):
     """Configuration for running the application"""
 
-    host: str = "0.0.0.0"  # Default host to bind the application
-    port: int = int(
-        os.getenv("BACKEND_PORT")
-    )  # Port to run the application, fetched from environment variables
+    host: str = "0.0.0.0"
+    port: int = 8000
 
 
 class DatabaseConfig(BaseModel):
     """Configuration for the database connection"""
 
-    url: PostgresDsn = (
-        generate_postgres_db_url()
-    )  # Generate the PostgreSQL database URL
-    test_url: PostgresDsn = generate_postgres_db_url(test=True)
-    echo: bool = False  # Whether to log SQL queries (useful for debugging)
-    echo_pool: bool = False  # Whether to log connection pool events
-    max_overflow: int = (
-        20  # Maximum number of connections to allow in the pool beyond the pool_size
-    )
-    pool_size: int = 10  # Number of connections to keep in the pool
-    naming_convention: dict[str, str] = (
-        {  # Naming conventions for database constraints and indexes
-            "ix": "ix_%(column_0_label)s",
-            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-            "ck": "ck_%(table_name)s_%(constraint_name)s",
-            "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
-            "pk": "pk_%(table_name)s",
-        }
-    )
+    url: PostgresDsn
+    test_url_configured: PostgresDsn | None = Field(default=None, exclude=True)
+    echo: bool = False
+    echo_pool: bool = False
+    max_overflow: int = 20
+    pool_size: int = 10
+    naming_convention: dict[str, str] = {
+        "ix": "ix_%(column_0_label)s",
+        "uq": "uq_%(table_name)s_%(column_0_N_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+        "pk": "pk_%(table_name)s",
+    }
+
+    @property
+    def test_url(self) -> PostgresDsn:
+        if self.test_url_configured is None:
+            raise ValueError(
+                "TEST_POSTGRES_* environment variables are required to access test_url"
+            )
+        return self.test_url_configured
 
 
 class ApiV1Prefix(BaseModel):
     """Configuration for API version 1 prefix"""
 
-    prefix: str = "/v1"  # Prefix for API version 1 endpoints
+    prefix: str = "/v1"
 
-    # Prefixes for users endpoints
     users: str = "/users"
     articles: str = "/articles"
     like_articles: str = "/like_articles"
@@ -86,8 +69,8 @@ class ApiV1Prefix(BaseModel):
 class ApiPrefix(BaseModel):
     """Configuration for the base API prefix"""
 
-    prefix: str = "/api"  # Base prefix for all API endpoints
-    v1: ApiV1Prefix = ApiV1Prefix()  # Nested configuration for API version 1
+    prefix: str = "/api"
+    v1: ApiV1Prefix = ApiV1Prefix()
 
 
 class AuthJWT(BaseModel):
@@ -99,25 +82,78 @@ class AuthJWT(BaseModel):
 class ArticleConfig(BaseModel):
     """Configuration for article-related settings"""
 
-    max_tags: int = 20  # Maximum number of tags allowed for an article
+    max_tags: int = 20
 
 
 class Settings(BaseSettings):
-    """Main settings class"""
+    """Main settings class."""
 
-    run: RunConfig = RunConfig()  # Application run configuration
-    api: ApiPrefix = ApiPrefix()  # API prefix configuration
-    db: DatabaseConfig = DatabaseConfig()  # Database configuration
-    auth_jwt: AuthJWT = AuthJWT()  # JWT authentication configuration
-    article: ArticleConfig = ArticleConfig()  # Article-related configuration
+    model_config = SettingsConfigDict(
+        env_file=env_path,
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    postgres_db: str
+    postgres_user: str
+    postgres_password: str
+    postgres_host: str = "localhost"
+    postgres_port: int = 5432
+
+    test_postgres_db: str | None = None
+    test_postgres_user: str | None = None
+    test_postgres_password: str | None = None
+    test_postgres_host: str | None = None
+    test_postgres_port: int | None = None
+
+    backend_host: str = "0.0.0.0"
+    backend_port: int = 8000
+
+    app_env: Literal["development", "test", "production"] = "production"
+    log_level: str = "INFO"
     disable_auth: bool = False
     cors_origins: str = DEFAULT_CORS_ORIGINS
     access_token_expire_minutes: int = 10
     refresh_token_expire_days: int = 7
 
+    api: ApiPrefix = ApiPrefix()
+    auth_jwt: AuthJWT = AuthJWT()
+    article: ArticleConfig = ArticleConfig()
+
     @property
     def cors_origins_list(self) -> list[str]:
         return parse_cors_origins(self.cors_origins)
+
+    @property
+    def run(self) -> RunConfig:
+        return RunConfig(host=self.backend_host, port=self.backend_port)
+
+    @property
+    def db(self) -> DatabaseConfig:
+        url = build_postgres_db_url(
+            user=self.postgres_user,
+            password=self.postgres_password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
+        )
+        test_url = None
+        test_fields = (
+            self.test_postgres_user,
+            self.test_postgres_password,
+            self.test_postgres_host,
+            self.test_postgres_port,
+            self.test_postgres_db,
+        )
+        if all(value is not None for value in test_fields):
+            test_url = build_postgres_db_url(
+                user=self.test_postgres_user,
+                password=self.test_postgres_password,
+                host=self.test_postgres_host,
+                port=self.test_postgres_port,
+                database=self.test_postgres_db,
+            )
+        return DatabaseConfig(url=url, test_url_configured=test_url)
 
 
 settings = Settings()

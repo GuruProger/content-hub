@@ -1,31 +1,33 @@
 import os
 
+from sqlalchemy.engine import URL
+
+
+def build_postgres_db_url(
+    user: str,
+    password: str,
+    host: str,
+    port: int,
+    database: str,
+) -> str:
+    """Build an async PostgreSQL URL, safely encoding credentials and host."""
+    return URL.create(
+        drivername="postgresql+asyncpg",
+        username=user,
+        password=password,
+        host=host,
+        port=port,
+        database=database,
+    ).render_as_string(hide_password=False)
+
 
 def generate_postgres_db_url(test: bool = False) -> str:
-	"""Creating a PostgreSQL database connection URL"""
-	if not test:
-		db_config = {
-			'user': os.getenv('POSTGRES_USER'),
-			'password': os.getenv('POSTGRES_PASSWORD'),
-			'host': os.getenv('POSTGRES_HOST'),
-			'port': os.getenv('POSTGRES_PORT'),
-			'db': os.getenv('POSTGRES_DB')
-		}
-	else:
-		db_config = {
-			'user': os.getenv('TEST_POSTGRES_USER'),
-			'password': os.getenv('TEST_POSTGRES_PASSWORD'),
-			'host': os.getenv('TEST_POSTGRES_HOST'),
-			'port': os.getenv('TEST_POSTGRES_PORT'),
-			'db': os.getenv('TEST_POSTGRES_DB')
-		}
-
-
-
-	db_url: str = \
-		(
-			f"postgresql+asyncpg://{db_config['user']}:"
-			f"{db_config['password']}@{db_config['host']}:"
-			f"{db_config['port']}/{db_config['db']}"
-		)
-	return db_url
+    """Backward-compatible env-based URL builder."""
+    prefix = "TEST_POSTGRES" if test else "POSTGRES"
+    return build_postgres_db_url(
+        user=os.getenv(f"{prefix}_USER") or "",
+        password=os.getenv(f"{prefix}_PASSWORD") or "",
+        host=os.getenv(f"{prefix}_HOST") or "localhost",
+        port=int(os.getenv(f"{prefix}_PORT") or "5432"),
+        database=os.getenv(f"{prefix}_DB") or "",
+    )
