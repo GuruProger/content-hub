@@ -199,3 +199,13 @@ async def test_list_likes_by_user(authorized_client, setup_test_user, get_async_
         await session.delete(article1)
         await session.delete(article2)
         await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_create_like_unknown_article_returns_404(authorized_client, setup_test_user):
+    response = await authorized_client.post(
+        "/api/v1/like_articles/",
+        json={"article_id": 999999, "user_id": setup_test_user.id},
+    )
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "Related object not found"
