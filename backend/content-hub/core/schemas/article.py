@@ -2,6 +2,8 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 from typing import List, Optional
 
+from core.schemas.common import AuthorBriefSchema
+
 
 class ConfigMixin:
     """Common Pydantic configuration for all ORM-compatible schemas."""
@@ -51,10 +53,13 @@ class ArticleReadSchema(ArticleBaseSchema):
 
     id: int
     user_id: int
+    author: AuthorBriefSchema
     created_at: datetime
     updated_at: datetime
     is_published: bool
     rating: float = 0.0
+    like_count: int = 0
+    is_liked: bool = False
     tags: List[TagReadSchema] = []
 
 
@@ -64,10 +69,13 @@ class ArticlePreviewSchema(BaseModel, ConfigMixin):
     id: int
     title: str
     user_id: int
+    author: AuthorBriefSchema
     created_at: datetime
     updated_at: datetime
     is_published: bool
     rating: float
+    like_count: int = 0
+    is_liked: bool = False
     tags: List[TagReadSchema] = []
     content: Optional[str] = None  # Просто Optional с None по умолчанию
 

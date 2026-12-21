@@ -2,13 +2,17 @@ from datetime import datetime
 from typing import Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload, load_only
 
 
-from core.models import Article, ArticleTag
-from core.schemas.article import ArticleCreateSchema, ArticleUpdateSchema
+from core.models import Article, ArticleTag, LikeArticle, Tag
+from core.schemas.article import (
+    ArticleCreateSchema,
+    ArticlePreviewSchema,
+    ArticleUpdateSchema,
+)
 from core.config import settings
 from utils.article_utils import (
     delete_unused_tags,
@@ -50,9 +54,8 @@ async def create_article(
     # Commit transaction
     await session.commit()
 
-    # Refresh to load relationships
-    await session.refresh(article, ["article_tags"])
-    return article
+    # Reload with relationships so response serialization never lazy-loads.
+    return await get_article(session=session, article_id=article.id)
 
 
 @article_error_handler
@@ -73,11 +76,12 @@ async def get_article(
         select(Article)
         .where(Article.id == article_id)
         .options(
+            selectinload(Article.author),
             selectinload(
                 Article.article_tags
             ).selectinload(  # Load through junction table
                 ArticleTag.tag
-            )  # Then load actual tags
+            ),  # Then load actual tags
         )
     )
     result = await session.execute(stmt)
@@ -143,10 +147,9 @@ async def update_article(
     # Commit changes
     await session.commit()
 
-    # Fully refresh the article object from the database
-    await session.refresh(article)
-
-    return article
+    # Expire and reload so relationships (tags, author) reflect the update.
+    session.expire(article)
+    return await get_article(session=session, article_id=article_id)
 
 
 @article_error_handler
@@ -181,83 +184,22 @@ async def delete_article(
     await session.commit()
 
 
-@article_error_handler
-async def get_user_articles(
-    session: AsyncSession,
-    user_id: int,
-) -> Sequence[Article]:
-    """
-    Retrieve all articles for a user (excluding content) with their tags.
-    Optimized for listing - doesn't load article content.
-
-    :param session: AsyncSession for database interaction
-    :param user_id: ID of the user whose articles to retrieve
-    :return: List of articles (without content) with loaded tags
-    """
-    # Build optimized query for listing
-    stmt = (
-        select(Article)
-        .where(
-            Article.user_id == user_id,
-            Article.is_published.is_(True),
-        )
-        .options(
-            # Eager load tags
-            selectinload(Article.article_tags).selectinload(ArticleTag.tag),
-            # Only select specific columns (exclude content)
-            load_only(
-                Article.id,
-                Article.title,
-                Article.rating,
-                Article.user_id,
-                Article.created_at,
-                Article.updated_at,
-                Article.is_published,
-            ),
-        )
-    )
-    result = await session.execute(stmt)
-    articles = result.scalars().all()
-
-    # content is excluded from the query; set it explicitly so the preview
-    # schema does not trigger a lazy load (MissingGreenlet) during serialization.
-    for article in articles:
-        article.content = None
-
-    return articles
+ARTICLE_SORT_COLUMNS = {
+    "created_at": Article.created_at,
+    "updated_at": Article.updated_at,
+    "rating": Article.rating,
+}
 
 
-@article_error_handler
-async def get_suggested_articles(
-    session: AsyncSession,
-    count: int = 5,
-    random_fallback: bool = True,
-    tags: list[str] = None,
-    start_date: datetime = None,
-    end_date: datetime = None,
-    user_id: int = None,
-    include_content: bool = False,
-) -> Sequence[Article]:
-    """
-    Get suggested articles with optional filtering by tags and date range.
-    Serves as placeholder for more sophisticated recommendation logic.
+def _apply_article_ordering(query, sort_by: str, order: str):
+    column = ARTICLE_SORT_COLUMNS[sort_by]
+    if order == "desc":
+        return query.order_by(column.desc(), Article.id.desc())
+    return query.order_by(column.asc(), Article.id.asc())
 
-    :param session: AsyncSession for database interaction
-    :param count: Number of articles to return (1-20)
-    :param random_fallback: Use random selection if no recommendations available
-    :param tags: Optional list of tag names to filter articles
-    :param start_date: Optional start date for filtering articles
-    :param end_date: Optional end date for filtering articles
-    :param user_id: Optional user_id to filter articles by user
-    :param include_content: If True, include article content in result
-    :return: List of suggested articles with loaded tags
-    """
-    # Validate count parameter
-    if not 1 <= count <= 20:
-        raise ValueError("count must be between 1 and 20")
 
-    # Base query
-    load_fields = [
+def _preview_load_fields(include_content: bool = False) -> list:
+    fields = [
         Article.id,
         Article.title,
         Article.rating,
@@ -267,33 +209,71 @@ async def get_suggested_articles(
         Article.is_published,
     ]
     if include_content:
-        load_fields.append(Article.content)
+        fields.append(Article.content)
+    return fields
 
-    query = (
-        select(Article)
-        .where(Article.is_published.is_(True))
-        .options(
+
+async def _count_articles(session: AsyncSession, base_query) -> int:
+    count_stmt = select(func.count()).select_from(base_query.subquery())
+    return (await session.execute(count_stmt)).scalar_one()
+
+
+@article_error_handler
+async def get_user_articles_page(
+    session: AsyncSession,
+    user_id: int,
+    published_filter: bool | None = None,
+    sort_by: str = "created_at",
+    order: str = "desc",
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[Sequence[Article], int]:
+    """Retrieve a page of a user's articles with tags and author."""
+    base_query = select(Article).where(Article.user_id == user_id)
+    if published_filter is not None:
+        base_query = base_query.where(Article.is_published.is_(published_filter))
+
+    total = await _count_articles(session, base_query)
+
+    query = _apply_article_ordering(
+        base_query.options(
             selectinload(Article.article_tags).selectinload(ArticleTag.tag),
-            load_only(*load_fields),
-        )
-    )
+            selectinload(Article.author),
+            load_only(*_preview_load_fields(include_content=False)),
+        ),
+        sort_by,
+        order,
+    ).limit(limit).offset(offset)
 
-    # Add date range filter if provided
+    result = await session.execute(query)
+    articles = result.scalars().all()
+    return articles, total
+
+
+@article_error_handler
+async def get_suggested_articles_page(
+    session: AsyncSession,
+    tags: list[str] | None = None,
+    start_date: datetime | None = None,
+    end_date: datetime | None = None,
+    user_id: int | None = None,
+    include_content: bool = False,
+    sort_by: str = "created_at",
+    order: str = "desc",
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[Sequence[Article], int]:
+    """Retrieve a page of published articles with optional filters."""
+    base_query = select(Article).where(Article.is_published.is_(True))
+
     if start_date:
-        query = query.where(Article.created_at >= start_date)
+        base_query = base_query.where(Article.created_at >= start_date)
     if end_date:
-        query = query.where(Article.created_at <= end_date)
+        base_query = base_query.where(Article.created_at <= end_date)
 
-    # Add tag filter if provided
-    if tags and len(tags) > 0:
-        # Use subquery to filter articles that have all requested tags
-        from sqlalchemy import and_
-        from core.models import Tag
-
-        # For each tag, create a condition
+    if tags:
         tag_conditions = []
         for tag_name in tags:
-            # Create a subquery for each tag to match
             subquery = (
                 select(ArticleTag.article_id)
                 .join(Tag, ArticleTag.tag_id == Tag.id)
@@ -301,22 +281,96 @@ async def get_suggested_articles(
                 .scalar_subquery()
             )
             tag_conditions.append(Article.id.in_(subquery))
-
-        # Add all tag conditions to the main query
         if tag_conditions:
-            query = query.where(and_(*tag_conditions))
+            base_query = base_query.where(and_(*tag_conditions))
 
     if user_id is not None:
-        query = query.where(Article.user_id == user_id)
+        base_query = base_query.where(Article.user_id == user_id)
 
-    # Random ordering if random_fallback is True
-    if random_fallback:
-        query = query.order_by(func.random())
+    total = await _count_articles(session, base_query)
 
-    # Apply limit
-    query = query.limit(count)
+    query = _apply_article_ordering(
+        base_query.options(
+            selectinload(Article.article_tags).selectinload(ArticleTag.tag),
+            selectinload(Article.author),
+            load_only(*_preview_load_fields(include_content=include_content)),
+        ),
+        sort_by,
+        order,
+    ).limit(limit).offset(offset)
 
-    # Execute query
     result = await session.execute(query)
     articles = result.scalars().all()
-    return articles
+    return articles, total
+
+
+async def get_article_stats(
+    session: AsyncSession,
+    article_ids: Sequence[int],
+    viewer_id: int | None = None,
+) -> tuple[dict[int, int], set[int]]:
+    """Return like counts and article ids liked by viewer in batched queries."""
+    ids = list(article_ids)
+    if not ids:
+        return {}, set()
+
+    counts_result = await session.execute(
+        select(LikeArticle.article_id, func.count(LikeArticle.user_id))
+        .where(LikeArticle.article_id.in_(ids))
+        .group_by(LikeArticle.article_id)
+    )
+    counts = {article_id: count for article_id, count in counts_result.all()}
+
+    liked_ids: set[int] = set()
+    if viewer_id is not None:
+        liked_result = await session.execute(
+            select(LikeArticle.article_id).where(
+                LikeArticle.article_id.in_(ids),
+                LikeArticle.user_id == viewer_id,
+            )
+        )
+        liked_ids = {row[0] for row in liked_result.all()}
+
+    return counts, liked_ids
+
+
+async def attach_article_stats(
+    session: AsyncSession,
+    articles: Sequence[Article],
+    viewer_id: int | None = None,
+) -> None:
+    counts, liked_ids = await get_article_stats(
+        session, [article.id for article in articles], viewer_id
+    )
+    for article in articles:
+        article.like_count = counts.get(article.id, 0)
+        article.is_liked = article.id in liked_ids
+
+
+def build_article_preview(
+    article: Article,
+    include_content: bool = False,
+) -> ArticlePreviewSchema:
+    """Build preview schema without touching unloaded mapped content."""
+    data = {
+        "id": article.id,
+        "title": article.title,
+        "user_id": article.user_id,
+        "author": {
+            "id": article.author.id,
+            "username": article.author.username,
+        },
+        "created_at": article.created_at,
+        "updated_at": article.updated_at,
+        "is_published": article.is_published,
+        "rating": article.rating,
+        "like_count": getattr(article, "like_count", 0),
+        "is_liked": getattr(article, "is_liked", False),
+        "tags": [
+            {"id": article_tag.tag.id, "name": article_tag.tag.name}
+            for article_tag in article.article_tags
+        ],
+    }
+    if include_content:
+        data["content"] = article.content
+    return ArticlePreviewSchema(**data)

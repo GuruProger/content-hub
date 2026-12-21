@@ -304,14 +304,16 @@ class TestArticleAPI:
         # Verify successful retrieval
         assert response.status_code == 200
         response_data = response.json()
+        assert response_data["limit"] == 20
+        assert response_data["offset"] == 0
+        assert response_data["total"] >= article_count
+        articles = response_data["items"]
 
         # Verify all created articles are returned
-        assert len(response_data) == article_count
-
-        # Verify article IDs match what we created
-        returned_ids = [article["id"] for article in response_data]
+        returned_ids = [article["id"] for article in articles]
         for article_id in article_ids:
             assert article_id in returned_ids
+        assert len(articles) >= article_count
 
     @pytest.mark.asyncio
     async def test_get_suggested_articles(
@@ -333,12 +335,15 @@ class TestArticleAPI:
 
         # Get suggested articles (without content)
         response = await async_client.get(
-            f"{BASE_URL}suggested/?count=3&user_id={test_user_id}"
+            f"{BASE_URL}suggested/?limit=3&user_id={test_user_id}"
         )
         assert response.status_code == 200
         response_data = response.json()
-        assert len(response_data) <= 3
-        for article in response_data:
+        assert response_data["limit"] == 3
+        assert response_data["offset"] == 0
+        items = response_data["items"]
+        assert len(items) <= 3
+        for article in items:
             assert "id" in article
             assert "title" in article
             assert "user_id" in article
@@ -347,11 +352,11 @@ class TestArticleAPI:
 
         # Test include_content=True
         response = await async_client.get(
-            f"{BASE_URL}suggested/?count=2&include_content=true&user_id={test_user_id}"
+            f"{BASE_URL}suggested/?limit=2&include_content=true&user_id={test_user_id}"
         )
         assert response.status_code == 200
         response_data = response.json()
-        for article in response_data:
+        for article in response_data["items"]:
             assert "content" in article
             assert article["content"] is not None
             # Verify content exists in created articles
@@ -391,20 +396,20 @@ class TestArticleAPI:
 
         # Get articles only for the first user
         response = await async_client.get(
-            f"{BASE_URL}suggested/?user_id={test_user_id}&count=10"
+            f"{BASE_URL}suggested/?user_id={test_user_id}&limit=10"
         )
         assert response.status_code == 200
-        articles = response.json()
+        articles = response.json()["items"]
         assert articles  # There should be at least one result
         for article in articles:
             assert article["user_id"] == test_user_id
 
         # Get articles only for the second user
         response = await async_client.get(
-            f"{BASE_URL}suggested/?user_id={user2_id}&count=10"
+            f"{BASE_URL}suggested/?user_id={user2_id}&limit=10"
         )
         assert response.status_code == 200
-        articles = response.json()
+        articles = response.json()["items"]
         assert articles
         for article in articles:
             assert article["user_id"] == user2_id
@@ -473,7 +478,7 @@ class TestArticleAPI:
         # Test with tag filter
         response = await async_client.get(f"{BASE_URL}suggested/?tags=python")
         assert response.status_code == 200
-        python_articles = response.json()
+        python_articles = response.json()["items"]
 
         # All returned articles should have python tag
         for article in python_articles:
@@ -485,7 +490,7 @@ class TestArticleAPI:
             f"{BASE_URL}suggested/?start_date={yesterday}&end_date={today}"
         )
         assert response.status_code == 200
-        date_filtered_articles = response.json()
+        date_filtered_articles = response.json()["items"]
 
         # Should return articles created between yesterday and today
         assert len(date_filtered_articles) > 0
@@ -495,7 +500,7 @@ class TestArticleAPI:
             f"{BASE_URL}suggested/?tags=programming&start_date={yesterday}&end_date={today}"
         )
         assert response.status_code == 200
-        filtered_articles = response.json()
+        filtered_articles = response.json()["items"]
 
         # All returned articles should have programming tag and be created between dates
         for article in filtered_articles:
@@ -507,7 +512,7 @@ class TestArticleAPI:
             f"{BASE_URL}suggested/?tags=python&include_content=true"
         )
         assert response.status_code == 200
-        for article in response.json():
+        for article in response.json()["items"]:
             assert "content" in article
             assert article["content"] is not None
             tag_names = [tag["name"] for tag in article["tags"]]
@@ -621,3 +626,259 @@ class TestArticleAPI:
             f"{BASE_URL}suggested", follow_redirects=True
         )
         assert response.status_code == 200
+
+
+async def _create_user_with_token(async_client, prefix: str = "second") -> tuple[int, str, str]:
+    data = {
+        "username": f"{prefix}_{uuid4().hex[:8]}",
+        "email": f"{prefix}_{uuid4().hex[:8]}@example.com",
+        "password": "test_password123",
+    }
+    resp = await async_client.post("/api/v1/users/", data=data)
+    assert resp.status_code == 201, resp.text
+    payload = resp.json()
+    token = await _login_user(async_client, data["username"], data["password"])
+    return payload["id"], payload["username"], token
+
+
+@pytest.mark.asyncio
+async def test_article_response_includes_author_and_like_stats(
+    async_client, test_user_id, test_user_data, article_data, auth_token
+):
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    create_resp = await async_client.post(
+        BASE_URL,
+        json={**article_data, "user_id": test_user_id},
+        headers=headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    created = create_resp.json()
+    assert created["author"] == {
+        "id": test_user_id,
+        "username": test_user_data["username"],
+    }
+    assert created["like_count"] == 0
+    assert created["is_liked"] is False
+    article_id = created["id"]
+
+    second_id, _, second_token = await _create_user_with_token(async_client)
+    like_resp = await async_client.post(
+        "/api/v1/like_articles/",
+        json={"article_id": article_id, "user_id": second_id},
+        headers={"Authorization": f"Bearer {second_token}"},
+    )
+    assert like_resp.status_code == 201, like_resp.text
+
+    anon_get = await async_client.get(f"{BASE_URL}{article_id}")
+    assert anon_get.status_code == 200
+    anon_data = anon_get.json()
+    assert anon_data["author"]["id"] == test_user_id
+    assert anon_data["like_count"] == 1
+    assert anon_data["is_liked"] is False
+
+    liker_get = await async_client.get(
+        f"{BASE_URL}{article_id}",
+        headers={"Authorization": f"Bearer {second_token}"},
+    )
+    assert liker_get.status_code == 200
+    assert liker_get.json()["like_count"] == 1
+    assert liker_get.json()["is_liked"] is True
+
+    author_get = await async_client.get(f"{BASE_URL}{article_id}", headers=headers)
+    assert author_get.status_code == 200
+    assert author_get.json()["like_count"] == 1
+    assert author_get.json()["is_liked"] is False
+
+    user_list = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}",
+        headers={"Authorization": f"Bearer {second_token}"},
+    )
+    assert user_list.status_code == 200
+    item = next(i for i in user_list.json()["items"] if i["id"] == article_id)
+    assert item["author"]["id"] == test_user_id
+    assert item["like_count"] == 1
+    assert item["is_liked"] is True
+
+    suggested = await async_client.get(
+        f"{BASE_URL}suggested/?user_id={test_user_id}&limit=100",
+        headers={"Authorization": f"Bearer {second_token}"},
+    )
+    assert suggested.status_code == 200
+    suggested_item = next(
+        i for i in suggested.json()["items"] if i["id"] == article_id
+    )
+    assert suggested_item["like_count"] == 1
+    assert suggested_item["is_liked"] is True
+
+    patch_resp = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"title": "Updated with stats"},
+        headers=headers,
+    )
+    assert patch_resp.status_code == 200
+    patched = patch_resp.json()
+    assert patched["author"]["id"] == test_user_id
+    assert patched["like_count"] == 1
+    assert patched["is_liked"] is False
+
+
+@pytest.mark.asyncio
+async def test_article_draft_visibility_and_published_filter(
+    async_client, test_user_id, article_data, auth_token
+):
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    draft_resp = await async_client.post(
+        BASE_URL,
+        json={**article_data, "user_id": test_user_id, "is_published": False},
+        headers=headers,
+    )
+    assert draft_resp.status_code == 201, draft_resp.text
+    draft_id = draft_resp.json()["id"]
+    published_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, {**article_data, "is_published": True}, auth_token
+    )
+
+    second_id, _, second_token = await _create_user_with_token(async_client)
+    second_headers = {"Authorization": f"Bearer {second_token}"}
+
+    assert (await async_client.get(f"{BASE_URL}{draft_id}")).status_code == 404
+    assert (
+        await async_client.get(f"{BASE_URL}{draft_id}", headers=second_headers)
+    ).status_code == 404
+    owner_get = await async_client.get(f"{BASE_URL}{draft_id}", headers=headers)
+    assert owner_get.status_code == 200, owner_get.text
+    assert owner_get.json()["id"] == draft_id
+    assert (await async_client.get(f"{BASE_URL}{published_id}")).status_code == 200
+
+    anon_user_list = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=100"
+    )
+    assert anon_user_list.status_code == 200
+    anon_payload = anon_user_list.json()
+    assert {i["id"] for i in anon_payload["items"]} == {published_id}
+    assert anon_payload["total"] == 1
+
+    forbidden = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?published=false", headers=second_headers
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "No access."
+    anon_forbidden = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?published=false"
+    )
+    assert anon_forbidden.status_code == 403
+
+    owner_all = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=100", headers=headers
+    )
+    assert owner_all.status_code == 200
+    assert owner_all.json()["total"] == 2
+    assert {i["id"] for i in owner_all.json()["items"]} == {draft_id, published_id}
+
+    owner_published = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?published=true", headers=headers
+    )
+    assert owner_published.json()["total"] == 1
+    assert owner_published.json()["items"][0]["id"] == published_id
+
+    owner_drafts = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?published=false", headers=headers
+    )
+    assert owner_drafts.json()["total"] == 1
+    assert owner_drafts.json()["items"][0]["id"] == draft_id
+
+    suggested = await async_client.get(
+        f"{BASE_URL}suggested/?user_id={test_user_id}&limit=100", headers=headers
+    )
+    assert suggested.status_code == 200
+    suggested_ids = {i["id"] for i in suggested.json()["items"]}
+    assert published_id in suggested_ids
+    assert draft_id not in suggested_ids
+
+
+@pytest.mark.asyncio
+async def test_public_article_endpoints_reject_invalid_bearer(
+    async_client, test_user_id, article_data, auth_token
+):
+    article_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, article_data, auth_token
+    )
+    bad_headers = {"Authorization": "Bearer not-a-jwt"}
+    resp = await async_client.get(f"{BASE_URL}{article_id}", headers=bad_headers)
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Invalid token"
+
+    suggested = await async_client.get(
+        f"{BASE_URL}suggested/?user_id={test_user_id}", headers=bad_headers
+    )
+    assert suggested.status_code == 401
+    assert suggested.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_article_pagination_sorting_and_validation(
+    async_client, test_user_id, article_data, auth_token
+):
+    article_ids = []
+    for i in range(4):
+        data = {**article_data, "title": f"Pagination {uuid4().hex[:8]}-{i}"}
+        article_ids.append(
+            await TestArticleAPI._create_article(
+                async_client, test_user_id, data, auth_token
+            )
+        )
+
+    page = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=2&offset=1&sort_by=created_at&order=asc"
+    )
+    assert page.status_code == 200
+    payload = page.json()
+    assert payload["total"] == 4
+    assert payload["limit"] == 2
+    assert payload["offset"] == 1
+    assert len(payload["items"]) == 2
+    assert [i["id"] for i in payload["items"]] == sorted(article_ids)[1:3]
+
+    desc_all = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=100&sort_by=created_at&order=desc"
+    )
+    assert [i["id"] for i in desc_all.json()["items"]] == sorted(
+        article_ids, reverse=True
+    )
+
+    rating_desc = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=100&sort_by=rating&order=desc"
+    )
+    assert rating_desc.status_code == 200
+    assert [i["id"] for i in rating_desc.json()["items"]] == sorted(
+        article_ids, reverse=True
+    )
+
+    updated = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=100&sort_by=updated_at&order=asc"
+    )
+    assert updated.status_code == 200
+    assert set(i["id"] for i in updated.json()["items"]) == set(article_ids)
+
+    beyond = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}?limit=2&offset=10"
+    )
+    assert beyond.status_code == 200
+    assert beyond.json()["items"] == []
+    assert beyond.json()["total"] == 4
+
+    invalid_urls = [
+        f"{BASE_URL}user/{test_user_id}?limit=0",
+        f"{BASE_URL}user/{test_user_id}?limit=101",
+        f"{BASE_URL}user/{test_user_id}?offset=-1",
+        f"{BASE_URL}user/{test_user_id}?sort_by=unknown",
+        f"{BASE_URL}user/{test_user_id}?order=up",
+        f"{BASE_URL}suggested/?limit=0",
+        f"{BASE_URL}suggested/?limit=101",
+        f"{BASE_URL}suggested/?offset=-1",
+        f"{BASE_URL}suggested/?sort_by=unknown",
+        f"{BASE_URL}suggested/?order=up",
+    ]
+    for url in invalid_urls:
+        resp = await async_client.get(url)
+        assert resp.status_code == 422, f"{url} returned {resp.status_code}: {resp.text}"
