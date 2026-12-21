@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import List
 
-from sqlalchemy import Integer, Boolean, String, Text
+from sqlalchemy import Integer, Boolean, String, Text, text
 from sqlalchemy import Enum as SQLEnum, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -73,6 +73,7 @@ class User(IDMixin, TimestampMixin, Base):
     status: Mapped[AccountStatus] = mapped_column(
         SQLEnum(AccountStatus, name="account_status"),
         default=AccountStatus.ACTIVE,
+        server_default=text("'ACTIVE'::account_status"),
         nullable=False,
     )
 

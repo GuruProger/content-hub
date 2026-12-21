@@ -27,7 +27,12 @@ def upgrade() -> None:
 
     op.add_column(
         "user",
-        sa.Column("status", account_status, nullable=False),
+        sa.Column(
+            "status",
+            account_status,
+            nullable=False,
+            server_default=sa.text("'ACTIVE'::account_status"),
+        ),
     )
 
     # ### end Alembic commands ###
