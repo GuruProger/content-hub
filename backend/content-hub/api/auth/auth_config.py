@@ -1,12 +1,13 @@
 from jwt.exceptions import InvalidTokenError
 from fastapi import Depends, HTTPException, status, APIRouter
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import auth_utils as auth_utils
-from core.models.user import User
+from core.models.user import AccountStatus, User
 from api.auth.schemas import UserCreateInput, Token, UserLoginInput
 from core.models.db_helper import db_helper
 
@@ -43,7 +44,12 @@ async def validate_auth_user(
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid username or password",
+            detail="Incorrect username or password",
+        )
+    if user.status != AccountStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Inactive user",
         )
     return user
 
@@ -54,10 +60,10 @@ async def get_token_payload(
     token = credentials.credentials
     try:
         payload = auth_utils.decode_jwt(token=token)
-    except InvalidTokenError as e:
+    except InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"invalid token error: {e}",
+            detail="Invalid token",
         )
     return payload
 
@@ -70,7 +76,7 @@ async def get_current_auth_user(
     if not username:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="token invalid (missing subject)",
+            detail="Invalid token",
         )
 
     result = await session.execute(select(User).where(User.username == username))
@@ -79,7 +85,12 @@ async def get_current_auth_user(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="token invalid (user not found)",
+            detail="Invalid token",
+        )
+    if user.status != AccountStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Inactive user",
         )
     return user
 
@@ -89,10 +100,16 @@ async def auth_user_jwt(
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: AsyncSession = Depends(session_getter)
 ) -> Token:
-    user_login = UserLoginInput(
-        username=form_data.username,
-        password=form_data.password,
-    )
+    try:
+        user_login = UserLoginInput(
+            username=form_data.username,
+            password=form_data.password,
+        )
+    except ValidationError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+        )
     user = await validate_auth_user(user_login, session)
     jwt_payload = {
         "sub": user.username,
@@ -119,6 +136,7 @@ async def auth_user_check_info(
         )
 
     return {
+        "id": user.id,
         "username": user.username,
         "email": user.email,
         "logged_in_at": iat,

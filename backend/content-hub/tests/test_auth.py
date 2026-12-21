@@ -64,6 +64,7 @@ async def test_users_me(async_client, setup_test_user: User):
     )
     assert response.status_code == 200
     response_data = response.json()
+    assert response_data["id"] == setup_test_user.id
     assert response_data["username"] == setup_test_user.username
     assert "email" in response_data
     assert "logged_in_at" in response_data
@@ -107,3 +108,75 @@ async def test_register_missing_field(async_client):
     assert (
         response.status_code == 422
     ), f"Validation error was not triggered: {response.text}"
+
+
+@pytest.mark.asyncio
+async def test_inactive_user_cannot_login_or_use_token(async_client, get_async_session):
+    from uuid import uuid4
+
+    from core.models.user import AccountStatus
+
+    username = f"banned_{uuid4().hex[:8]}"
+    async with get_async_session as session:
+        user = User(
+            username=username,
+            email=f"{username}@example.com",
+            password=hash_password("test_password"),
+            status=AccountStatus.BANNED,
+        )
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+        user_id = user.id
+
+    try:
+        login_response = await async_client.post(
+            "/jwt/login/",
+            data={"username": username, "password": "test_password"},
+        )
+        assert login_response.status_code == 401
+        assert login_response.json()["detail"] == "Inactive user"
+
+        from api.auth.auth_utils import encode_jwt
+
+        token = encode_jwt(
+            {
+                "sub": username,
+                "username": username,
+                "email": f"{username}@example.com",
+            }
+        )
+        me_response = await async_client.get(
+            "/jwt/users/me/",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert me_response.status_code == 401, me_response.text
+    finally:
+        async with get_async_session as session:
+            user = await session.get(User, user_id)
+            if user:
+                await session.delete(user)
+                await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_register_username_too_long(async_client):
+    response = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": "x" * 51,
+            "email": "too_long_username@example.com",
+            "password": "test_password",
+        },
+    )
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.asyncio
+async def test_login_short_credentials_return_401(async_client):
+    response = await async_client.post(
+        "/jwt/login/",
+        data={"username": "ab", "password": "short"},
+    )
+    assert response.status_code == 401, response.text
+    assert response.json()["detail"] == "Incorrect username or password"
