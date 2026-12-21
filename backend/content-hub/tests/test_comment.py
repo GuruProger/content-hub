@@ -184,6 +184,55 @@ async def test_create_comment_unknown_article_returns_404(
     assert response.json()["detail"] == "Related object not found"
 
 
+@pytest.mark.asyncio
+async def test_update_and_delete_foreign_comment_returns_403(
+    async_client, setup_test_user, setup_test_article
+):
+    owner_headers = {
+        "Authorization": f"Bearer "
+        + encode_jwt(
+            {
+                "sub": setup_test_user.username,
+                "username": setup_test_user.username,
+                "email": setup_test_user.email,
+            }
+        )
+    }
+    create_resp = await async_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": "Owned comment",
+            "article_id": setup_test_article.id,
+            "user_id": setup_test_user.id,
+        },
+        headers=owner_headers,
+    )
+    assert create_resp.status_code == 201, create_resp.text
+    comment_id = create_resp.json()["id"]
+
+    _, other_user_token = await _create_comment_user(async_client)
+    other_headers = {"Authorization": f"Bearer {other_user_token}"}
+
+    update_resp = await async_client.put(
+        f"/api/v1/comments/{comment_id}",
+        json={"content": "Hijacked"},
+        headers=other_headers,
+    )
+    assert update_resp.status_code == 403, update_resp.text
+    assert update_resp.json()["detail"] == "No access."
+
+    delete_resp = await async_client.delete(
+        f"/api/v1/comments/{comment_id}",
+        headers=other_headers,
+    )
+    assert delete_resp.status_code == 403, delete_resp.text
+    assert delete_resp.json()["detail"] == "No access."
+
+    get_resp = await async_client.get(f"/api/v1/comments/{comment_id}")
+    assert get_resp.status_code == 200
+    assert get_resp.json()["content"] == "Owned comment"
+
+
 async def _create_comment_user(async_client):
     username = f"comment_user_{uuid4().hex[:8]}"
     password = "test_password123"
