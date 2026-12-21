@@ -1,0 +1,320 @@
+import asyncio
+import os
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import asyncpg
+import pytest
+from sqlalchemy.engine import make_url
+
+from core.config import settings
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+MAINTENANCE_DATABASE = "postgres"
+BASE_REVISION = "2cea66e32356"
+PREVIOUS_HEAD_REVISION = "d692800f8637"
+
+EXPECTED_INDEXES = {
+    "ix_article_user_id",
+    "ix_comment_article_id",
+    "ix_comment_user_id",
+    "ix_article_tag_tag_id",
+    "ix_like_article_user_id",
+    "ix_like_comment_user_id",
+    "ix_article_created_at",
+}
+
+EXPECTED_CASCADING_FKS = {
+    "fk_article_user_id_user",
+    "fk_comment_article_id_article",
+    "fk_comment_user_id_user",
+    "fk_article_tag_article_id_article",
+    "fk_article_tag_tag_id_tag",
+    "fk_like_article_article_id_article",
+    "fk_like_article_user_id_user",
+    "fk_like_comment_comment_id_comment",
+    "fk_like_comment_user_id_user",
+}
+
+
+@dataclass(frozen=True)
+class MigrationDatabase:
+    name: str
+    host: str
+    port: int
+    user: str
+    password: str = field(repr=False)
+
+    def connect_kwargs(self, database: str | None = None) -> dict[str, object]:
+        return {
+            "host": self.host,
+            "port": self.port,
+            "user": self.user,
+            "password": self.password,
+            "database": database or self.name,
+        }
+
+
+async def _create_database(database: MigrationDatabase) -> None:
+    connection = await asyncpg.connect(**database.connect_kwargs(MAINTENANCE_DATABASE))
+    try:
+        await connection.execute(f'CREATE DATABASE "{database.name}"')
+    finally:
+        await connection.close()
+
+
+async def _drop_database(database: MigrationDatabase) -> None:
+    connection = await asyncpg.connect(**database.connect_kwargs(MAINTENANCE_DATABASE))
+    try:
+        await connection.execute(f'DROP DATABASE IF EXISTS "{database.name}" WITH (FORCE)')
+    finally:
+        await connection.close()
+
+
+@pytest.fixture
+def migration_database():
+    parsed = make_url(str(settings.db.test_url))
+    database = MigrationDatabase(
+        name=f"content_hub_migration_{uuid.uuid4().hex[:12]}",
+        host=parsed.host or "localhost",
+        port=parsed.port or 5432,
+        user=parsed.username or "",
+        password=parsed.password or "",
+    )
+    asyncio.run(_create_database(database))
+    try:
+        yield database
+    finally:
+        asyncio.run(_drop_database(database))
+
+
+def _run_alembic(
+    database: MigrationDatabase,
+    *args: str,
+) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env.update(
+        {
+            "POSTGRES_DB": database.name,
+            "POSTGRES_USER": database.user,
+            "POSTGRES_PASSWORD": database.password,
+            "POSTGRES_HOST": database.host,
+            "POSTGRES_PORT": str(database.port),
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "alembic", "-c", "alembic.ini", *args],
+        cwd=PROJECT_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, (
+        f"alembic {' '.join(args)} failed with exit code {result.returncode}\n"
+        f"stdout:\n{result.stdout}\n"
+        f"stderr:\n{result.stderr}"
+    )
+    return result
+
+
+async def _insert_legacy_user(database: MigrationDatabase) -> int:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        row = await connection.fetchrow(
+            'INSERT INTO "user" '
+            "(username, email, password, rating, is_admin, created_at) "
+            "VALUES ($1, $2, $3, 0, false, now()) RETURNING id",
+            "migration_user_legacy",
+            "migration_user_legacy@example.com",
+            b"hashed-password",
+        )
+        return int(row["id"])
+    finally:
+        await connection.close()
+
+
+async def _fetch_user_status(database: MigrationDatabase, username: str) -> str:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        row = await connection.fetchrow(
+            'SELECT status::text AS status FROM "user" WHERE username = $1',
+            username,
+        )
+        assert row is not None
+        return str(row["status"])
+    finally:
+        await connection.close()
+
+
+async def _insert_user_with_defaults(
+    database: MigrationDatabase,
+    username: str,
+) -> tuple[int, str, datetime]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        row = await connection.fetchrow(
+            'INSERT INTO "user" (username, email, password, rating, is_admin) '
+            "VALUES ($1, $2, $3, 0, false) "
+            "RETURNING id, status::text AS status, created_at",
+            username,
+            f"{username}@example.com",
+            b"hashed-password",
+        )
+        assert row is not None
+        return int(row["id"]), str(row["status"]), row["created_at"]
+    finally:
+        await connection.close()
+
+
+async def _insert_article_with_defaults(
+    database: MigrationDatabase,
+    user_id: int,
+) -> tuple[datetime, datetime]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        row = await connection.fetchrow(
+            "INSERT INTO article "
+            "(title, content, rating, user_id, is_published) "
+            "VALUES ($1, $2, 0, $3, false) "
+            "RETURNING created_at, updated_at",
+            "Migration article",
+            "Migration article content",
+            user_id,
+        )
+        assert row is not None
+        return row["created_at"], row["updated_at"]
+    finally:
+        await connection.close()
+
+
+async def _fetch_indexes(database: MigrationDatabase) -> set[str]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        rows = await connection.fetch(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'"
+        )
+        return {str(row["indexname"]) for row in rows}
+    finally:
+        await connection.close()
+
+
+async def _fetch_fk_delete_rules(
+    database: MigrationDatabase,
+) -> dict[str, str]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        rows = await connection.fetch(
+            "SELECT rc.constraint_name, rc.delete_rule "
+            "FROM information_schema.referential_constraints rc "
+            "JOIN information_schema.table_constraints tc "
+            "ON tc.constraint_catalog = rc.constraint_catalog "
+            "AND tc.constraint_schema = rc.constraint_schema "
+            "AND tc.constraint_name = rc.constraint_name "
+            "WHERE tc.constraint_schema = 'public'"
+        )
+        return {str(row["constraint_name"]): str(row["delete_rule"]) for row in rows}
+    finally:
+        await connection.close()
+
+
+async def _fetch_column_defaults(
+    database: MigrationDatabase,
+    table_name: str,
+    column_names: tuple[str, ...],
+) -> dict[str, str | None]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        rows = await connection.fetch(
+            "SELECT column_name, column_default "
+            "FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = $1 "
+            "AND column_name = ANY($2::text[])",
+            table_name,
+            list(column_names),
+        )
+        return {str(row["column_name"]): row["column_default"] for row in rows}
+    finally:
+        await connection.close()
+
+
+def test_clean_database_upgrade_and_alembic_check(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    result = _run_alembic(migration_database, "check")
+    output = result.stdout + result.stderr
+    assert "No new upgrade operations detected" in output
+
+
+def test_upgrade_from_base_revision_with_existing_user(migration_database):
+    _run_alembic(migration_database, "upgrade", BASE_REVISION)
+    user_id = asyncio.run(_insert_legacy_user(migration_database))
+
+    _run_alembic(migration_database, "upgrade", "head")
+
+    assert asyncio.run(_fetch_user_status(migration_database, "migration_user_legacy")) == "ACTIVE"
+
+    new_user_id, new_status, created_at = asyncio.run(
+        _insert_user_with_defaults(migration_database, "migration_user_defaults")
+    )
+    assert new_status == "ACTIVE"
+    assert created_at is not None
+
+    created_at, updated_at = asyncio.run(
+        _insert_article_with_defaults(migration_database, user_id)
+    )
+    assert created_at is not None
+    assert updated_at is not None
+    assert new_user_id > 0
+
+
+def test_schema_indexes_and_cascading_foreign_keys(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert EXPECTED_INDEXES <= indexes
+
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert set(delete_rules) == EXPECTED_CASCADING_FKS
+    assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+
+def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    _run_alembic(migration_database, "downgrade", PREVIOUS_HEAD_REVISION)
+
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert EXPECTED_INDEXES.isdisjoint(indexes)
+
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert set(delete_rules) == EXPECTED_CASCADING_FKS
+    assert all(rule == "NO ACTION" for rule in delete_rules.values())
+
+    user_defaults = asyncio.run(
+        _fetch_column_defaults(
+            migration_database,
+            "user",
+            ("status", "created_at"),
+        )
+    )
+    assert user_defaults == {"status": None, "created_at": None}
+
+    article_defaults = asyncio.run(
+        _fetch_column_defaults(
+            migration_database,
+            "article",
+            ("created_at", "updated_at"),
+        )
+    )
+    assert article_defaults == {"created_at": None, "updated_at": None}
+
+    _run_alembic(migration_database, "upgrade", "head")
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert EXPECTED_INDEXES <= indexes
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert all(rule == "CASCADE" for rule in delete_rules.values())
