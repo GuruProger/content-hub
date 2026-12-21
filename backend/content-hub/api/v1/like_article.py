@@ -55,7 +55,6 @@ async def delete_like_endpoint(
     current_user: User = Depends(get_current_auth_user)
 ):
     manager = LikeManager(db)
-    manager = LikeManager(db)
     if current_user.id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
