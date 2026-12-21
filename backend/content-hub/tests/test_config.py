@@ -1,6 +1,13 @@
 import pytest
+from httpx import ASGITransport, AsyncClient
 
-from core.config import DEFAULT_CORS_ORIGINS, Settings, parse_cors_origins
+from core.config import (
+    DEFAULT_CORS_ORIGINS,
+    Settings,
+    parse_cors_origins,
+    settings,
+)
+from main import create_app
 
 
 def test_parse_cors_origins_splits_and_strips():
@@ -70,3 +77,32 @@ async def test_cors_headers_for_allowed_and_disallowed_origin(async_client):
     )
     assert disallowed.status_code == 200
     assert "access-control-allow-origin" not in disallowed.headers
+
+
+@pytest.mark.asyncio
+async def test_cors_middleware_uses_configured_origins(monkeypatch):
+    monkeypatch.setattr(settings, "cors_origins", "https://app.example.com")
+    custom_app = create_app()
+    async with AsyncClient(
+        transport=ASGITransport(app=custom_app), base_url="http://test"
+    ) as client:
+        allowed = await client.options(
+            "/api/v1/articles/suggested/",
+            headers={
+                "Origin": "https://app.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert allowed.status_code == 200
+        assert allowed.headers.get("access-control-allow-origin") == (
+            "https://app.example.com"
+        )
+
+        disallowed = await client.options(
+            "/api/v1/articles/suggested/",
+            headers={
+                "Origin": "http://localhost:3000",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert "access-control-allow-origin" not in disallowed.headers

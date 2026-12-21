@@ -25,39 +25,44 @@ async def lifespan(lifespan_app: FastAPI):
     # Code to run after the application has finished
     await db_helper.dispose()  # Closing all connections
 
-app = FastAPI(lifespan=lifespan)
-if settings.disable_auth:
-    async def override_security():
-        return None
+def create_app() -> FastAPI:
+    app = FastAPI(lifespan=lifespan)
+    if settings.disable_auth:
+        async def override_security():
+            return None
 
-    async def override_get_token_payload():
-        return {"sub": dummy_user.username, "iat": 1234567890, "type": "access"}
+        async def override_get_token_payload():
+            return {"sub": dummy_user.username, "iat": 1234567890, "type": "access"}
 
-    async def override_get_current_auth_user():
-        return dummy_user
+        async def override_get_current_auth_user():
+            return dummy_user
 
-    async def override_get_token_payload_optional():
-        return {"sub": dummy_user.username, "iat": 1234567890, "type": "access"}
+        async def override_get_token_payload_optional():
+            return {"sub": dummy_user.username, "iat": 1234567890, "type": "access"}
 
-    async def override_get_current_auth_user_optional():
-        return dummy_user
+        async def override_get_current_auth_user_optional():
+            return dummy_user
 
-    app.dependency_overrides[security] = override_security
-    app.dependency_overrides[security_optional] = override_security
-    app.dependency_overrides[get_token_payload] = override_get_token_payload
-    app.dependency_overrides[get_current_auth_user] = override_get_current_auth_user
-    app.dependency_overrides[get_token_payload_optional] = override_get_token_payload_optional
-    app.dependency_overrides[get_current_auth_user_optional] = override_get_current_auth_user_optional
-app.include_router(api_router)
-app.include_router(auth_router)
+        app.dependency_overrides[security] = override_security
+        app.dependency_overrides[security_optional] = override_security
+        app.dependency_overrides[get_token_payload] = override_get_token_payload
+        app.dependency_overrides[get_current_auth_user] = override_get_current_auth_user
+        app.dependency_overrides[get_token_payload_optional] = override_get_token_payload_optional
+        app.dependency_overrides[get_current_auth_user_optional] = override_get_current_auth_user_optional
+    app.include_router(api_router)
+    app.include_router(auth_router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    return app
+
+
+app = create_app()
 
 
 if __name__ == "__main__":
