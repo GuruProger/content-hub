@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import bcrypt
 import jwt
@@ -6,21 +7,40 @@ import jwt
 from core.config import settings
 
 
+@lru_cache
+def _get_private_key() -> str:
+    path = settings.auth_jwt.private_key_path
+    try:
+        return path.read_text()
+    except OSError as exc:
+        raise RuntimeError(
+            f"JWT private key could not be read from {path}: {exc}"
+        ) from exc
 
-import sys
-from pathlib import Path
 
-sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
+@lru_cache
+def _get_public_key() -> str:
+    path = settings.auth_jwt.public_key_path
+    try:
+        return path.read_text()
+    except OSError as exc:
+        raise RuntimeError(
+            f"JWT public key could not be read from {path}: {exc}"
+        ) from exc
 
 
 def encode_jwt(
     payload: dict,
-    private_key: str = settings.auth_jwt.private_key_path.read_text(),
-    algorithm: str = settings.auth_jwt.algorithm,
+    private_key: str | None = None,
+    algorithm: str | None = None,
     expire_minutes: int | None = None,
     expire_timedelta: timedelta | None = None,
     token_type: str | None = "access",
 ) -> str:
+    if private_key is None:
+        private_key = _get_private_key()
+    if algorithm is None:
+        algorithm = settings.auth_jwt.algorithm
     if expire_minutes is None:
         expire_minutes = settings.access_token_expire_minutes
     to_encode = payload.copy()
@@ -44,9 +64,13 @@ def encode_jwt(
 
 def decode_jwt(
     token: str | bytes,
-    public_key: str = settings.auth_jwt.public_key_path.read_text(),
-    algorithm: str = settings.auth_jwt.algorithm,
+    public_key: str | None = None,
+    algorithm: str | None = None,
 ) -> dict:
+    if public_key is None:
+        public_key = _get_public_key()
+    if algorithm is None:
+        algorithm = settings.auth_jwt.algorithm
     return jwt.decode(
         token,
         public_key,
@@ -70,7 +94,4 @@ def validate_password(
         password=password.encode(),
         hashed_password=hashed_password,
     )
-
-hashed = hash_password("my_secure_password")
-is_valid = validate_password("my_secure_password", hashed)
 

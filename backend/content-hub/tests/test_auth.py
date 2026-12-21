@@ -334,3 +334,62 @@ async def test_login_short_credentials_return_401(async_client):
     )
     assert response.status_code == 401, response.text
     assert response.json()["detail"] == "Incorrect username or password"
+
+
+def test_missing_jwt_private_key_raises_runtime_error(monkeypatch, tmp_path):
+    from api.auth import auth_utils
+    from core.config import settings
+
+    monkeypatch.setattr(
+        settings.auth_jwt,
+        "private_key_path",
+        tmp_path / "missing-private.pem",
+    )
+    auth_utils._get_private_key.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="JWT private key"):
+            auth_utils.encode_jwt({"sub": "missing-key"})
+    finally:
+        auth_utils._get_private_key.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_disabled_auth_uses_persisted_dev_user(monkeypatch):
+    from uuid import uuid4
+
+    from httpx import ASGITransport, AsyncClient
+
+    from core.config import settings
+    from core.models.db_helper import db_helper
+    from main import create_app
+    from .conftest import override_get_async_session
+
+    monkeypatch.setattr(settings, "disable_auth", True)
+    monkeypatch.setattr(settings, "app_env", "test")
+    custom_app = create_app()
+    custom_app.dependency_overrides[db_helper.session_getter] = (
+        override_get_async_session
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=custom_app), base_url="http://test"
+    ) as client:
+        first_me = await client.get("/jwt/users/me/")
+        assert first_me.status_code == 200, first_me.text
+        dev_id = first_me.json()["id"]
+
+        article_response = await client.post(
+            "/api/v1/articles/",
+            json={
+                "title": f"Disabled auth {uuid4().hex[:8]}",
+                "content": "Created with DISABLE_AUTH enabled",
+                "user_id": dev_id,
+                "is_published": True,
+                "tags": [f"dev-auth-{uuid4().hex[:8]}"],
+            },
+        )
+        assert article_response.status_code == 201, article_response.text
+        assert article_response.json()["user_id"] == dev_id
+
+        second_me = await client.get("/jwt/users/me/")
+        assert second_me.status_code == 200, second_me.text
+        assert second_me.json()["id"] == dev_id

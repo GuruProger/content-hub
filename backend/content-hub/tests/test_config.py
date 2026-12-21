@@ -163,6 +163,13 @@ async def test_cors_headers_for_allowed_and_disallowed_origin(async_client):
     assert "access-control-allow-origin" not in disallowed.headers
 
 
+def test_disable_auth_rejected_in_production(monkeypatch):
+    monkeypatch.setattr(settings, "disable_auth", True)
+    monkeypatch.setattr(settings, "app_env", "production")
+    with pytest.raises(RuntimeError, match="DISABLE_AUTH"):
+        create_app()
+
+
 @pytest.mark.asyncio
 async def test_cors_middleware_uses_configured_origins(monkeypatch):
     monkeypatch.setattr(settings, "cors_origins", "https://app.example.com")

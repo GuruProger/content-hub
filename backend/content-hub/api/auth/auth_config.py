@@ -1,7 +1,9 @@
 from datetime import timedelta
+from secrets import token_urlsafe
+
 from jwt.exceptions import InvalidTokenError
 from fastapi import Depends, HTTPException, Request, status, APIRouter
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.security import OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -20,22 +22,49 @@ from core.models.db_helper import db_helper
 
 session_getter = db_helper.session_getter
 
-
-oauth2_scheme = OAuth2PasswordBearer(
-    tokenUrl="/jwt/login/",
-)
-
 security = HTTPBearer(auto_error=True)
 security_optional = HTTPBearer(auto_error=False)
 
 router = APIRouter(prefix="/jwt", tags=["JWT"])
 
-dummy_user = User(
-    id=456,
-    username="duumy",
-    email="dummy@gmail.com",
-    status=AccountStatus.ACTIVE,
-)
+DEV_USER_USERNAME = "dev"
+DEV_USER_EMAIL = "dev-user@content-hub.local"
+
+
+async def get_disabled_auth_user(
+    session: AsyncSession = Depends(session_getter),
+) -> User:
+    result = await session.execute(
+        select(User).where(User.username == DEV_USER_USERNAME)
+    )
+    user = result.scalar_one_or_none()
+    if user is not None:
+        if user.status != AccountStatus.ACTIVE:
+            user.status = AccountStatus.ACTIVE
+            await session.commit()
+            await session.refresh(user)
+        return user
+
+    user = User(
+        username=DEV_USER_USERNAME,
+        email=DEV_USER_EMAIL,
+        password=auth_utils.hash_password(token_urlsafe(32)),
+        status=AccountStatus.ACTIVE,
+    )
+    session.add(user)
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        result = await session.execute(
+            select(User).where(User.username == DEV_USER_USERNAME)
+        )
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise
+        return user
+    await session.refresh(user)
+    return user
 
 
 async def validate_auth_user(

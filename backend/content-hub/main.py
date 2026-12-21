@@ -1,14 +1,15 @@
 import uvicorn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 
 from core.models import db_helper
 from core.config import settings
 from api.auth.auth_config import (
+    DEV_USER_USERNAME,
     get_current_auth_user,
     get_current_auth_user_optional,
-    dummy_user,
+    get_disabled_auth_user,
     get_token_payload,
     get_token_payload_optional,
     security,
@@ -26,22 +27,39 @@ async def lifespan(lifespan_app: FastAPI):
     await db_helper.dispose()  # Closing all connections
 
 def create_app() -> FastAPI:
+    if settings.disable_auth and settings.app_env not in {"development", "test"}:
+        raise RuntimeError(
+            "DISABLE_AUTH=true is only allowed when APP_ENV is development or test"
+        )
+
     app = FastAPI(lifespan=lifespan)
     if settings.disable_auth:
         async def override_security():
             return None
 
         async def override_get_token_payload():
-            return {"sub": dummy_user.username, "iat": 1234567890, "type": "access"}
+            return {
+                "sub": DEV_USER_USERNAME,
+                "iat": 1234567890,
+                "type": "access",
+            }
 
-        async def override_get_current_auth_user():
-            return dummy_user
+        async def override_get_current_auth_user(
+            user=Depends(get_disabled_auth_user),
+        ):
+            return user
 
         async def override_get_token_payload_optional():
-            return {"sub": dummy_user.username, "iat": 1234567890, "type": "access"}
+            return {
+                "sub": DEV_USER_USERNAME,
+                "iat": 1234567890,
+                "type": "access",
+            }
 
-        async def override_get_current_auth_user_optional():
-            return dummy_user
+        async def override_get_current_auth_user_optional(
+            user=Depends(get_disabled_auth_user),
+        ):
+            return user
 
         app.dependency_overrides[security] = override_security
         app.dependency_overrides[security_optional] = override_security
