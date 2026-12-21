@@ -35,7 +35,7 @@ async def create_article_endpoint(
     return article
 
 
-@router.get("/{article_id}", response_model=ArticleReadSchema)
+@router.get("/{article_id:int}", response_model=ArticleReadSchema)
 async def get_article_endpoint(
     article_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
@@ -44,6 +44,11 @@ async def get_article_endpoint(
         session=session,
         article_id=article_id,
     )
+    if not article.is_published:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
     return article
 
 
@@ -59,7 +64,7 @@ async def get_user_articles_endpoint(
     return articles
 
 
-@router.patch("/{article_id}", response_model=ArticleReadSchema)
+@router.patch("/{article_id:int}", response_model=ArticleReadSchema)
 async def update_article_endpoint(
     article_id: int,
     article_update: ArticleUpdateSchema,
@@ -81,7 +86,7 @@ async def update_article_endpoint(
     return article
 
 
-@router.delete("/{article_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{article_id:int}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_article_endpoint(
     article_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],

@@ -171,11 +171,14 @@ async def delete_article(
         )
 
     await session.delete(article)
-    await session.commit()
+    await session.flush()
 
-    # Clean up unused tags if requested
+    # Clean up unused tags if requested before committing so both changes
+    # are persisted atomically.
     if cleanup_unused_tags:
         await delete_unused_tags(session)
+
+    await session.commit()
 
 
 @article_error_handler
@@ -194,7 +197,10 @@ async def get_user_articles(
     # Build optimized query for listing
     stmt = (
         select(Article)
-        .where(Article.user_id == user_id)
+        .where(
+            Article.user_id == user_id,
+            Article.is_published.is_(True),
+        )
         .options(
             # Eager load tags
             selectinload(Article.article_tags).selectinload(ArticleTag.tag),
@@ -263,9 +269,13 @@ async def get_suggested_articles(
     if include_content:
         load_fields.append(Article.content)
 
-    query = select(Article).options(
-        selectinload(Article.article_tags).selectinload(ArticleTag.tag),
-        load_only(*load_fields),
+    query = (
+        select(Article)
+        .where(Article.is_published.is_(True))
+        .options(
+            selectinload(Article.article_tags).selectinload(ArticleTag.tag),
+            load_only(*load_fields),
+        )
     )
 
     # Add date range filter if provided

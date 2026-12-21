@@ -27,7 +27,6 @@ class ArticleBaseSchema(BaseModel, ConfigMixin):
 
     title: str = Field(..., max_length=255)
     content: str
-    rating: float = 0.0
 
 
 class ArticleCreateSchema(ArticleBaseSchema):
@@ -43,7 +42,6 @@ class ArticleUpdateSchema(BaseModel, ConfigMixin):
 
     title: Optional[str] = Field(None, max_length=255)
     content: Optional[str] = None
-    rating: Optional[float] = None
     is_published: Optional[bool] = None
     tags: Optional[List[str]] = None
 
@@ -56,6 +54,7 @@ class ArticleReadSchema(ArticleBaseSchema):
     created_at: datetime
     updated_at: datetime
     is_published: bool
+    rating: float = 0.0
     tags: List[TagReadSchema] = []
 
 

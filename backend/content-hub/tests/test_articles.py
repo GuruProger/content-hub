@@ -529,3 +529,95 @@ class TestArticleAPI:
         today = datetime.now().strftime("%Y-%m-%d")
         response = await async_client.get(f"{BASE_URL}suggested/?start_date={today}")
         assert response.status_code == 200  # Should work with valid format
+
+    @pytest.mark.asyncio
+    async def test_client_rating_is_ignored(
+        self, async_client, test_user_id, article_data, auth_token
+    ):
+        headers = {"Authorization": f"Bearer {auth_token}"}
+        create_data = {**article_data, "user_id": test_user_id, "rating": 5.0}
+        create_resp = await async_client.post(BASE_URL, json=create_data, headers=headers)
+        assert create_resp.status_code == 201, create_resp.text
+        created = create_resp.json()
+        assert created["rating"] == 0.0
+
+        article_id = created["id"]
+        patch_resp = await async_client.patch(
+            f"{BASE_URL}{article_id}", json={"rating": 4.5}, headers=headers
+        )
+        assert patch_resp.status_code == 200, patch_resp.text
+        assert patch_resp.json()["rating"] == 0.0
+
+    @pytest.mark.asyncio
+    async def test_delete_article_removes_unused_tags(
+        self, async_client, test_user_id, article_data, auth_token, get_async_session
+    ):
+        from sqlalchemy import select
+
+        from core.models import Tag
+
+        unique_tag = f"unique-tag-{uuid4().hex[:10]}"
+        data = {**article_data, "tags": [unique_tag]}
+        article_id = await self._create_article(
+            async_client, test_user_id, data, auth_token
+        )
+        headers = {"Authorization": f"Bearer {auth_token}"}
+        delete_resp = await async_client.delete(f"{BASE_URL}{article_id}", headers=headers)
+        assert delete_resp.status_code == 204
+
+        async with get_async_session as session:
+            result = await session.execute(select(Tag).where(Tag.name == unique_tag))
+            assert result.scalar_one_or_none() is None
+
+    @pytest.mark.asyncio
+    async def test_drafts_hidden_from_public_endpoints(
+        self, async_client, test_user_id, article_data, auth_token
+    ):
+        headers = {"Authorization": f"Bearer {auth_token}"}
+        draft_data = {**article_data, "is_published": False}
+        published_data = {**article_data, "is_published": True}
+        draft_resp = await async_client.post(
+            BASE_URL, json={**draft_data, "user_id": test_user_id}, headers=headers
+        )
+        assert draft_resp.status_code == 201, draft_resp.text
+        draft_id = draft_resp.json()["id"]
+        published_id = await self._create_article(
+            async_client, test_user_id, published_data, auth_token
+        )
+
+        get_draft = await async_client.get(f"{BASE_URL}{draft_id}")
+        assert get_draft.status_code == 404
+        get_published = await async_client.get(f"{BASE_URL}{published_id}")
+        assert get_published.status_code == 200
+
+        user_list = await async_client.get(f"{BASE_URL}user/{test_user_id}?limit=100")
+        assert user_list.status_code == 200
+        user_items = user_list.json()
+        if isinstance(user_items, dict):
+            user_items = user_items["items"]
+        user_ids = {item["id"] for item in user_items}
+        assert published_id in user_ids
+        assert draft_id not in user_ids
+
+        suggested = await async_client.get(
+            f"{BASE_URL}suggested/?user_id={test_user_id}&limit=100"
+        )
+        assert suggested.status_code == 200
+        suggested_data = suggested.json()
+        if isinstance(suggested_data, dict):
+            suggested_data = suggested_data["items"]
+        suggested_ids = {item["id"] for item in suggested_data}
+        assert published_id in suggested_ids
+        assert draft_id not in suggested_ids
+
+        patch_draft = await async_client.patch(
+            f"{BASE_URL}{draft_id}", json={"title": "Updated draft"}, headers=headers
+        )
+        assert patch_draft.status_code == 200, patch_draft.text
+
+    @pytest.mark.asyncio
+    async def test_suggested_without_trailing_slash(self, async_client):
+        response = await async_client.get(
+            f"{BASE_URL}suggested", follow_redirects=True
+        )
+        assert response.status_code == 200
