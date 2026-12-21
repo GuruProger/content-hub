@@ -191,9 +191,10 @@ class TestUserAPI:
         token = await _login_user(async_client, user_data["username"], user_data["password"])
         headers = {"Authorization": f"Bearer {token}"}
 
+        suffix = uuid4().hex[:8]
         new_data = {
-            "username": "updated_username",
-            "email": "updated_email@example.com",
+            "username": f"updated_user_{suffix}",
+            "email": f"updated_{suffix}@example.com",
             "bio": "Updated bio content",
             "password": "new_secure_password1",
         }
@@ -274,11 +275,12 @@ class TestUserAPI:
         token = await _login_user(async_client, user_data["username"], user_data["password"])
         headers = {"Authorization": f"Bearer {token}"}
 
+        combo_username = f"combo_update_{uuid4().hex[:8]}"
         with open(avatar_file, "rb") as avatar:
             response = await async_client.patch(
                 f"{BASE_URL}{user_id}",
                 files=[
-                    ("username", (None, "combo_update_user")),
+                    ("username", (None, combo_username)),
                     ("bio", (None, "Bio has changed")),
                     ("avatar", (avatar_file.name, avatar, "image/jpg")),
                 ],
@@ -287,7 +289,7 @@ class TestUserAPI:
 
         assert response.status_code == 200, f"Response: {response.text}"
         response_data = response.json()
-        assert response_data["username"] == "combo_update_user"
+        assert response_data["username"] == combo_username
         assert response_data["bio"] == "Bio has changed"
         assert response_data.get("avatar") is True
 

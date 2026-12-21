@@ -12,11 +12,12 @@ from core.models.user import User
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[User, Any]:
+    suffix = uuid4().hex[:8]
     hashed_password = hash_password("test_password")
     test_user = User(
-        username="test_user",
+        username=f"comment_user_{suffix}",
         password=hashed_password,
-        email="test@gmail.com"
+        email=f"comment_user_{suffix}@example.com"
     )
     async with get_async_session as session:
         session.add(test_user)

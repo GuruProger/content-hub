@@ -1,4 +1,5 @@
 from typing import Any, AsyncGenerator
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -13,11 +14,12 @@ session_getter = db_helper.session_getter
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[User, Any]:
+    suffix = uuid4().hex[:8]
     hashed_password = hash_password("test_password")
     test_user_dict = {
-        "username": "test_user",
+        "username": f"test_user_{suffix}",
         "password": hashed_password,
-        "email": "test@gmail.com",
+        "email": f"test_user_{suffix}@example.com",
     }
     test_user = User(**test_user_dict)
     async with get_async_session as session:
@@ -71,9 +73,10 @@ async def test_users_me(async_client, setup_test_user: User):
 
 @pytest.mark.asyncio
 async def test_register_successful(async_client):
+    suffix = uuid4().hex[:8]
     payload = {
-        "username": "test_register_success",
-        "email": "test_register_success@example.com",
+        "username": f"test_register_success_{suffix}",
+        "email": f"test_register_success_{suffix}@example.com",
         "password": "my_secure_password",
     }
     response = await async_client.post("/jwt/register/", json=payload)
@@ -87,9 +90,10 @@ async def test_register_successful(async_client):
 
 @pytest.mark.asyncio
 async def test_register_duplicate(async_client):
+    suffix = uuid4().hex[:8]
     payload = {
-        "username": "test_register_duplicate",
-        "email": "test_register_duplicate@example.com",
+        "username": f"test_register_duplicate_{suffix}",
+        "email": f"test_register_duplicate_{suffix}@example.com",
         "password": "my_secure_password",
     }
     response1 = await async_client.post("/jwt/register/", json=payload)
@@ -104,7 +108,10 @@ async def test_register_duplicate(async_client):
 
 @pytest.mark.asyncio
 async def test_register_missing_field(async_client):
-    payload = {"username": "test_register_missing", "password": "my_secure_password"}
+    payload = {
+        "username": f"test_register_missing_{uuid4().hex[:8]}",
+        "password": "my_secure_password",
+    }
     response = await async_client.post("/jwt/register/", json=payload)
     assert (
         response.status_code == 422
@@ -177,7 +184,7 @@ async def test_register_username_too_long(async_client):
         "/jwt/register/",
         json={
             "username": "x" * 51,
-            "email": "too_long_username@example.com",
+            "email": f"too_long_{uuid4().hex[:8]}@example.com",
             "password": "test_password",
         },
     )

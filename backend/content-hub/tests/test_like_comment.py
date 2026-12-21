@@ -1,4 +1,5 @@
 from typing import Any, AsyncGenerator
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -12,8 +13,13 @@ from core.models.user import User
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[User, Any]:
+    suffix = uuid4().hex[:8]
     hashed_password = hash_password("test_password")
-    user = User(username="test_user", password=hashed_password, email="test@gmail.com")
+    user = User(
+        username=f"like_comment_user_{suffix}",
+        password=hashed_password,
+        email=f"like_comment_user_{suffix}@example.com",
+    )
     async with get_async_session as session:
         session.add(user)
         await session.commit()
@@ -26,8 +32,13 @@ async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[Use
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_second_user(get_async_session: AsyncSession) -> AsyncGenerator[User, Any]:
+    suffix = uuid4().hex[:8]
     hashed_password = hash_password("test_password")
-    user = User(username="test_user2", password=hashed_password, email="test2@gmail.com")
+    user = User(
+        username=f"like_comment_user2_{suffix}",
+        password=hashed_password,
+        email=f"like_comment_user2_{suffix}@example.com",
+    )
     async with get_async_session as session:
         session.add(user)
         await session.commit()
