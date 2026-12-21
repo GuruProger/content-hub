@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: content-hub
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U user -d content-hub"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Create backend/.env
+        working-directory: backend
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_DB=content-hub
+          POSTGRES_USER=user
+          POSTGRES_PASSWORD=postgres
+          POSTGRES_HOST=localhost
+          POSTGRES_PORT=5432
+
+          TEST_POSTGRES_DB=content-hub
+          TEST_POSTGRES_USER=user
+          TEST_POSTGRES_PASSWORD=postgres
+          TEST_POSTGRES_HOST=localhost
+          TEST_POSTGRES_PORT=5432
+
+          BACKEND_PORT=8000
+          DISABLE_AUTH=False
+          EOF
+
+      - name: Generate JWT keys
+        working-directory: backend/content-hub
+        run: |
+          mkdir -p keys
+          openssl genpkey -algorithm RSA -out keys/jwt-private.pem -pkeyopt rsa_keygen_bits:2048
+          openssl rsa -pubout -in keys/jwt-private.pem -out keys/jwt-public.pem
+
+      - name: Run tests
+        working-directory: backend/content-hub
+        run: python -m pytest -q

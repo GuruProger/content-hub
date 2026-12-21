@@ -991,24 +991,33 @@ DELETE /api/v1/articles/10
 
 **GET** `/suggested/`
 
-Retrieve a list of suggested articles.
+Retrieve a list of suggested articles with optional filtering by tags and date range.
 
 #### Query Parameters:
 
-| Parameter | Type  | Required | Default | Description                         |  
-|-----------|-------|----------|---------|-------------------------------------|  
-| `count`   | `int` | no       | 5       | Number of articles to return (1-20) |  
+| Parameter         | Type       | Required | Default | Description                                                  |
+|-------------------|------------|----------|---------|--------------------------------------------------------------|
+| `count`           | `int`      | no       | 5       | Number of articles to return (1-20)                          |
+| `tags`            | `string[]` | no       | None    | Filter articles by tag names (repeat param for several tags) |
+| `start_date`      | `string`   | no       | None    | Filter articles created after this date (format: yyyy-mm-dd) |
+| `end_date`        | `string`   | no       | None    | Filter articles created before this date (format: yyyy-mm-dd)|
+| `user_id`         | `int`      | no       | None    | Filter articles by author user_id                            |
+| `include_content` | `bool`     | no       | false   | Include article content in response                          |
 
-#### Example Request:
+#### Example Requests:
 
 ```http  
 GET /api/v1/articles/suggested/?count=3  
 ```  
 
+```http
+GET /api/v1/articles/suggested/?tags=python&tags=tutorial&start_date=2025-01-01&end_date=2025-03-01
+```
+
 #### Responses:
 
 - **200 OK** — list of suggested articles returned.
-- **422 Unprocessable Entity** — invalid query parameters.
+- **422 Unprocessable Entity** — invalid query parameters or date format.
 - **500 Internal Server Error** — server error.
 
 #### Example Successful Response (200):
@@ -1027,18 +1036,7 @@ GET /api/v1/articles/suggested/?count=3
       {
         "id": 1,
         "name": "programming"
-      }
-    ]
-  },
-  {
-    "id": 15,
-    "title": "Popular Article",
-    "user_id": 2,
-    "created_at": "2025-03-21T10:30:00.000001",
-    "updated_at": "2025-03-21T10:30:00.000001",
-    "rating": 0,
-    "is_published": true,
-    "tags": [
+      },
       {
         "id": 2,
         "name": "python"
@@ -1046,19 +1044,918 @@ GET /api/v1/articles/suggested/?count=3
     ]
   },
   {
-    "id": 18,
-    "title": "Another Suggested Article",
-    "user_id": 3,
-    "created_at": "2025-03-20T15:30:00.000001",
-    "updated_at": "2025-03-20T15:30:00.000001",
+    "id": 15,
+    "title": "Python Tutorial",
+    "user_id": 2,
+    "created_at": "2025-02-21T10:30:00.000001",
+    "updated_at": "2025-02-21T10:30:00.000001",
     "rating": 0,
     "is_published": true,
     "tags": [
       {
-        "id": 3,
-        "name": "fastapi"
+        "id": 2,
+        "name": "python"
+      },
+      {
+        "id": 4,
+        "name": "tutorial"
       }
     ]
   }
 ]  
 ```
+#### Error Response (422) - Invalid Date Format:
+
+```json
+{
+  "detail": "Invalid start_date format. Use yyyy-mm-dd (e.g., 2023-01-01)"
+}
+```
+
+---
+
+## **Comments API**
+
+**Base URL:** `http://127.0.0.1:8000/api/v1/comments`
+
+A comment belongs to an article (`article_id`) and is authored by a user (`user_id`). Every comment is returned in the same shape (`CommentOut`):
+
+| Field        | Type     | Description                          |
+|--------------|----------|--------------------------------------|
+| `id`         | `int`    | Comment ID                           |
+| `content`    | `string` | Comment text                         |
+| `article_id` | `int`    | ID of the commented article          |
+| `user_id`    | `int`    | ID of the comment author             |
+| `created_at` | `string` | Creation timestamp (ISO 8601)        |
+
+**Authentication:** `POST`, `PUT` and `DELETE` require a JWT (`Authorization: Bearer <token>`). On `POST` the body `user_id` must match the authenticated user, on `PUT`/`DELETE` the authenticated user must be the comment author — otherwise `403 Forbidden`.
+
+> ℹ️ A missing `Authorization` header returns `403 Not authenticated`; an invalid or expired token returns `401 Unauthorized`.
+
+> ℹ️ Path parameters use an `int` converter (`/{comment_id:int}`), so a non-numeric ID is rejected with `422 Unprocessable Entity`.
+
+### **Get Comment by ID**
+
+**GET** `/{comment_id}`
+
+Retrieve a single comment by its ID.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description |
+|--------------|-------|----------|-------------|
+| `comment_id` | `int` | yes      | Comment ID  |
+
+#### Example Request:
+
+```http
+GET /api/v1/comments/7
+```
+
+#### Responses:
+
+- **200 OK** — comment found and returned.
+- **404 Not Found** — comment not found.
+- **422 Unprocessable Entity** — `comment_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+{
+  "id": 7,
+  "content": "Great article, thanks!",
+  "article_id": 10,
+  "user_id": 1,
+  "created_at": "2025-05-02T10:15:30.123456"
+}
+```
+
+#### Example Error (404):
+
+```json
+{
+  "detail": "Comment not found"
+}
+```
+
+### **Create Comment**
+
+**POST** `/`
+
+Creates a new comment on an article.
+
+**Authentication required**: `user_id` must be the ID of the authenticated user.
+
+#### Request Content Type:
+
+`application/json`
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Request Body Parameters:
+
+The schema is validated in strict mode, so the value types must match exactly (no string-to-int coercion).
+
+| Parameter    | Type     | Required | Description                          |
+|--------------|----------|----------|--------------------------------------|
+| `content`    | `string` | yes      | Comment text                         |
+| `article_id` | `int`    | yes      | ID of the article being commented on |
+| `user_id`    | `int`    | yes      | ID of the author (authenticated user)|
+
+#### Example Request:
+
+```http
+POST /api/v1/comments/
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+{
+  "content": "Great article, thanks!",
+  "article_id": 10,
+  "user_id": 1
+}
+```
+
+> ℹ️ `POST /api/v1/comments` (without the trailing slash) is redirected with `307 Temporary Redirect` to `/api/v1/comments/`.
+
+#### Responses:
+
+- **201 Created** — comment successfully created.
+- **403 Forbidden** — `user_id` does not match the authenticated user.
+- **422 Unprocessable Entity** — missing/invalid body fields.
+- **500 Internal Server Error** — server/database error (e.g. unknown `article_id` or `user_id`).
+
+#### Example Successful Response (201):
+
+```json
+{
+  "id": 7,
+  "content": "Great article, thanks!",
+  "article_id": 10,
+  "user_id": 1,
+  "created_at": "2025-05-02T10:15:30.123456"
+}
+```
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+### **Update Comment**
+
+**PUT** `/{comment_id}`
+
+Replaces the text of an existing comment.
+
+**Authentication required**: only the comment author can update it.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description |
+|--------------|-------|----------|-------------|
+| `comment_id` | `int` | yes      | Comment ID  |
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Request Body Parameters:
+
+| Parameter | Type     | Required | Description      |
+|-----------|----------|----------|------------------|
+| `content` | `string` | yes      | New comment text |
+
+#### Example Request:
+
+```http
+PUT /api/v1/comments/7
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+{
+  "content": "Updated comment text."
+}
+```
+
+#### Responses:
+
+- **200 OK** — comment successfully updated.
+- **403 Forbidden** — the authenticated user is not the comment author.
+- **422 Unprocessable Entity** — `comment_id` is not an integer or `content` is missing.
+- **500 Internal Server Error** — server/database error.
+
+> ⚠️ Ownership is verified before existence: if `comment_id` does not exist, the request fails with `500 Internal Server Error` rather than `404 Not Found`.
+
+#### Example Successful Response (200):
+
+```json
+{
+  "id": 7,
+  "content": "Updated comment text.",
+  "article_id": 10,
+  "user_id": 1,
+  "created_at": "2025-05-02T10:15:30.123456"
+}
+```
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+### **Delete Comment**
+
+**DELETE** `/{comment_id}`
+
+Permanently deletes a comment.
+
+**Authentication required**: only the comment author can delete it.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description |
+|--------------|-------|----------|-------------|
+| `comment_id` | `int` | yes      | Comment ID  |
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Example Request:
+
+```http
+DELETE /api/v1/comments/7
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+#### Responses:
+
+- **204 No Content** — comment successfully deleted (no response body).
+- **403 Forbidden** — the authenticated user is not the comment author.
+- **422 Unprocessable Entity** — `comment_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+> ⚠️ Ownership is verified before existence: if `comment_id` does not exist, the request fails with `500 Internal Server Error` rather than `404 Not Found`.
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+### **List Comments by Article**
+
+**GET** `/article/{article_id}`
+
+Retrieve all comments belonging to a specific article.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description |
+|--------------|-------|----------|-------------|
+| `article_id` | `int` | yes      | Article ID  |
+
+#### Example Request:
+
+```http
+GET /api/v1/comments/article/10
+```
+
+#### Responses:
+
+- **200 OK** — list of comments returned (empty array if the article has none).
+- **422 Unprocessable Entity** — `article_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+[
+  {
+    "id": 7,
+    "content": "Great article, thanks!",
+    "article_id": 10,
+    "user_id": 1,
+    "created_at": "2025-05-02T10:15:30.123456"
+  },
+  {
+    "id": 8,
+    "content": "Very useful, bookmarking this.",
+    "article_id": 10,
+    "user_id": 2,
+    "created_at": "2025-05-02T11:02:11.987654"
+  }
+]
+```
+
+### **List Comments by User**
+
+**GET** `/user/{user_id}`
+
+Retrieve all comments authored by a specific user.
+
+#### URL Parameters:
+
+| Parameter | Type  | Required | Description |
+|-----------|-------|----------|-------------|
+| `user_id` | `int` | yes      | User ID     |
+
+#### Example Request:
+
+```http
+GET /api/v1/comments/user/1
+```
+
+#### Responses:
+
+- **200 OK** — list of comments returned (empty array if the user has none).
+- **422 Unprocessable Entity** — `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+[
+  {
+    "id": 7,
+    "content": "Great article, thanks!",
+    "article_id": 10,
+    "user_id": 1,
+    "created_at": "2025-05-02T10:15:30.123456"
+  },
+  {
+    "id": 12,
+    "content": "I disagree with the second point.",
+    "article_id": 15,
+    "user_id": 1,
+    "created_at": "2025-05-03T09:41:00.000001"
+  }
+]
+```
+
+### Additional Notes
+
+| Feature            | Description                                                                          |
+|--------------------|--------------------------------------------------------------------------------------|
+| **Ownership**      | `PUT`/`DELETE` compare the authenticated user with the comment's `user_id`.          |
+| **Uniqueness**     | A comment can be created on any `article_id`; the ID itself is generated server-side. |
+| **Deletion**       | Comments are hard-deleted, and their comment likes are removed via cascade.           |
+
+---
+
+## **Likes API**
+
+Article likes and comment likes are served by two independent routers with the same behaviour and shape.
+
+**Base URLs:**
+
+| Resource      | Base URL                                    |
+|---------------|---------------------------------------------|
+| Article likes | `http://127.0.0.1:8000/api/v1/like_articles` |
+| Comment likes | `http://127.0.0.1:8000/api/v1/like_comments` |
+
+A like is identified by its composite key — `(article_id, user_id)` for article likes and `(comment_id, user_id)` for comment likes — so a user can like a given article or comment only once.
+
+**Authentication:** `POST` and `DELETE` require a JWT (`Authorization: Bearer <token>`) and the `user_id` involved must match the authenticated user — otherwise `403 Forbidden`. `GET` endpoints are public.
+
+> ℹ️ A missing `Authorization` header returns `403 Not authenticated`; an invalid or expired token returns `401 Unauthorized`.
+
+### **Get Article Like**
+
+**GET** `/api/v1/like_articles/{article_id}/{user_id}`
+
+Retrieve the like left by a specific user on a specific article.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description            |
+|--------------|-------|----------|------------------------|
+| `article_id` | `int` | yes      | ID of the liked article |
+| `user_id`    | `int` | yes      | ID of the user who liked |
+
+#### Example Request:
+
+```http
+GET /api/v1/like_articles/10/1
+```
+
+#### Responses:
+
+- **200 OK** — like found and returned.
+- **404 Not Found** — like not found.
+- **422 Unprocessable Entity** — `article_id` or `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+{
+  "article_id": 10,
+  "user_id": 1,
+  "created_at": "2025-05-02T10:20:00.654321"
+}
+```
+
+#### Example Error (404):
+
+```json
+{
+  "detail": "Like not found"
+}
+```
+
+### **Create Article Like**
+
+**POST** `/api/v1/like_articles/`
+
+Likes an article on behalf of the authenticated user.
+
+**Authentication required**: `user_id` must be the ID of the authenticated user.
+
+#### Request Content Type:
+
+`application/json`
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Request Body Parameters:
+
+The schema is validated in strict mode, so the value types must match exactly.
+
+| Parameter    | Type  | Required | Description                             |
+|--------------|-------|----------|-----------------------------------------|
+| `article_id` | `int` | yes      | ID of the article to like               |
+| `user_id`    | `int` | yes      | ID of the author (authenticated user)   |
+
+#### Example Request:
+
+```http
+POST /api/v1/like_articles/
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+{
+  "article_id": 10,
+  "user_id": 1
+}
+```
+
+> ℹ️ `POST /api/v1/like_articles` (without the trailing slash) is redirected with `307 Temporary Redirect` to `/api/v1/like_articles/`.
+
+#### Responses:
+
+- **201 Created** — like successfully created.
+- **400 Bad Request** — the user has already liked this article.
+- **403 Forbidden** — `user_id` does not match the authenticated user.
+- **422 Unprocessable Entity** — missing/invalid body fields.
+- **500 Internal Server Error** — server/database error (e.g. unknown `article_id` or `user_id`).
+
+#### Example Successful Response (201):
+
+```json
+{
+  "article_id": 10,
+  "user_id": 1,
+  "created_at": "2025-05-02T10:20:00.654321"
+}
+```
+
+#### Example Error (400):
+
+```json
+{
+  "detail": "Like already exists"
+}
+```
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+### **Delete Article Like**
+
+**DELETE** `/api/v1/like_articles/{article_id}/{user_id}`
+
+Removes the like left by the authenticated user on an article (unlike).
+
+**Authentication required**: only the like's own `user_id` can remove it.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description            |
+|--------------|-------|----------|------------------------|
+| `article_id` | `int` | yes      | ID of the liked article |
+| `user_id`    | `int` | yes      | ID of the user who liked |
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Example Request:
+
+```http
+DELETE /api/v1/like_articles/10/1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+#### Responses:
+
+- **204 No Content** — like successfully deleted (no response body).
+- **403 Forbidden** — the authenticated user is not the like's owner.
+- **404 Not Found** — like not found.
+- **422 Unprocessable Entity** — `article_id` or `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+> ℹ️ Ownership is checked first, so a mismatching `user_id` returns `403` even when the like does not exist.
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+#### Example Error (404):
+
+```json
+{
+  "detail": "Like not found"
+}
+```
+
+### **List Article Likes by Article**
+
+**GET** `/api/v1/like_articles/article/{article_id}`
+
+Retrieve all likes left on a specific article.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description |
+|--------------|-------|----------|-------------|
+| `article_id` | `int` | yes      | Article ID  |
+
+#### Example Request:
+
+```http
+GET /api/v1/like_articles/article/10
+```
+
+#### Responses:
+
+- **200 OK** — list of likes returned (empty array if the article has none).
+- **422 Unprocessable Entity** — `article_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+[
+  {
+    "article_id": 10,
+    "user_id": 1,
+    "created_at": "2025-05-02T10:20:00.654321"
+  },
+  {
+    "article_id": 10,
+    "user_id": 2,
+    "created_at": "2025-05-02T12:05:44.111111"
+  }
+]
+```
+
+### **List Article Likes by User**
+
+**GET** `/api/v1/like_articles/user/{user_id}`
+
+Retrieve all articles liked by a specific user.
+
+#### URL Parameters:
+
+| Parameter | Type  | Required | Description |
+|-----------|-------|----------|-------------|
+| `user_id` | `int` | yes      | User ID     |
+
+#### Example Request:
+
+```http
+GET /api/v1/like_articles/user/1
+```
+
+#### Responses:
+
+- **200 OK** — list of likes returned (empty array if the user has none).
+- **422 Unprocessable Entity** — `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+[
+  {
+    "article_id": 10,
+    "user_id": 1,
+    "created_at": "2025-05-02T10:20:00.654321"
+  },
+  {
+    "article_id": 15,
+    "user_id": 1,
+    "created_at": "2025-05-03T08:00:00.000001"
+  }
+]
+```
+
+### **Get Comment Like**
+
+**GET** `/api/v1/like_comments/{comment_id}/{user_id}`
+
+Retrieve the like left by a specific user on a specific comment.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description             |
+|--------------|-------|----------|-------------------------|
+| `comment_id` | `int` | yes      | ID of the liked comment |
+| `user_id`    | `int` | yes      | ID of the user who liked|
+
+#### Example Request:
+
+```http
+GET /api/v1/like_comments/7/1
+```
+
+#### Responses:
+
+- **200 OK** — like found and returned.
+- **404 Not Found** — like not found.
+- **422 Unprocessable Entity** — `comment_id` or `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+{
+  "comment_id": 7,
+  "user_id": 1,
+  "created_at": "2025-05-02T10:25:10.222222"
+}
+```
+
+#### Example Error (404):
+
+```json
+{
+  "detail": "Like not found"
+}
+```
+
+### **Create Comment Like**
+
+**POST** `/api/v1/like_comments/`
+
+Likes a comment on behalf of the authenticated user.
+
+**Authentication required**: `user_id` must be the ID of the authenticated user.
+
+#### Request Content Type:
+
+`application/json`
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Request Body Parameters:
+
+The schema is validated in strict mode, so the value types must match exactly.
+
+| Parameter    | Type  | Required | Description                           |
+|--------------|-------|----------|---------------------------------------|
+| `comment_id` | `int` | yes      | ID of the comment to like             |
+| `user_id`    | `int` | yes      | ID of the author (authenticated user) |
+
+#### Example Request:
+
+```http
+POST /api/v1/like_comments/
+Content-Type: application/json
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+{
+  "comment_id": 7,
+  "user_id": 1
+}
+```
+
+> ℹ️ `POST /api/v1/like_comments` (without the trailing slash) is redirected with `307 Temporary Redirect` to `/api/v1/like_comments/`.
+
+#### Responses:
+
+- **201 Created** — like successfully created.
+- **400 Bad Request** — the user has already liked this comment.
+- **403 Forbidden** — `user_id` does not match the authenticated user.
+- **422 Unprocessable Entity** — missing/invalid body fields.
+- **500 Internal Server Error** — server/database error (e.g. unknown `comment_id` or `user_id`).
+
+#### Example Successful Response (201):
+
+```json
+{
+  "comment_id": 7,
+  "user_id": 1
+}
+```
+
+> ℹ️ The create response uses the base schema, so it contains only `comment_id` and `user_id` — no `created_at`.
+
+#### Example Error (400):
+
+```json
+{
+  "detail": "Like already exists"
+}
+```
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+### **Delete Comment Like**
+
+**DELETE** `/api/v1/like_comments/{comment_id}/{user_id}`
+
+Removes the like left by the authenticated user on a comment.
+
+**Authentication required**: only the like's own `user_id` can remove it.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description             |
+|--------------|-------|----------|-------------------------|
+| `comment_id` | `int` | yes      | ID of the liked comment |
+| `user_id`    | `int` | yes      | ID of the user who liked|
+
+#### Headers:
+
+| Header          | Value            | Required | Description                  |
+|-----------------|------------------|----------|------------------------------|
+| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+
+#### Example Request:
+
+```http
+DELETE /api/v1/like_comments/7/1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+```
+
+#### Responses:
+
+- **204 No Content** — like successfully deleted (no response body).
+- **403 Forbidden** — the authenticated user is not the like's owner.
+- **404 Not Found** — like not found.
+- **422 Unprocessable Entity** — `comment_id` or `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+> ℹ️ Existence is checked first here, so a missing like returns `404` and ownership is only evaluated for existing likes.
+
+#### Example Error (404):
+
+```json
+{
+  "detail": "Like not found"
+}
+```
+
+#### Example Error (403):
+
+```json
+{
+  "detail": "No access."
+}
+```
+
+### **List Comment Likes by Comment**
+
+**GET** `/api/v1/like_comments/comment/{comment_id}`
+
+Retrieve all likes left on a specific comment.
+
+#### URL Parameters:
+
+| Parameter    | Type  | Required | Description |
+|--------------|-------|----------|-------------|
+| `comment_id` | `int` | yes      | Comment ID  |
+
+#### Example Request:
+
+```http
+GET /api/v1/like_comments/comment/7
+```
+
+#### Responses:
+
+- **200 OK** — list of likes returned (empty array if the comment has none).
+- **422 Unprocessable Entity** — `comment_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+[
+  {
+    "comment_id": 7,
+    "user_id": 1,
+    "created_at": "2025-05-02T10:25:10.222222"
+  },
+  {
+    "comment_id": 7,
+    "user_id": 3,
+    "created_at": "2025-05-02T13:12:05.333333"
+  }
+]
+```
+
+### **List Comment Likes by User**
+
+**GET** `/api/v1/like_comments/user/{user_id}`
+
+Retrieve all comments liked by a specific user.
+
+#### URL Parameters:
+
+| Parameter | Type  | Required | Description |
+|-----------|-------|----------|-------------|
+| `user_id` | `int` | yes      | User ID     |
+
+#### Example Request:
+
+```http
+GET /api/v1/like_comments/user/1
+```
+
+#### Responses:
+
+- **200 OK** — list of likes returned (empty array if the user has none).
+- **422 Unprocessable Entity** — `user_id` is not an integer.
+- **500 Internal Server Error** — server/database error.
+
+#### Example Successful Response (200):
+
+```json
+[
+  {
+    "comment_id": 7,
+    "user_id": 1,
+    "created_at": "2025-05-02T10:25:10.222222"
+  },
+  {
+    "comment_id": 9,
+    "user_id": 1,
+    "created_at": "2025-05-04T07:30:00.000001"
+  }
+]
+```
+
+### Additional Notes
+
+| Feature            | Description                                                                                     |
+|--------------------|-------------------------------------------------------------------------------------------------|
+| **Uniqueness**     | Composite primary keys `(article_id, user_id)` / `(comment_id, user_id)` allow one like per pair. |
+| **Idempotency**    | Repeating `DELETE` on a missing like returns `404`, not `204`.                                   |
+| **Timestamps**     | `created_at` is stored/returned without timezone information.                                    |
+| **Auth bypass**    | When `disable_auth` is enabled in settings, `get_current_auth_user` is overridden with a dummy user. |
