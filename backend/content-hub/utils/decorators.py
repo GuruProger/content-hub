@@ -1,10 +1,13 @@
 from functools import wraps
 from typing import Callable, Coroutine, Any
 
+import logging
 
 from fastapi import HTTPException, status
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger("content_hub.errors")
 
 
 def db_error_handler_decorator_factory(unique_constraints: dict[str, dict]):
@@ -77,6 +80,7 @@ def db_error_handler_decorator_factory(unique_constraints: dict[str, dict]):
 
             except SQLAlchemyError:
                 # Handle all other SQLAlchemy errors
+                logger.exception("Database error in %s", func.__qualname__)
                 if session:
                     await session.rollback()
                 raise HTTPException(
@@ -168,6 +172,7 @@ def article_error_handler(func):
             )
 
         except SQLAlchemyError:
+            logger.exception("Database error in %s", func.__qualname__)
             if session:
                 await session.rollback()
 
@@ -186,6 +191,7 @@ def article_error_handler(func):
             )
 
         except Exception:
+            logger.exception("Unexpected error in %s", func.__qualname__)
             if session:
                 await session.rollback()
 

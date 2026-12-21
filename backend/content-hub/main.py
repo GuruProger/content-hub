@@ -5,6 +5,12 @@ from contextlib import asynccontextmanager
 
 from core.models import db_helper
 from core.config import settings
+from core.logging import (
+    configure_logging,
+    request_logging_middleware,
+    unhandled_exception_handler,
+)
+from api.health import router as health_router
 from api.auth.auth_config import (
     DEV_USER_USERNAME,
     get_current_auth_user,
@@ -32,7 +38,10 @@ def create_app() -> FastAPI:
             "DISABLE_AUTH=true is only allowed when APP_ENV is development or test"
         )
 
+    configure_logging(settings.log_level)
     app = FastAPI(lifespan=lifespan)
+    app.add_exception_handler(Exception, unhandled_exception_handler)
+    app.middleware("http")(request_logging_middleware)
     if settings.disable_auth:
         async def override_security():
             return None
@@ -69,6 +78,7 @@ def create_app() -> FastAPI:
         app.dependency_overrides[get_current_auth_user_optional] = override_get_current_auth_user_optional
     app.include_router(api_router)
     app.include_router(auth_router)
+    app.include_router(health_router)
 
     app.add_middleware(
         CORSMiddleware,
