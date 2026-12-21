@@ -1,33 +1,54 @@
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field
 
 from core.models.user import AccountStatus
+from core.schemas.validation import (
+    BIO_MAX_LENGTH,
+    Email,
+    Password,
+    Username,
+)
 
 
 class UserBaseSchema(BaseModel):
     """Base schema for User, containing common fields."""
 
-    username: str = Field(..., max_length=50)
-    email: EmailStr = Field(None)
-    bio: str | None = Field(None, max_length=1000)
+    username: Username
+    email: Email
+    bio: str | None = Field(None, max_length=BIO_MAX_LENGTH)
 
 
 class UserCreateSchema(UserBaseSchema):
     """Schema for creating a new user."""
 
     avatar: bytes | None = Field(None)
-    password: str = Field(..., min_length=8, max_length=30)
+    password: Password
 
 
 class UserUpdateSchema(BaseModel):
     """Schema for updating user information. All fields are optional."""
 
-    username: str | None = Field(None, max_length=50)
-    email: EmailStr | None = Field(None)
-    bio: str | None = Field(None, max_length=1000)
+    username: Username | None = Field(None)
+    email: Email | None = Field(None)
+    bio: str | None = Field(None, max_length=BIO_MAX_LENGTH)
     avatar: bytes | None = Field(None)
-    password: str | None = Field(None, min_length=8, max_length=30)
+    password: Password | None = Field(None)
+
+
+class UserStatusUpdateSchema(BaseModel):
+    """Schema for changing a user's account status."""
+
+    status: Literal["active", "banned"]
+
+
+class UserStatusResponseSchema(BaseModel):
+    """Minimal user representation returned after status changes."""
+
+    id: int
+    username: str
+    status: AccountStatus
 
 
 class UserPublicSchema(BaseModel):

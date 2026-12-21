@@ -99,7 +99,7 @@ async def test_register_duplicate(async_client):
     assert response1.status_code == 201, f"First registration failed: {response1.text}"
     response2 = await async_client.post("/jwt/register/", json=payload)
     assert (
-        response2.status_code == 400
+        response2.status_code == 409
     ), f"Duplicate registration did not produce expected error: {response2.text}"
     resp_data = response2.json()
     assert resp_data["detail"] == "Username or email already exists."

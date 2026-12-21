@@ -173,6 +173,22 @@ async def get_current_auth_user_optional(
     return await _get_active_user_from_payload(payload, session)
 
 
+async def get_current_admin_user(
+    user: User | None = Depends(get_current_auth_user_optional),
+) -> User:
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required",
+        )
+    return user
+
+
 def create_token_pair(user: User) -> Token:
     access_token = auth_utils.encode_jwt(
         {
@@ -291,6 +307,6 @@ async def register_user(
     except IntegrityError:
         await session.rollback()
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_409_CONFLICT,
             detail="Username or email already exists.",
         )

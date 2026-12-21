@@ -1,7 +1,7 @@
 import base64
 from typing import Type
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_utils import hash_password
@@ -132,25 +132,32 @@ async def update_user(
 
 @user_error_handler
 async def delete_user(session: AsyncSession, user_id: int) -> None:
-    """
-    Performs a soft-delete operation on the specified user account.
-
-    Instead of physical deletion, this function:
-    - Marks the account status as DELETED
-    - Preserves all user data for potential recovery
-    - Maintains referential integrity
-
-    Args:
-        session: Async database session for operations.
-        user_id: Unique identifier of the target user.
-
-    Returns:
-        None: Confirms successful account deactivation.
-
-    Note:
-        This implementation follows the soft-delete pattern for data preservation.
-        Actual data removal would require a separate purge mechanism.
-    """
+    """Mark a user as deleted (soft delete)."""
     user = await get_user_by_id(session, user_id)
     user.status = AccountStatus.DELETED
     await session.commit()
+
+
+@user_error_handler
+async def update_user_status(
+    session: AsyncSession,
+    user_id: int,
+    new_status: AccountStatus,
+    actor_id: int,
+) -> User:
+    """Change a user's status with admin safety checks."""
+    user = await get_user_by_id(session, user_id)
+    if user.status == AccountStatus.DELETED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot change status of deleted user",
+        )
+    if user.id == actor_id and new_status == AccountStatus.BANNED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot ban yourself",
+        )
+    user.status = new_status
+    await session.commit()
+    await session.refresh(user)
+    return user

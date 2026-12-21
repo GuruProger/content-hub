@@ -6,13 +6,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
 
 from core.models import User, db_helper
+from core.models.user import AccountStatus
 from core.schemas.user import (
     UserCreateSchema,
     UserPublicSchema,
+    UserStatusResponseSchema,
+    UserStatusUpdateSchema,
     UserUpdateSchema,
 )
+from core.schemas.validation import (
+    BIO_MAX_LENGTH,
+    EMAIL_MAX_LENGTH,
+    PASSWORD_MAX_LENGTH,
+    PASSWORD_MIN_LENGTH,
+    USERNAME_MAX_LENGTH,
+    USERNAME_MIN_LENGTH,
+)
 from crud import users as users_crud
-from api.auth.auth_config import get_current_auth_user
+from api.auth.auth_config import get_current_admin_user, get_current_auth_user
 
 router = APIRouter(tags=["Users"])
 
@@ -20,10 +31,18 @@ router = APIRouter(tags=["Users"])
 @router.post("/", response_model=UserPublicSchema, status_code=status.HTTP_201_CREATED)
 async def create_user_endpoint(
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
-    username: str = Form(..., max_length=50),
-    email: EmailStr = Form(...),
-    bio: str | None = Form(None, max_length=1000),
-    password: str = Form(..., min_length=8, max_length=30),
+    username: str = Form(
+        ...,
+        min_length=USERNAME_MIN_LENGTH,
+        max_length=USERNAME_MAX_LENGTH,
+    ),
+    email: EmailStr = Form(..., max_length=EMAIL_MAX_LENGTH),
+    bio: str | None = Form(None, max_length=BIO_MAX_LENGTH),
+    password: str = Form(
+        ...,
+        min_length=PASSWORD_MIN_LENGTH,
+        max_length=PASSWORD_MAX_LENGTH,
+    ),
     avatar: UploadFile | None = None,
 ) -> UserPublicSchema:
     user = await users_crud.create_user(
@@ -52,10 +71,18 @@ async def get_user_endpoint(
 async def update_user_endpoint(
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
     user_id: int,
-    username: str | None = Form(None, max_length=50),
-    email: EmailStr | None = Form(None),
-    bio: str | None = Form(None, max_length=1000),
-    password: str | None = Form(None, min_length=8, max_length=30),
+    username: str | None = Form(
+        None,
+        min_length=USERNAME_MIN_LENGTH,
+        max_length=USERNAME_MAX_LENGTH,
+    ),
+    email: EmailStr | None = Form(None, max_length=EMAIL_MAX_LENGTH),
+    bio: str | None = Form(None, max_length=BIO_MAX_LENGTH),
+    password: str | None = Form(
+        None,
+        min_length=PASSWORD_MIN_LENGTH,
+        max_length=PASSWORD_MAX_LENGTH,
+    ),
     avatar: UploadFile | None = None,
     current_user: User = Depends(get_current_auth_user)
 ) -> UserPublicSchema:
@@ -106,3 +133,23 @@ async def delete_user_endpoint(
         user_id=user_id,
     )
     return None
+
+
+@router.patch("/{user_id}/status", response_model=UserStatusResponseSchema)
+async def update_user_status_endpoint(
+    user_id: int,
+    status_update: UserStatusUpdateSchema,
+    session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
+    current_user: User = Depends(get_current_admin_user),
+) -> UserStatusResponseSchema:
+    updated_user = await users_crud.update_user_status(
+        session=session,
+        user_id=user_id,
+        new_status=AccountStatus(status_update.status),
+        actor_id=current_user.id,
+    )
+    return UserStatusResponseSchema(
+        id=updated_user.id,
+        username=updated_user.username,
+        status=updated_user.status,
+    )
