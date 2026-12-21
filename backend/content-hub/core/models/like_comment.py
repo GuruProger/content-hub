@@ -1,4 +1,3 @@
-
 from sqlalchemy import ForeignKey, DateTime, func
 from sqlalchemy.dialects.postgresql import TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -14,12 +13,13 @@ if TYPE_CHECKING:
 
 class LikeComment(Base, TimestampMixin):
     comment_id: Mapped[int] = mapped_column(
-        ForeignKey("comment.id"),
-        primary_key=True
+        ForeignKey("comment.id", ondelete="CASCADE"),
+        primary_key=True,
     )
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("user.id"),
-        primary_key=True
+        ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
     )
     comment: Mapped["Comment"] = relationship("Comment", back_populates="like_comments")
     user: Mapped["User"] = relationship("User", back_populates="like_comments")

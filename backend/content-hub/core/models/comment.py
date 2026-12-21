@@ -5,6 +5,7 @@ from .base import Base
 from .mixins.timestamp_mixin import TimestampMixin
 
 from typing import TYPE_CHECKING, List
+
 if TYPE_CHECKING:
     from .article import Article
     from .user import User
@@ -15,8 +16,12 @@ class Comment(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
-    article_id: Mapped[int] = mapped_column(ForeignKey("article.id"), nullable=False)
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), nullable=False)
+    article_id: Mapped[int] = mapped_column(
+        ForeignKey("article.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
+    )
 
     article: Mapped["Article"] = relationship("Article", back_populates="comments")
     user: Mapped["User"] = relationship("User", back_populates="comments")

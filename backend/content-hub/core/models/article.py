@@ -1,4 +1,4 @@
-from sqlalchemy import REAL, Boolean, ForeignKey, String, Text
+from sqlalchemy import REAL, Boolean, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -53,10 +53,14 @@ class Article(IDMixin, TimestampMixin, Base):
             ```
     """
 
+    __table_args__ = (Index("ix_article_created_at", "created_at"),)
+
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     rating: Mapped[float] = mapped_column(REAL, default=0.0)
-    user_id: Mapped[int] = mapped_column(ForeignKey("user.id"), nullable=False)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     is_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     author: Mapped["User"] = relationship("User", back_populates="articles")

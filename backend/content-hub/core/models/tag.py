@@ -36,8 +36,12 @@ class ArticleTag(Base):
             tag_id (int): Foreign key to tag.id.
     """
 
-    article_id: Mapped[int] = mapped_column(ForeignKey("article.id"), primary_key=True)
-    tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id"), primary_key=True)
+    article_id: Mapped[int] = mapped_column(
+        ForeignKey("article.id", ondelete="CASCADE"), primary_key=True
+    )
+    tag_id: Mapped[int] = mapped_column(
+        ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
 
     article: Mapped["Article"] = relationship("Article", back_populates="article_tags")
     tag: Mapped["Tag"] = relationship("Tag", back_populates="article_tags", lazy=False)
