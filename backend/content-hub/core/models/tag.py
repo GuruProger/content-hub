@@ -1,9 +1,10 @@
+from typing import TYPE_CHECKING, List
+
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from .base import Base
 from .mixins.id_mixin import IDMixin
-
-from typing import List, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .article import Article

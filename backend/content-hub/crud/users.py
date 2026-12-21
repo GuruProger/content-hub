@@ -1,5 +1,4 @@
 import base64
-from typing import Type
 
 from fastapi import HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +12,7 @@ from core.schemas.user import (
     UserUpdateSchema,
 )
 from utils.decorators import user_error_handler
-from utils.user_utils import process_avatar, get_user_by_id
+from utils.user_utils import get_user_by_id, process_avatar
 
 
 def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSchema:
@@ -74,7 +73,7 @@ async def create_user(
 
 
 @user_error_handler
-async def get_user(session: AsyncSession, user_id: int) -> Type[User]:
+async def get_user(session: AsyncSession, user_id: int) -> User:
     """
     Retrieves a user by their unique identifier without mutating the ORM
     instance. Avatar encoding is done by ``serialize_user`` at the response
@@ -89,7 +88,7 @@ async def update_user(
     user_id: int,
     user_update: UserUpdateSchema,
     avatar: UploadFile | None = None,
-) -> Type[User]:
+) -> User:
     """
     Updates an existing user's profile information with partial updates.
 

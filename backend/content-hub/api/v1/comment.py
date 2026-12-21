@@ -7,7 +7,7 @@ from api.auth.auth_config import (
     get_current_auth_user,
     get_current_auth_user_optional,
 )
-from core.models import db_helper, User
+from core.models import User, db_helper
 from core.schemas.comment import CommentCreate, CommentOut, CommentUpdate
 from core.schemas.pagination import Page
 from crud.comment import CommentManager, attach_comment_stats
@@ -37,7 +37,10 @@ async def list_comments_by_article_endpoint(
         db, comments, viewer_id=current_user.id if current_user else None
     )
     return Page[CommentOut](
-        items=comments, total=total, limit=limit, offset=offset
+        items=[CommentOut.model_validate(comment) for comment in comments],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -63,7 +66,10 @@ async def list_comments_by_user_endpoint(
         db, comments, viewer_id=current_user.id if current_user else None
     )
     return Page[CommentOut](
-        items=comments, total=total, limit=limit, offset=offset
+        items=[CommentOut.model_validate(comment) for comment in comments],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 

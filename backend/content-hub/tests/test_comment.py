@@ -1,15 +1,13 @@
-import pytest
-import pytest_asyncio
 from typing import Any, AsyncGenerator
 from uuid import uuid4
+
+import pytest
+import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.models.comment import Comment
-from core.models.user import User
+from api.auth.auth_utils import encode_jwt, hash_password
 from core.models.article import Article
-from core.schemas.comment import CommentCreate, CommentUpdate
-from api.auth.auth_utils import hash_password, encode_jwt
-from .conftest import async_client, get_async_session
+from core.models.user import User
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -189,7 +187,7 @@ async def test_update_and_delete_foreign_comment_returns_403(
     async_client, setup_test_user, setup_test_article
 ):
     owner_headers = {
-        "Authorization": f"Bearer "
+        "Authorization": "Bearer "
         + encode_jwt(
             {
                 "sub": setup_test_user.username,
@@ -255,7 +253,7 @@ async def test_comment_includes_author_and_like_stats(
     async_client, setup_test_user, setup_test_article
 ):
     headers1 = {
-        "Authorization": f"Bearer "
+        "Authorization": "Bearer "
         + encode_jwt(
             {
                 "sub": setup_test_user.username,
@@ -339,7 +337,7 @@ async def test_comment_pagination_sorting_and_validation(
     async_client, setup_test_user, setup_test_article
 ):
     headers = {
-        "Authorization": f"Bearer "
+        "Authorization": "Bearer "
         + encode_jwt(
             {
                 "sub": setup_test_user.username,

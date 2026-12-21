@@ -4,12 +4,10 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
-from core.schemas.user import UserPublicSchema
-from .conftest import async_client
-
-from core.models import User
-from api.auth.auth_config import get_current_auth_user
 from api.auth import auth_utils
+from api.auth.auth_config import get_current_auth_user
+from core.models import User
+from core.schemas.user import UserPublicSchema
 from main import app
 
 BASE_URL = "/api/v1/users/"

@@ -1,8 +1,7 @@
 from datetime import datetime
-from typing import ClassVar, Optional
 
-from sqlalchemy import event, func, DateTime
-from sqlalchemy.orm import Mapped, mapped_column, declared_attr
+from sqlalchemy import DateTime, func
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 
 class TimestampMixin:
@@ -24,7 +23,7 @@ class TimestampMixin:
     )
 
     @declared_attr
-    def updated_at(cls) -> Mapped[DateTime | None]:
+    def updated_at(cls) -> Mapped[datetime]:
         # To include, specify include_updated_at = True in the child class
         if hasattr(cls, "include_updated_at") and cls.include_updated_at:
             return mapped_column(
@@ -34,4 +33,4 @@ class TimestampMixin:
                 onupdate=func.now(),
                 nullable=False,
             )
-        return None
+        return None  # pyright: ignore[reportReturnType]

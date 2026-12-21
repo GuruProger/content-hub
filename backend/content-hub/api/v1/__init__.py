@@ -2,11 +2,11 @@ from fastapi import APIRouter
 
 from core.config import settings
 
-from .users import router as users_router
 from .articles import router as articles_router
-from .like_article import router as like_articles_router
 from .comment import router as comments_router
+from .like_article import router as like_articles_router
 from .like_comment import router as like_comments_router
+from .users import router as users_router
 
 router = APIRouter(
     prefix=settings.api.v1.prefix,

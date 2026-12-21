@@ -138,22 +138,31 @@ class Settings(BaseSettings):
             database=self.postgres_db,
         )
         test_url = None
-        test_fields = (
-            self.test_postgres_user,
-            self.test_postgres_password,
-            self.test_postgres_host,
-            self.test_postgres_port,
-            self.test_postgres_db,
-        )
-        if all(value is not None for value in test_fields):
+        test_user = self.test_postgres_user
+        test_password = self.test_postgres_password
+        test_host = self.test_postgres_host
+        test_port = self.test_postgres_port
+        test_database = self.test_postgres_db
+        if (
+            test_user is not None
+            and test_password is not None
+            and test_host is not None
+            and test_port is not None
+            and test_database is not None
+        ):
             test_url = build_postgres_db_url(
-                user=self.test_postgres_user,
-                password=self.test_postgres_password,
-                host=self.test_postgres_host,
-                port=self.test_postgres_port,
-                database=self.test_postgres_db,
+                user=test_user,
+                password=test_password,
+                host=test_host,
+                port=test_port,
+                database=test_database,
             )
-        return DatabaseConfig(url=url, test_url_configured=test_url)
+        return DatabaseConfig(
+            url=PostgresDsn(url),
+            test_url_configured=(
+                PostgresDsn(test_url) if test_url is not None else None
+            ),
+        )
 
 
-settings = Settings()
+settings = Settings()  # pyright: ignore[reportCallIssue]

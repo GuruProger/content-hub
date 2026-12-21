@@ -1,10 +1,20 @@
 {
   "include": [
-    "."
+    "api",
+    "core",
+    "crud",
+    "utils",
+    "scripts",
+    "tests",
+    "alembic",
+    "main.py",
+    "fake_data.py"
   ],
   "exclude": [
     "**/__pycache__",
-    ".venv"
+    ".venv",
+    ".ruff_cache",
+    ".pytest_cache"
   ],
   "extraPaths": [
     "."

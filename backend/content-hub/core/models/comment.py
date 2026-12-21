@@ -1,15 +1,15 @@
+from typing import TYPE_CHECKING, List
+
 from sqlalchemy import ForeignKey, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
 from .mixins.timestamp_mixin import TimestampMixin
 
-from typing import TYPE_CHECKING, List
-
 if TYPE_CHECKING:
     from .article import Article
-    from .user import User
     from .like_comment import LikeComment
+    from .user import User
 
 
 class Comment(Base, TimestampMixin):

@@ -2,12 +2,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from core.models import db_helper, User
+
+from api.auth.auth_config import get_current_auth_user
+from core.models import User, db_helper
 from core.schemas.like_article import LikeCreate, LikeOut
 from core.schemas.pagination import Page
 from crud.like_article import LikeManager
-from api.auth.auth_config import get_current_auth_user
-
 
 router = APIRouter(tags=["Likearticles"])
 
@@ -86,7 +86,12 @@ async def list_likes_by_article_endpoint(
         limit=limit,
         offset=offset,
     )
-    return Page[LikeOut](items=likes, total=total, limit=limit, offset=offset)
+    return Page[LikeOut](
+        items=[LikeOut.model_validate(like) for like in likes],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/user/{user_id:int}", response_model=Page[LikeOut])
@@ -106,4 +111,9 @@ async def list_likes_by_user_endpoint(
         limit=limit,
         offset=offset,
     )
-    return Page[LikeOut](items=likes, total=total, limit=limit, offset=offset)
+    return Page[LikeOut](
+        items=[LikeOut.model_validate(like) for like in likes],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )

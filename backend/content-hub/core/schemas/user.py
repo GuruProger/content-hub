@@ -23,7 +23,7 @@ class UserBaseSchema(BaseModel):
 class UserCreateSchema(UserBaseSchema):
     """Schema for creating a new user."""
 
-    avatar: bytes | None = Field(None)
+    avatar: bytes | None = Field(default=None)
     password: Password
 
 
@@ -33,7 +33,7 @@ class UserUpdateSchema(BaseModel):
     username: Username | None = Field(None)
     email: Email | None = Field(None)
     bio: str | None = Field(None, max_length=BIO_MAX_LENGTH)
-    avatar: bytes | None = Field(None)
+    avatar: bytes | None = Field(default=None)
     password: Password | None = Field(None)
 
 

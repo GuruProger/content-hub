@@ -1,10 +1,10 @@
-from typing import Annotated, Type
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, status, UploadFile, Form, HTTPException
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from pydantic import EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import Response
 
+from api.auth.auth_config import get_current_admin_user, get_current_auth_user
 from core.models import User, db_helper
 from core.models.user import AccountStatus
 from core.schemas.user import (
@@ -23,7 +23,6 @@ from core.schemas.validation import (
     USERNAME_MIN_LENGTH,
 )
 from crud import users as users_crud
-from api.auth.auth_config import get_current_admin_user, get_current_auth_user
 
 router = APIRouter(tags=["Users"])
 

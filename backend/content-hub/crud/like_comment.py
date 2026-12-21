@@ -2,8 +2,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from core.models.like_comment import LikeComment
 
+from core.models.like_comment import LikeComment
 
 LIKE_COMMENT_SORT_COLUMNS = {"created_at": LikeComment.created_at}
 

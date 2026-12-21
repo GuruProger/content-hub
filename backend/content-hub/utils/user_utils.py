@@ -1,14 +1,13 @@
-from typing import Type
-
-from fastapi import UploadFile, HTTPException, status
-from sqlalchemy.ext.asyncio import AsyncSession
 from io import BytesIO
+
+from fastapi import HTTPException, UploadFile, status
 from PIL import Image, UnidentifiedImageError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import User
 
 
-async def get_user_by_id(session: AsyncSession, user_id: int) -> Type[User]:
+async def get_user_by_id(session: AsyncSession, user_id: int) -> User:
     user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(
@@ -27,7 +26,7 @@ async def process_avatar(
         return None
 
     # Check content type
-    if not avatar.content_type.startswith("image/"):
+    if not avatar.content_type or not avatar.content_type.startswith("image/"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"loc": "avatar", "msg": "File must be an image"},

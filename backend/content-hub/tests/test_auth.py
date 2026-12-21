@@ -2,14 +2,11 @@ from typing import Any, AsyncGenerator
 
 import pytest
 import pytest_asyncio
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.models.db_helper import db_helper
 from api.auth.auth_utils import hash_password
+from core.models.db_helper import db_helper
 from core.models.user import User
-from .conftest import get_async_session
-from .conftest import async_client
 
 session_getter = db_helper.session_getter
 
@@ -362,6 +359,7 @@ async def test_disabled_auth_uses_persisted_dev_user(monkeypatch):
     from core.config import settings
     from core.models.db_helper import db_helper
     from main import create_app
+
     from .conftest import override_get_async_session
 
     monkeypatch.setattr(settings, "disable_auth", True)

@@ -2,8 +2,6 @@ from uuid import uuid4
 
 import pytest
 
-from .conftest import async_client  # noqa: F401
-
 
 def _unique(prefix: str, length: int = 8) -> str:
     return f"{prefix}_{uuid4().hex[:length]}"

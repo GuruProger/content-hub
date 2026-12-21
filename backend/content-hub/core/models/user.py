@@ -1,20 +1,18 @@
 from enum import Enum
-from typing import List
+from typing import TYPE_CHECKING, List
 
-from sqlalchemy import Integer, Boolean, String, Text, text
-from sqlalchemy import Enum as SQLEnum, LargeBinary
+from sqlalchemy import Boolean, Integer, LargeBinary, String, Text, text
+from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
 from .mixins.id_mixin import IDMixin
 from .mixins.timestamp_mixin import TimestampMixin
 
-from typing import TYPE_CHECKING
-
 if TYPE_CHECKING:
-    from .like_article import LikeArticle
     from .article import Article
     from .comment import Comment
+    from .like_article import LikeArticle
     from .like_comment import LikeComment
 
 

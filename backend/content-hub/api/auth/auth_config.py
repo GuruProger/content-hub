@@ -1,24 +1,24 @@
 from datetime import timedelta
 from secrets import token_urlsafe
 
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2PasswordRequestForm
 from jwt.exceptions import InvalidTokenError
-from fastapi import Depends, HTTPException, Request, status, APIRouter
-from fastapi.security import OAuth2PasswordRequestForm, HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import auth_utils as auth_utils
-from core.config import settings
-from core.models.user import AccountStatus, User
 from api.auth.schemas import (
     RefreshTokenRequest,
-    UserCreateInput,
     Token,
+    UserCreateInput,
     UserLoginInput,
 )
+from core.config import settings
 from core.models.db_helper import db_helper
+from core.models.user import AccountStatus, User
 
 session_getter = db_helper.session_getter
 

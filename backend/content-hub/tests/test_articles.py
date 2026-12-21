@@ -1,5 +1,5 @@
-from uuid import uuid4
 from datetime import datetime, timedelta
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio

@@ -1,16 +1,11 @@
+from contextlib import asynccontextmanager
+
 import uvicorn
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager
 
-from core.models import db_helper
-from core.config import settings
-from core.logging import (
-    configure_logging,
-    request_logging_middleware,
-    unhandled_exception_handler,
-)
-from api.health import router as health_router
+from api import router as api_router
+from api.auth import auth_router
 from api.auth.auth_config import (
     DEV_USER_USERNAME,
     get_current_auth_user,
@@ -21,8 +16,14 @@ from api.auth.auth_config import (
     security,
     security_optional,
 )
-from api import router as api_router
-from api.auth import auth_router
+from api.health import router as health_router
+from core.config import settings
+from core.logging import (
+    configure_logging,
+    request_logging_middleware,
+    unhandled_exception_handler,
+)
+from core.models import db_helper
 
 
 @asynccontextmanager

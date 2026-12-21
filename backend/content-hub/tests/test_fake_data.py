@@ -4,8 +4,6 @@ from sqlalchemy import func, select
 import fake_data
 from core.models import ArticleTag, Tag, User
 
-from .conftest import get_async_session  # noqa: F401
-
 
 @pytest.mark.asyncio
 async def test_create_fake_tags_returns_full_pool_and_is_idempotent(

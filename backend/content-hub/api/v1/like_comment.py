@@ -3,12 +3,11 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.models import db_helper, User
-from core.schemas.like_comment import LikeCommentOut, LikeCommentBase, LikeCommentCreate
+from api.auth.auth_config import get_current_auth_user
+from core.models import User, db_helper
+from core.schemas.like_comment import LikeCommentBase, LikeCommentCreate, LikeCommentOut
 from core.schemas.pagination import Page
 from crud.like_comment import LikeCommentManager
-from api.auth.auth_config import get_current_auth_user
-
 
 router = APIRouter(tags=["LikeComments"])
 
@@ -92,7 +91,10 @@ async def list_likes_by_comment_endpoint(
         offset=offset,
     )
     return Page[LikeCommentOut](
-        items=likes, total=total, limit=limit, offset=offset
+        items=[LikeCommentOut.model_validate(like) for like in likes],
+        total=total,
+        limit=limit,
+        offset=offset,
     )
 
 
@@ -114,5 +116,8 @@ async def list_likes_by_user_endpoint(
         offset=offset,
     )
     return Page[LikeCommentOut](
-        items=likes, total=total, limit=limit, offset=offset
+        items=[LikeCommentOut.model_validate(like) for like in likes],
+        total=total,
+        limit=limit,
+        offset=offset,
     )

@@ -1,10 +1,9 @@
-from functools import wraps
-from typing import Callable, Coroutine, Any
-
 import logging
+from functools import wraps
+from typing import Any, Callable, Coroutine
 
 from fastapi import HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError, IntegrityError, NoResultFound
+from sqlalchemy.exc import IntegrityError, NoResultFound, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("content_hub.errors")

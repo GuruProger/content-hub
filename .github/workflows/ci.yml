@@ -8,6 +8,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  quality:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Run ruff
+        working-directory: backend/content-hub
+        run: ruff check .
+
+      - name: Run pyright
+        working-directory: backend/content-hub
+        run: pyright
+
   tests:
     runs-on: ubuntu-latest
 
@@ -60,6 +88,8 @@ jobs:
           TEST_POSTGRES_PORT=5432
 
           BACKEND_PORT=8000
+          APP_ENV=test
+          LOG_LEVEL=INFO
           DISABLE_AUTH=False
           EOF
 

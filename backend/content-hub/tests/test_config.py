@@ -1,7 +1,6 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
-from pydantic import PostgresDsn
-from pydantic import ValidationError
+from pydantic import PostgresDsn, ValidationError
 from sqlalchemy.engine import make_url
 
 from core.config import (
@@ -39,7 +38,7 @@ def test_token_ttl_defaults():
 
 
 def test_settings_override_cors_and_ttl():
-    custom = Settings(
+    custom = Settings(  # pyright: ignore[reportCallIssue]
         cors_origins=" https://one.example.com , https://two.example.com ",
         access_token_expire_minutes=15,
         refresh_token_expire_days=2,
@@ -68,7 +67,7 @@ def test_env_only_settings_without_env_file(monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
-    custom = Settings(_env_file=None)
+    custom = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
     parsed = make_url(str(custom.db.url))
     assert parsed.host == "db.example.com"
@@ -96,7 +95,7 @@ def test_settings_requires_postgres_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
     with pytest.raises(ValidationError) as exc_info:
-        Settings(_env_file=None)
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
     errors = {error["loc"][0] for error in exc_info.value.errors()}
     assert {"postgres_db", "postgres_user", "postgres_password"} <= errors
@@ -108,10 +107,10 @@ def test_backend_port_validated(monkeypatch):
     monkeypatch.setenv("POSTGRES_PASSWORD", "env_password")
     monkeypatch.setenv("BACKEND_PORT", "not-a-number")
     with pytest.raises(ValidationError):
-        Settings(_env_file=None)
+        Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
 
     monkeypatch.setenv("BACKEND_PORT", "9000")
-    assert Settings(_env_file=None).run.port == 9000
+    assert Settings(_env_file=None).run.port == 9000  # pyright: ignore[reportCallIssue]
 
 
 def test_db_url_escapes_special_characters():

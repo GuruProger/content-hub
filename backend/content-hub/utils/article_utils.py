@@ -1,4 +1,5 @@
-from typing import List, Set
+from typing import List
+
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 

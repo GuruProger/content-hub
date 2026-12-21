@@ -231,12 +231,12 @@ def downgrade() -> None:
                 column_name,
                 existing_type=sa.DateTime(),
                 existing_nullable=False,
-                server_default=None,
+                server_default=None,  # pyright: ignore[reportArgumentType]
             )
     op.alter_column(
         "user",
         "status",
         existing_type=ACCOUNT_STATUS_ENUM,
         existing_nullable=False,
-        server_default=None,
+        server_default=None,  # pyright: ignore[reportArgumentType]
     )

@@ -10,12 +10,11 @@ __all__ = (
     "Comment",
 )
 
-from .db_helper import db_helper
-from .base import Base
-
-from .user import User
 from .article import Article
+from .base import Base
+from .comment import Comment
+from .db_helper import db_helper
 from .like_article import LikeArticle
 from .like_comment import LikeComment
-from .tag import Tag, ArticleTag
-from .comment import Comment
+from .tag import ArticleTag, Tag
+from .user import User

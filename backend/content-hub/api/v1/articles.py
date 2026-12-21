@@ -1,19 +1,19 @@
+from datetime import date, datetime, timedelta
 from typing import Annotated, List, Literal, Optional
-from datetime import datetime, date, timedelta
 
-from fastapi import APIRouter, Depends, status, Query, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_config import (
     get_current_auth_user,
     get_current_auth_user_optional,
 )
-from core.models import Article, db_helper, User
+from core.models import Article, User, db_helper
 from core.schemas.article import (
     ArticleCreateSchema,
+    ArticlePreviewSchema,
     ArticleReadSchema,
     ArticleUpdateSchema,
-    ArticlePreviewSchema,
 )
 from core.schemas.pagination import Page
 from crud import articles as articles_crud

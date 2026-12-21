@@ -4,16 +4,15 @@ from typing import Sequence
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload, load_only
+from sqlalchemy.orm import load_only, selectinload
 
-
+from core.config import settings
 from core.models import Article, ArticleTag, LikeArticle, Tag
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
     ArticleUpdateSchema,
 )
-from core.config import settings
 from utils.article_utils import (
     delete_unused_tags,
     process_tags,
@@ -343,8 +342,8 @@ async def attach_article_stats(
         session, [article.id for article in articles], viewer_id
     )
     for article in articles:
-        article.like_count = counts.get(article.id, 0)
-        article.is_liked = article.id in liked_ids
+        article.like_count = counts.get(article.id, 0)  # pyright: ignore[reportAttributeAccessIssue]
+        article.is_liked = article.id in liked_ids  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def build_article_preview(

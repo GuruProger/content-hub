@@ -1,3 +1,5 @@
+from typing import TYPE_CHECKING, List
+
 from sqlalchemy import REAL, Boolean, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -5,13 +7,11 @@ from .base import Base
 from .mixins.id_mixin import IDMixin
 from .mixins.timestamp_mixin import TimestampMixin
 
-from typing import TYPE_CHECKING, List
-
 if TYPE_CHECKING:
-    from .like_article import LikeArticle
-    from .user import User
-    from .tag import Tag, ArticleTag
     from .comment import Comment
+    from .like_article import LikeArticle
+    from .tag import ArticleTag, Tag
+    from .user import User
 
 
 class Article(IDMixin, TimestampMixin, Base):

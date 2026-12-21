@@ -1,13 +1,12 @@
+from typing import Any, AsyncGenerator
+
 import pytest
 import pytest_asyncio
-from typing import Any, AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_utils import encode_jwt, hash_password
-from core.models.like_article import LikeArticle
-from core.models.user import User
 from core.models.article import Article
-from .conftest import async_client, get_async_session
+from core.models.user import User
 
 
 @pytest_asyncio.fixture(scope="function")

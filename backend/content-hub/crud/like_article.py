@@ -2,8 +2,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from core.models.like_article import LikeArticle
 
+from core.models.like_article import LikeArticle
 
 LIKE_ARTICLE_SORT_COLUMNS = {"created_at": LikeArticle.created_at}
 

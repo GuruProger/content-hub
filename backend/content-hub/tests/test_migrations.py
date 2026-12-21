@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import asyncpg
 import pytest
@@ -49,7 +50,7 @@ class MigrationDatabase:
     user: str
     password: str = field(repr=False)
 
-    def connect_kwargs(self, database: str | None = None) -> dict[str, object]:
+    def connect_kwargs(self, database: str | None = None) -> dict[str, Any]:
         return {
             "host": self.host,
             "port": self.port,

@@ -8,7 +8,6 @@ from sqlalchemy.orm import selectinload
 
 from core.models import Comment, LikeComment
 
-
 COMMENT_SORT_COLUMNS = {
     "created_at": Comment.created_at,
 }
@@ -60,8 +59,8 @@ async def attach_comment_stats(
         session, [comment.id for comment in comments], viewer_id
     )
     for comment in comments:
-        comment.like_count = counts.get(comment.id, 0)
-        comment.is_liked = comment.id in liked_ids
+        comment.like_count = counts.get(comment.id, 0)  # pyright: ignore[reportAttributeAccessIssue]
+        comment.is_liked = comment.id in liked_ids  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class CommentManager:
@@ -94,7 +93,12 @@ class CommentManager:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Related object not found",
             )
-        return await self.get_comment(new_comment.id)
+        comment = await self.get_comment(new_comment.id)
+        if comment is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found"
+            )
+        return comment
 
     async def update_comment(self, comment_id: int, new_content: str) -> Comment:
         comment = await self.get_comment(comment_id)
@@ -104,7 +108,12 @@ class CommentManager:
             )
         comment.content = new_content
         await self.db_session.commit()
-        return await self.get_comment(comment_id)
+        updated_comment = await self.get_comment(comment_id)
+        if updated_comment is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found"
+            )
+        return updated_comment
 
     async def delete_comment(self, comment_id: int) -> None:
         comment = await self.get_comment(comment_id)

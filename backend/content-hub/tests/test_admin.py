@@ -14,9 +14,6 @@ from scripts.create_admin import (
     create_admin_user,
 )
 
-from .conftest import async_client  # noqa: F401
-from .conftest import get_async_session  # noqa: F401
-
 
 def _unique(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex[:8]}"

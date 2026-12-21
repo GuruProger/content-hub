@@ -1,12 +1,13 @@
 import os
 import sys
 from collections.abc import AsyncGenerator
+
 import pytest_asyncio
 from sqlalchemy import NullPool
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
 from core.models.db_helper import db_helper
 from main import app
-import pytest
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../")))
 
@@ -49,7 +50,7 @@ app.dependency_overrides[db_helper.session_getter] = override_get_async_session
 
 @pytest_asyncio.fixture
 async def async_client():
-    from httpx import AsyncClient, ASGITransport
+    from httpx import ASGITransport, AsyncClient
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
