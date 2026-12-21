@@ -3,7 +3,7 @@ import random
 from typing import List
 
 from faker import Faker
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_utils import hash_password
@@ -21,7 +21,6 @@ from core.models.user import AccountStatus
 
 # Initialize Faker for generating realistic data
 fake = Faker()
-fake.password()
 # Generation settings
 NUM_USERS = 20
 NUM_ARTICLES_PER_USER = (0, 5)  # Range of articles per user
@@ -52,48 +51,87 @@ TAG_POOL = [
 MAX_TAGS_PER_ARTICLE = 5
 
 
+def _fake_identity(index: int) -> tuple[str, str]:
+    username = f"fake_user_{index}"
+    return username, f"{username}@example.com"
+
+
 async def create_fake_tags(session: AsyncSession) -> List[Tag]:
-    """Creates tags from the TAG_POOL"""
-    tags = []
+    """Ensure all pool tags exist and return the complete tag list."""
+    result = await session.execute(select(Tag).where(Tag.name.in_(TAG_POOL)))
+    existing_by_name = {tag.name: tag for tag in result.scalars().all()}
+
+    tags: list[Tag] = []
+    new_tags: list[Tag] = []
     for tag_name in TAG_POOL:
-        # Check if the tag already exists
-        existing_tag = await session.execute(select(Tag).where(Tag.name == tag_name))
-        if not existing_tag.scalar_one_or_none():
+        tag = existing_by_name.get(tag_name)
+        if tag is None:
             tag = Tag(name=tag_name)
             session.add(tag)
-            tags.append(tag)
+            existing_by_name[tag_name] = tag
+            new_tags.append(tag)
+        tags.append(tag)
 
-    if tags:  # Only if there are tags to add
+    if new_tags:
         await session.commit()
+        for tag in new_tags:
+            await session.refresh(tag)
     return tags
 
 
 async def create_fake_users(session: AsyncSession) -> List[User]:
-    """Creates fake users"""
-    users = []
-    for _ in range(NUM_USERS):
-        user = User(
-            username=fake.unique.user_name(),
-            email=fake.unique.email(),
-            password=hash_password(fake.password(length=12, special_chars=False)),
-            bio=fake.text(max_nb_chars=200) if random.random() > 0.3 else None,
-            status=random.choice(list(AccountStatus)),
-            created_at=fake.date_time_between(start_date="-1y"),
-            is_admin=random.random() < 0.1,
-            rating=random.randint(0, 100),
-            avatar=None,
+    """Create or reuse deterministic fake users."""
+    identities = [_fake_identity(index) for index in range(1, NUM_USERS + 1)]
+    usernames = [username for username, _ in identities]
+    emails = [email for _, email in identities]
+
+    result = await session.execute(
+        select(User).where(
+            or_(User.username.in_(usernames), User.email.in_(emails))
         )
-        session.add(user)
+    )
+    existing = result.scalars().all()
+    by_username = {user.username: user for user in existing}
+    by_email = {user.email: user for user in existing}
+
+    users: list[User] = []
+    new_users: list[User] = []
+    for username, email in identities:
+        user = by_username.get(username) or by_email.get(email)
+        if user is None:
+            user = User(
+                username=username,
+                email=email,
+                password=hash_password(
+                    fake.password(length=12, special_chars=False)
+                ),
+                bio=fake.text(max_nb_chars=200) if random.random() > 0.3 else None,
+                status=random.choice(list(AccountStatus)),
+                created_at=fake.date_time_between(start_date="-1y"),
+                is_admin=random.random() < 0.1,
+                rating=random.randint(0, 100),
+                avatar=None,
+            )
+            session.add(user)
+            new_users.append(user)
+            by_username[username] = user
+            by_email[email] = user
         users.append(user)
 
-    await session.commit()
+    if new_users:
+        await session.commit()
+        for user in new_users:
+            await session.refresh(user)
     return users
 
 
 async def create_fake_articles(
     session: AsyncSession, users: List[User], tags: List[Tag]
 ) -> List[Article]:
-    """Creates fake articles for users"""
+    """Create fake articles for users, always linking tags."""
+    if not tags:
+        tags = await create_fake_tags(session)
+
     articles = []
     for user in users:
         num_articles = random.randint(*NUM_ARTICLES_PER_USER)
@@ -111,13 +149,11 @@ async def create_fake_articles(
 
             articles.append(article)
 
-            # Add random tags to the article, only if tags exist
-            if tags:
-                num_tags = random.randint(1, min(MAX_TAGS_PER_ARTICLE, len(tags)))
-                selected_tags = random.sample(tags, k=num_tags)
-                for tag in selected_tags:
-                    article_tag = ArticleTag(article_id=article.id, tag_id=tag.id)
-                    session.add(article_tag)
+            num_tags = random.randint(1, min(MAX_TAGS_PER_ARTICLE, len(tags)))
+            selected_tags = random.sample(tags, k=num_tags)
+            for tag in selected_tags:
+                article_tag = ArticleTag(article_id=article.id, tag_id=tag.id)
+                session.add(article_tag)
 
     await session.commit()
     return articles
@@ -181,18 +217,13 @@ async def main():
     print("Starting data generation...")
 
     async with db_helper.session_factory() as session:
-        print("Creating tags...")
+        print("Ensuring tags...")
         tags = await create_fake_tags(session)
-        print(f"Created {len(tags)} tags")
+        print(f"Ensured {len(tags)} tags")
 
-        if not tags:
-            print(
-                "Warning: No tags were created. Check if they already exist in the database."
-            )
-
-        print("Creating users...")
+        print("Creating or reusing users...")
         users = await create_fake_users(session)
-        print(f"Created {len(users)} users")
+        print(f"Ensured {len(users)} users")
 
         print("Creating articles with tags...")
         articles = await create_fake_articles(session, users, tags)
