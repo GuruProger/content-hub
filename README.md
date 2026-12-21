@@ -4,12 +4,12 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 
 ## Features
 
-- **Users** — registration, login, profile update (text fields and avatar), deletion, private endpoints.
-- **Auth** — JWT (RS256) login, registration, "who am I" check; ownership checks on private endpoints.
-- **Articles** — CRUD, tags, listing by user, `GET /articles/suggested/` with filters:
-  `count`, `tags`, `start_date`, `end_date`, `user_id`, `include_content`.
-- **Comments** — CRUD with ownership checks, listing by article and by user.
-- **Likes** — likes for articles and for comments, listing by user.
+- **Users** — profile creation with optional avatar, public profile lookup (no email), owner-only profile update, soft delete.
+- **Auth** — JWT (RS256) login and registration returning an `access_token` + `refresh_token` pair (`token_type`, `expires_in`), stateless `POST /jwt/refresh/`, current-user lookup via `GET /jwt/users/me/` (includes `id` and `email`), inactive-account rejection, and ownership checks on private endpoints.
+- **Articles** — CRUD, tags, paginated lists (`limit`/`offset` with `total`) and sorting (`created_at`, `updated_at`, `rating`; `asc`/`desc`), published/draft visibility (drafts are 404 to non-owners; owners can filter their user list by `published`), and `GET /api/v1/articles/suggested/` with `tags`, `start_date`, `end_date`, `user_id`, and `include_content` filters. Article responses include `author {id, username}`, `like_count`, and `is_liked`; `rating` remains a separate field.
+- **Comments** — CRUD with ownership checks, paginated and sortable lists by article and by user, plus `author` and like aggregates (`like_count`, `is_liked`) on every comment response.
+- **Likes** — likes for articles and for comments, with paginated/sortable lists by target and by user.
+- **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable.
 - **Test suite** — pytest + httpx against a real PostgreSQL database.
 - **CI** — GitHub Actions runs the test suite on pushes to `main` and on pull requests.
 
@@ -86,6 +86,18 @@ python main.py
 ```
 
 Or with uvicorn: `uvicorn main:app --reload`.
+
+## Environment variables
+
+All backend settings live in `backend/.env` (copy `backend/.env.example`). In addition to the PostgreSQL and test-database variables, the key application settings are:
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins; whitespace/empty entries are ignored, and an empty value disables cross-origin access |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes (`expires_in` in token responses is this value in seconds) |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
+
+The template also contains `BACKEND_PORT`, `DISABLE_AUTH`, and the database variables. Refresh tokens are stateless (no logout/revocation); see the API reference for details.
 
 ## Tests
 

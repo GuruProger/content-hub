@@ -1,1961 +1,847 @@
-## **JWT Authentication API**
+# Content Hub API Reference
 
-**Base URL:** `http://127.0.0.1:8000/jwt`
+Base URL for local development: `http://127.0.0.1:8000`
 
-### **Login**
+| Area | Prefix |
+|------|--------|
+| JWT authentication | `/jwt` |
+| Users | `/api/v1/users` |
+| Articles | `/api/v1/articles` |
+| Comments | `/api/v1/comments` |
+| Article likes | `/api/v1/like_articles` |
+| Comment likes | `/api/v1/like_comments` |
 
-**POST** `/login/`
-
-Authenticates a user and returns a JWT token.
-
-#### Request Content Type:
-
-`application/x-www-form-urlencoded`
-
-#### Form Parameters:
-
-| Parameter  | Type   | Required | Description     |  
-|------------|--------|----------|-----------------|  
-| `username` | string | yes      | User's username |  
-| `password` | string | yes      | User's password |  
-
-#### Example Request:
-
-```bash  
-curl -X 'POST' \  
-  'http://0.0.0.0:8000/jwt/login/' \  
-  -H 'accept: application/json' \  
-  -H 'Content-Type: application/x-www-form-urlencoded' \  
-  -d 'username=johndoe&password=securepassword123'  
-```  
-
-#### Responses:
-
-| Code | Description                                 |  
-|------|---------------------------------------------|  
-| 200  | ✅ Authentication successful, token received |  
-| 401  | ❌ Invalid credentials                       |  
-
-#### Example Success Response:
-
-```json  
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "Bearer"
-}  
-```  
-
-### **Register**
-
-**POST** `/register/`
-
-Registers a new user and returns a JWT token.
-
-#### Request Content Type:
-
-`application/json`
-
-#### Request Body Parameters:   
-
-| Parameter  | Type   | Required | Description     |  
-|------------|--------|----------|-----------------|  
-| `username` | string | yes      | User's username |  
-| `email`    | string | yes      | User's email    |  
-| `password` | string | yes      | User's password |  
-
-#### Example Request:
-
-```bash  
-curl -X 'POST' \  
-  'http://0.0.0.0:8000/jwt/register/' \  
-  -H 'accept: application/json' \  
-  -H 'Content-Type: application/json' \  
-  -d '{"username": "newuser", "email": "new@example.com", "password": "securepassword123"}'  
-```  
-
-#### Responses:
-
-| Code | Description                                    |  
-|------|------------------------------------------------|  
-| 201  | ✅ User registered successfully, token received |  
-| 400  | ❌ Username or email already exists             |  
-
-#### Example Success Response:
-
-```json  
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  "token_type": "Bearer"
-}  
-```  
-
-### **Check Authenticated User**
-
-**GET** `/users/me/`
-
-Retrieves information about the currently authenticated user.
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |  
-|-----------------|------------------|----------|------------------------------|  
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |  
-
-#### Example Request:
-
-```bash  
-curl -X 'GET' \  
-  'http://0.0.0.0:8000/jwt/users/me/' \  
-  -H 'accept: application/json' \  
-  -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'  
-```  
-
-#### Responses:
-
-| Code | Description                               |  
-|------|-------------------------------------------|  
-| 200  | ✅ Successfully retrieved user information |  
-| 401  | ❌ Invalid or missing token                |  
-
-#### Example Success Response:
-
-```json  
-{
-  "username": "johndoe",
-  "email": "john@example.com",
-  "logged_in_at": "2023-05-01T15:30:45.123456Z"
-}  
-```  
+Request/response bodies are JSON unless a section says otherwise. Timestamps are ISO 8601. Path parameters annotated as integers return `422` when they do not parse as integers (for example `/api/v1/users/abc`); routes with an `int` path converter return `404` when a non-numeric segment does not match the route.
 
 ---
 
-## **Users API**
+## Conventions
 
-**Base URL:** `http://127.0.0.1:8000/api/v1/users`
+### Authentication
 
-### **Create User**
+Protected endpoints expect an access token:
 
-**POST** `/`
-
-Creates a new user account. Supports optional avatar upload.
-
-#### Request Content Type:
-
-`multipart/form-data`
-
-#### Form Data Parameters:
-
-| Parameter  | Type   | Required | Description                         |
-|------------|--------|----------|-------------------------------------|
-| `username` | string | yes      | Unique username (max 50 characters) |
-| `email`    | email  | yes      | Valid email address                 |
-| `bio`      | string | no       | Optional bio (max 1000 characters)  |
-| `password` | string | yes      | Password (8–30 characters)          |
-| `avatar`   | file   | no       | Optional avatar image (binary file) |
-
-#### Example Request:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/users \  
-  -H 'accept: application/json' \  
-  -H 'Content-Type: multipart/form-data' \  
-  -F "username=johndoe" \  
-  -F "email=john@example.com" \  
-  -F "password=securepassword123" \  
-  -F "bio=Just a regular guy" \  
-  -F 'avatar=@avatar.jpg;type=image/jpeg'
+```http
+Authorization: Bearer <access_token>
 ```
 
-#### Responses:
+- A missing (or non-Bearer) `Authorization` header on a protected endpoint returns `403 {"detail": "Not authenticated"}`.
+- An invalid, expired, wrong-type, or untyped token returns `401 {"detail": "Invalid token"}`.
+- A token for a non-`active` user (deleted/banned) returns `401 {"detail": "Inactive user"}`.
+- A token whose user no longer exists returns `401 {"detail": "Invalid token"}`.
 
-| Code | Description                                    |
-|------|------------------------------------------------|
-| 201  | ✅ User successfully created                    |
-| 400  | ❌ Avatar validation error                      |
-| 409  | ❌ Email or username already exists             |
-| 413  | ❌ Avatar file size too large                   |
-| 415  | ❌ Avatar file is not a valid image             |
-| 422  | ❌ Validation error (invalid or missing fields) |
-| 500  | ❌ Internal server/database error               |
+Some public read endpoints use **optional authentication**:
 
-#### Example Success Response:
+- Articles: `GET /api/v1/articles/suggested/`, `GET /api/v1/articles/user/{user_id}`, `GET /api/v1/articles/{article_id}`
+- Comments: `GET /api/v1/comments/article/{article_id}`, `GET /api/v1/comments/user/{user_id}`, `GET /api/v1/comments/{comment_id}`
+
+On these endpoints:
+
+| Request | Behavior |
+|---------|----------|
+| No `Authorization` header | Anonymous request (`is_liked` is `false`, draft visibility is non-owner) |
+| Valid access token | Request is evaluated as that user (`is_liked`, own drafts) |
+| Invalid/expired/wrong-type/untyped Bearer token | `401 {"detail": "Invalid token"}` |
+| Token for inactive user | `401 {"detail": "Inactive user"}` |
+| Token for missing user | `401 {"detail": "Invalid token"}` |
+
+Like read endpoints (`GET /api/v1/like_articles/...`, `GET /api/v1/like_comments/...`) are public and do not inspect `Authorization`.
+
+### Pagination and sorting
+
+All list endpoints return a page envelope:
 
 ```json
 {
-  "username": "johndoe",
-  "email": "john@example.com",
-  "bio": "Just a regular guy",
-  "id": 1,
-  "created_at": "2025-04-16T19:05:27.993045",
-  "rating": 0,
-  "is_admin": false,
-  "avatar": true,
-  "status": "active"
+  "items": [],
+  "total": 0,
+  "limit": 20,
+  "offset": 0
 }
 ```
 
-#### Error Responses:
+| Parameter | Type | Default | Rules |
+|-----------|------|---------|-------|
+| `limit` | integer | `20` | `1`–`100`; values outside the range return `422` |
+| `offset` | integer | `0` | `>= 0`; negative values return `422` |
+| `sort_by` | string | endpoint-specific | Invalid values return `422` |
+| `order` | string | endpoint-specific | `asc` or `desc`; anything else returns `422` |
 
-Username conflict
+- `total` is the number of rows matching the endpoint's filters before `limit`/`offset` are applied.
+- An `offset` beyond the last row returns `"items": []` with the correct `total`.
+- Ties on the sort column are broken deterministically by primary key in the same direction (article `id`, comment `id`, or the like composite key).
 
-```json
-{
-  "detail": {
-    "loc": "username",
-    "msg": "Username already exists"
-  }
-}
-```
+### Errors
 
-Email conflict
+| Status | Meaning / examples |
+|--------|--------------------|
+| `400` | Duplicate like (`Like already exists`), duplicate registration (`Username or email already exists.`), invalid tag list (`Validation error`), invalid avatar type/dimensions |
+| `401` | Bad credentials, `Invalid token`, `Invalid refresh token`, `Inactive user` |
+| `403` | Missing auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`) |
+| `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), missing related object on create (`Related object not found`), hidden draft (`Article not found`), unmatched route (`Not Found`) |
+| `409` | Duplicate username/email on `POST /api/v1/users/` (detail includes `loc` and `msg`) |
+| `413` | Avatar file exceeds 5 MB |
+| `415` | Avatar is not a valid image |
+| `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; invalid date format) |
+| `500` | Unexpected server/database failures with generic messages; internal exception details are not returned |
 
-```json
-{
-  "detail": {
-    "loc": "email",
-    "msg": "Email already exists"
-  }
-}
-```
-
-Unsupported File Type
-
-```json  
-{
-  "detail": {
-    "loc": "avatar",
-    "msg": "File must be an image"
-  }
-}  
-```  
-
-> ℹ️ `avatar` returns a boolean (`true` if uploaded, otherwise `false`).
+Standard validation errors use FastAPI's `{"detail": [...]}` format. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
 
 ---
 
-### **Get User by ID**
+## JWT Authentication API
 
-**GET** `/{user_id}`
+Prefix: `/jwt`
 
-Fetches user data by ID. If the user has an avatar, it is returned as a base64 string.
+### Token response
 
-#### URL Parameters:
+`POST /jwt/login/`, `POST /jwt/register/`, and `POST /jwt/refresh/` return the same `Token` schema:
 
-| Parameter | Type | Required | Description           |
-|-----------|------|----------|-----------------------|
-| `user_id` | int  | yes      | ID of the target user |
+| Field | Type | Description |
+|-------|------|-------------|
+| `access_token` | string | Signed RS256 access JWT |
+| `refresh_token` | string | Signed RS256 refresh JWT |
+| `token_type` | string | Always `"Bearer"` |
+| `expires_in` | integer | Access-token lifetime in seconds (`ACCESS_TOKEN_EXPIRE_MINUTES * 60`) |
 
-#### Example Request:
-
-```bash
-curl -X 'GET' \
-  'http://0.0.0.0:8000/api/v1/users/1' \
-  -H 'accept: application/json'
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 600
+}
 ```
 
-#### Responses:
+### Token claims and lifetimes
 
-| Code | Description                      |
-|------|----------------------------------|
-| 200  | ✅ User found                     |
-| 404  | ❌ User not found                 |
-| 422  | ❌ Invalid `user_id` format       |
-| 500  | ❌ Internal server/database error |
+| Token | Claims | Default lifetime |
+|-------|--------|------------------|
+| Access | `sub` (username), `username`, `email`, `type: "access"`, `iat`, `exp` | `ACCESS_TOKEN_EXPIRE_MINUTES=10` |
+| Refresh | `sub` (username), `type: "refresh"`, `iat`, `exp` | `REFRESH_TOKEN_EXPIRE_DAYS=7` |
 
-#### Example Response:
+- Tokens without a `type` claim are rejected.
+- Access tokens must have `type: "access"`; refresh tokens must have `type: "refresh"`.
+- A refresh token cannot be used on protected endpoints, and an access token cannot be used on `/jwt/refresh/`.
+- Refresh tokens are **stateless**: there is no token table, revocation, or rotation. A refresh token remains valid until it expires, even after being exchanged for a new pair.
+- Non-`active` users (`deleted`, `banned`) cannot log in, refresh, or use existing tokens.
+
+### POST `/jwt/login/`
+
+Authenticates a user and issues a token pair.
+
+**Content-Type:** `application/x-www-form-urlencoded`
+
+| Form field | Type | Required | Description |
+|------------|------|----------|-------------|
+| `username` | string | yes | 2–50 characters |
+| `password` | string | yes | 8–30 characters |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | Token pair |
+| `401` | `Incorrect username or password` (wrong credentials or credentials failing length validation) |
+| `401` | `Inactive user` (account status is not `active`) |
+| `422` | Missing required form fields |
+
+```bash
+curl -X POST http://127.0.0.1:8000/jwt/login/ \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "username=johndoe&password=securepassword123"
+```
+
+### POST `/jwt/register/`
+
+Registers a new active user and returns a token pair.
+
+**Request body (`application/json`, strict types):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `username` | string | yes | 2–50 characters |
+| `email` | string | yes | Valid email address |
+| `password` | string | yes | 8–30 characters |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `201` | User created; returns `Token` |
+| `400` | `Username or email already exists.` |
+| `422` | Validation error |
+
+### POST `/jwt/refresh/`
+
+Exchanges a refresh token for a new access/refresh pair.
+
+**Request body (`application/json`):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `refresh_token` | string | yes | A refresh JWT |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | New token pair (`Token`) |
+| `401` | `Invalid refresh token` — returned for malformed/expired/wrong-type/untyped tokens, tokens without a usable subject, and missing or inactive users |
+| `422` | Missing or invalid request body |
+
+### GET `/jwt/users/me/`
+
+Returns the authenticated user's account information.
+
+**Authentication:** required (`access_token`).
+
+**Response `200`:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | User ID |
+| `username` | string | Username |
+| `email` | string | Account email |
+| `logged_in_at` | integer | Token `iat` value (UNIX timestamp in seconds) |
 
 ```json
 {
   "id": 1,
   "username": "johndoe",
   "email": "john@example.com",
-  "bio": "Just a regular guy",
-  "created_at": "2025-04-16T18:55:36.719610",
-  "rating": 0,
-  "is_admin": false,
-  "avatar": "/9j/4AAQSkZJRgABAQEAZ...Po//9k=",
-  "status": "active"
+  "logged_in_at": 1766395800
 }
 ```
 
-> ℹ️ `avatar` will contain a base64-encoded image string if uploaded.
+**Errors:** `401 Invalid token`, `401 Inactive user`, `403 Not authenticated`, `400 token missing 'iat' field` for a signed token that has no `iat` claim.
 
 ---
 
-### **Update User**
+## Users API
 
-**PATCH** `/{user_id}`
+Prefix: `/api/v1/users`
 
-Updates user profile fields. All fields are optional. Avatar can also be replaced.
+There is no user-list endpoint. The available endpoints are create, get, update, and delete.
 
-**Authentication required**: User can only update their own profile.
+### User response (`UserPublicSchema`)
 
-#### Request Content Type:
+All user endpoints return the public schema. It never includes `email` or `password`.
 
-`multipart/form-data`
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | User ID |
+| `username` | string | Username |
+| `bio` | string \| null | Biography |
+| `created_at` | string | ISO 8601 timestamp |
+| `rating` | integer | User rating (starts at `0`) |
+| `is_admin` | boolean | Admin flag (new users are `false`) |
+| `avatar` | string \| boolean \| null | See avatar behavior below |
+| `status` | string | `active`, `deleted`, or `banned` |
 
-#### URL Parameters:
+**Avatar behavior:**
 
-| Parameter | Type | Required | Description           |
-|-----------|------|----------|-----------------------|
-| `user_id` | int  | yes      | ID of the target user |
+- `GET /api/v1/users/{user_id}` returns the avatar as a base64 string, or `null` if none.
+- `POST /api/v1/users/` and `PATCH /api/v1/users/{user_id}` return a boolean (`true` when an avatar is stored) or `null` when there is no avatar.
 
-#### Headers:
+### POST `/api/v1/users/`
 
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
+Creates a user profile without authentication.
 
-#### Form Data Parameters (optional):
+**Content-Type:** `multipart/form-data`
 
-| Parameter  | Type   | Description                        |
-|------------|--------|------------------------------------|
-| `username` | string | New username (max 50 characters)   |
-| `email`    | email  | New email address                  |
-| `bio`      | string | Updated bio (max 1000 characters)  |
-| `password` | string | New password (8–30 characters)     |
-| `avatar`   | file   | Replace avatar image (binary file) |
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `username` | string | yes | Max 50 characters |
+| `email` | string | yes | Valid email |
+| `password` | string | yes | 8–30 characters |
+| `bio` | string | no | Max 1000 characters |
+| `avatar` | file | no | Optional image upload |
 
-#### Example Request:
+Avatar uploads must be an `image/*` content type, at most 5 MB, with dimensions at most 2000×2000.
 
-```bash
-curl -X 'PATCH' \
-  'http://0.0.0.0:8000/api/v1/users/1' \
-  -H 'accept: application/json' \
-  -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...' \
-  -H 'Content-Type: multipart/form-data' \
-  -F 'username=johndoe_updated' \
-  -F 'email=john_updated@example.com' \
-  -F 'bio='
-```
+**Responses**
 
-#### Responses:
+| Code | Description |
+|------|-------------|
+| `201` | Created; returns `UserPublicSchema` |
+| `400` | Invalid avatar content type or dimensions |
+| `409` | Username or email already exists (detail contains `loc` and `msg`) |
+| `413` | Avatar larger than 5 MB |
+| `415` | Avatar is not a valid image |
+| `422` | Validation or image-processing error |
 
-| Code | Description                        |
-|------|------------------------------------|
-| 200  | ✅ User successfully updated        |
-| 400  | ❌ Avatar validation error          |
-| 403  | ❌ Forbidden                        |
-| 404  | ❌ User not found                   |
-| 409  | ❌ Email or username already exists |
-| 413  | ❌ Avatar file size too large       |
-| 415  | ❌ Avatar file is not a valid image |
-| 422  | ❌ Invalid input or bad format      |
-| 500  | ❌ Database error                   |
+### GET `/api/v1/users/{user_id}`
 
-#### Example Response:
+Returns a public user profile. No authentication required.
 
-```json
-{
-  "username": "johndoe_updated",
-  "email": "john_updated@example.com",
-  "bio": "",
-  "id": 1,
-  "created_at": "2025-04-16T18:55:36.719610",
-  "rating": 0,
-  "is_admin": false,
-  "avatar": true,
-  "status": "active"
-}
-```
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
----
-
-### **Delete User**
-
-**DELETE** `/{user_id}`
-
-Soft-deletes a user by marking them as deleted in the database.
-
-**Authentication required**: User can only delete свой собственный профиль.
-
-#### URL Parameters:
-
-| Parameter | Type | Required | Description           |
-|-----------|------|----------|-----------------------|
-| `user_id` | int  | yes      | ID of the target user |
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Example Request:
-
-```bash
-curl -X 'DELETE' \
-  'http://0.0.0.0:8000/api/v1/users/1' \
-  -H 'accept: */*' \
-  -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
-```
-
-#### Responses:
-
-| Code | Description                                    |
-|------|------------------------------------------------|
-| 204  | ✅ User successfully deleted (no response body) |
-| 403  | ❌ Forbidden (не ваш профиль)                   |
-| 404  | ❌ User not found                               |
-| 422  | ❌ Invalid `user_id` format                     |
-| 500  | ❌ Internal server error                        |
-
-#### Example Error:
-
-```json
-{
-  "detail": "No access."
-}
-```
-
----
-
-### Additional Notes
-
-| Feature                | Description                                                                |
-|------------------------|----------------------------------------------------------------------------|
-| **Soft Delete**        | Users are marked as deleted (`status = DELETED`) instead of being removed. |
-| **Avatar in response** | In GET — base64, in the rest — boolean true/false                          |
-| **Authentication**     | Update and Delete operations require authentication                        |
-
-**Base URL:** `http://127.0.0.1:8000/api/v1/users`
-
-### **Create User**
-
-**POST** `/`
-
-Creates a new user account. Supports optional avatar upload.
-
-#### Request Content Type:
-
-`multipart/form-data`
-
-#### Form Data Parameters:
-
-| Parameter  | Type   | Required | Description                         |
-|------------|--------|----------|-------------------------------------|
-| `username` | string | yes      | Unique username (max 50 characters) |
-| `email`    | email  | yes      | Valid email address                 |
-| `bio`      | string | no       | Optional bio (max 1000 characters)  |
-| `password` | string | yes      | Password (8–30 characters)          |
-| `avatar`   | file   | no       | Optional avatar image (binary file) |
-
-#### Example Request:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/v1/users \  
-  -H 'accept: application/json' \  
-  -H 'Content-Type: multipart/form-data' \  
-  -F "username=johndoe" \  
-  -F "email=john@example.com" \  
-  -F "password=securepassword123" \  
-  -F "bio=Just a regular guy" \  
-  -F 'avatar=@avatar.jpg;type=image/jpeg'
-```
-
-#### Responses:
-
-| Code | Description                                    |
-|------|------------------------------------------------|
-| 201  | ✅ User successfully created                    |
-| 400  | ❌ Avatar validation error                      |
-| 409  | ❌ Email or username already exists             |
-| 413  | ❌ Avatar file size too large                   |
-| 415  | ❌ Avatar file is not a valid image             |
-| 422  | ❌ Validation error (invalid or missing fields) |
-| 500  | ❌ Internal server/database error               |
-
-#### Example Success Response:
-
-```json
-{
-  "username": "johndoe",
-  "email": "john@example.com",
-  "bio": "Just a regular guy",
-  "id": 1,
-  "created_at": "2025-04-16T19:05:27.993045",
-  "rating": 0,
-  "is_admin": false,
-  "avatar": true,
-  "status": "active"
-}
-```
-
-#### Error Responses:
-
-Username conflict
-
-```json
-{
-  "detail": {
-    "loc": "username",
-    "msg": "Username already exists"
-  }
-}
-```
-
-Email conflict
-
-```json
-{
-  "detail": {
-    "loc": "email",
-    "msg": "Email already exists"
-  }
-}
-```
-
-Unsupported File Type
-
-```json  
-{
-  "detail": {
-    "loc": "avatar",
-    "msg": "File must be an image"
-  }
-}  
-```  
-
-> ℹ️ `avatar` returns a boolean (`true` if uploaded, otherwise `false`).
-
----
-
-### **Get User by ID**
-
-**GET** `/{user_id}`
-
-Fetches user data by ID. If the user has an avatar, it is returned as a base64 string.
-
-#### URL Parameters:
-
-| Parameter | Type | Required | Description           |
-|-----------|------|----------|-----------------------|
-| `user_id` | int  | yes      | ID of the target user |
-
-#### Example Request:
-
-```bash
-curl -X 'GET' \
-  'http://0.0.0.0:8000/api/v1/users/1' \
-  -H 'accept: application/json'
-```
-
-#### Responses:
-
-| Code | Description                      |
-|------|----------------------------------|
-| 200  | ✅ User found                     |
-| 404  | ❌ User not found                 |
-| 422  | ❌ Invalid `user_id` format       |
-| 500  | ❌ Internal server/database error |
-
-#### Example Response:
+| Code | Description |
+|------|-------------|
+| `200` | `UserPublicSchema` |
+| `404` | `User not found` |
+| `422` | `user_id` is not an integer |
 
 ```json
 {
   "id": 1,
   "username": "johndoe",
-  "email": "john@example.com",
-  "bio": "Just a regular guy",
-  "created_at": "2025-04-16T18:55:36.719610",
+  "bio": "Backend developer",
+  "created_at": "2026-01-15T10:30:00.123456",
   "rating": 0,
   "is_admin": false,
-  "avatar": "/9j/4AAQSkZJRgABAQEAZ...Po//9k=",
+  "avatar": "iVBORw0KGgoAAAANSUhEUg...",
   "status": "active"
 }
 ```
 
-> ℹ️ `avatar` will contain a base64-encoded image string if uploaded.
+### PATCH `/api/v1/users/{user_id}`
+
+Partially updates the authenticated user's profile. Only the user with `id == user_id` may update it.
+
+**Authentication:** required. A non-owner receives `403 {"detail": "No access."}`.
+
+**Content-Type:** `multipart/form-data`. All fields are optional; omitted fields are unchanged.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `username` | string | New username (max 50) |
+| `email` | string | New email |
+| `bio` | string | New bio (max 1000) |
+| `password` | string | New password (8–30) |
+| `avatar` | file | Replacement avatar (same rules as create) |
+
+Returns `UserPublicSchema` with `avatar` as a boolean or `null`. A text-only PATCH preserves the stored avatar.
+
+**Responses:** `200`, `403 No access.`, `404 User not found` (if the target user is missing), `400`/`413`/`415`/`422` for invalid fields or avatar.
+
+### DELETE `/api/v1/users/{user_id}`
+
+Soft-deletes the authenticated user's account. Only the user with `id == user_id` may delete it.
+
+**Authentication:** required. Non-owner: `403 {"detail": "No access."}`.
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `204` | User status set to `deleted`; no body |
+| `403` | `No access.` |
+| `404` | `User not found` (if the target user is missing) |
+
+The row is preserved: `GET /api/v1/users/{user_id}` still returns the profile with `"status": "deleted"`. Deleted users cannot log in, refresh tokens, or use existing tokens.
 
 ---
 
-### **Update User**
+## Articles API
 
-**PATCH** `/{user_id}`
+Prefix: `/api/v1/articles`
 
-Updates user profile fields. All fields are optional. Avatar can also be replaced.
+### Response schemas
 
-#### Request Content Type:
+**Embedded author (`AuthorBriefSchema`):** `{"id": int, "username": string}`
 
-`multipart/form-data`
+**Tag (`TagReadSchema`):** `{"id": int, "name": string}`
 
-#### URL Parameters:
+**`ArticleReadSchema`** — returned by `POST /`, `GET /{article_id}`, and `PATCH /{article_id}`:
 
-| Parameter | Type | Required | Description           |
-|-----------|------|----------|-----------------------|
-| `user_id` | int  | yes      | ID of the target user |
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | Article ID |
+| `title` | string | Title |
+| `content` | string | Full content |
+| `user_id` | integer | Author user ID |
+| `author` | object | `{id, username}` |
+| `created_at` | string | ISO 8601 |
+| `updated_at` | string | ISO 8601 |
+| `is_published` | boolean | Publication flag |
+| `rating` | number | Article rating (separate from likes) |
+| `like_count` | integer | Number of article likes |
+| `is_liked` | boolean | Whether the authenticated viewer liked the article; `false` for anonymous |
+| `tags` | array | `TagReadSchema[]` |
 
-#### Form Data Parameters (optional):
+**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/` and `GET /user/{user_id}`:
 
-| Parameter  | Type   | Description                        |
-|------------|--------|------------------------------------|
-| `username` | string | New username (max 50 characters)   |
-| `email`    | email  | New email address                  |
-| `bio`      | string | Updated bio (max 1000 characters)  |
-| `password` | string | New password (8–30 characters)     |
-| `avatar`   | file   | Replace avatar image (binary file) |
+Same fields as `ArticleReadSchema` except `content` is omitted unless `include_content=true` is requested on `GET /suggested/`. User-article lists never include content.
 
-#### Example Request:
+**Behavior notes:**
 
-```bash
-curl -X 'PATCH' \
-  'http://0.0.0.0:8000/api/v1/users/1' \
-  -H 'accept: application/json' \
-  -H 'Content-Type: multipart/form-data' \
-  -F 'username=johndoe_updated' \
-  -F 'email=john_updated@example.com' \
-  -F 'bio='
-```
+- `author`, `like_count`, and `is_liked` are present on every article response, including create and update.
+- `rating` is independent of article likes and `like_count`; it is not computed from likes.
+- Client-supplied `rating` is ignored on create/update via the request schemas.
+- Tag names in create/update are stripped, lowercased, and limited to 20 per article; empty tag names are rejected with `400 Validation error`.
+- `PATCH` with `tags` replaces the article's tag links (new tags are created as needed). Deleting an article removes tag records that are no longer attached to any article; `PATCH` itself only detaches removed tags from the article.
 
-#### Responses:
+### POST `/api/v1/articles/`
 
-| Code | Description                        |
-|------|------------------------------------|
-| 200  | ✅ User successfully updated        |
-| 400  | ❌ Avatar validation error          |
-| 404  | ❌ User not found                   |
-| 409  | ❌ Email or username already exists |
-| 413  | ❌ Avatar file size too large       |
-| 415  | ❌ Avatar file is not a valid image |
-| 422  | ❌ Invalid input or bad format      |
-| 500  | ❌ Database error                   |
+Creates an article as the authenticated user.
 
-#### Example Response:
+**Authentication:** required. `user_id` must equal the authenticated user's ID; otherwise `403 {"detail": "No access."}`.
+
+**Request body (`application/json`):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `title` | string | yes | Max 255 characters |
+| `content` | string | yes | Article text |
+| `user_id` | integer | yes | Author ID (must be the authenticated user) |
+| `is_published` | boolean | no | Default `false` |
+| `tags` | string[] | no | Default `[]`; max 20 names |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `201` | `ArticleReadSchema` with `author`, `like_count: 0`, `is_liked: false` |
+| `400` | Tag validation error (`Validation error`) |
+| `403` | `No access.` |
+| `422` | Validation error |
+| `401`/`403` | Authentication errors |
+
+### GET `/api/v1/articles/suggested/`
+
+Returns a page of **published** articles only (`is_published = true`). Optional authentication.
+
+> Breaking change: the old `count` parameter was removed. Use `limit` and `offset`.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | integer | `20` | 1–100 |
+| `offset` | integer | `0` | `>= 0` |
+| `sort_by` | string | `created_at` | `created_at`, `updated_at`, or `rating` |
+| `order` | string | `desc` | `asc` or `desc` |
+| `tags` | string[] | none | Repeat parameter (`?tags=python&tags=fastapi`); article must have all listed tags |
+| `start_date` | string | none | `yyyy-mm-dd`; includes articles created on/after `00:00:00` |
+| `end_date` | string | none | `yyyy-mm-dd`; includes articles created through `23:59:59` |
+| `user_id` | integer | none | Filter by author ID |
+| `include_content` | boolean | `false` | Include `content` in each preview item |
+
+Tag names are matched as stored (stored lowercase). Invalid dates return `422` with messages such as `Invalid start_date format. Use yyyy-mm-dd (e.g., 2022-02-22)`.
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | `Page[ArticlePreviewSchema]` |
+| `401` | Invalid/expired/inactive optional-auth token |
+| `422` | Invalid pagination, sort, filter, or date parameter |
+
+The canonical path includes the trailing slash. `GET /api/v1/articles/suggested` redirects (`307`) to `/api/v1/articles/suggested/`.
 
 ```json
 {
-  "username": "johndoe_updated",
-  "email": "john_updated@example.com",
-  "bio": "",
-  "id": 1,
-  "created_at": "2025-04-16T18:55:36.719610",
-  "rating": 0,
-  "is_admin": false,
-  "avatar": true,
-  "status": "active"
+  "items": [
+    {
+      "id": 10,
+      "title": "My First Article",
+      "user_id": 1,
+      "author": {"id": 1, "username": "johndoe"},
+      "created_at": "2026-01-15T10:30:00.123456",
+      "updated_at": "2026-01-15T10:30:00.123456",
+      "is_published": true,
+      "rating": 0.0,
+      "like_count": 3,
+      "is_liked": false,
+      "tags": [
+        {"id": 1, "name": "python"},
+        {"id": 2, "name": "fastapi"}
+      ]
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
 }
 ```
 
----
+### GET `/api/v1/articles/user/{user_id}`
 
-### **Delete User**
+Returns a page of a user's articles. Optional authentication.
 
-**DELETE** `/{user_id}`
+**Visibility rules (`published` query parameter):**
 
-Soft-deletes a user by marking them as deleted in the database.
+| Viewer | `published` omitted | `published=true` | `published=false` |
+|--------|---------------------|------------------|-------------------|
+| Owner (`viewer.id == user_id`) | All articles (published + drafts) | Published only | Drafts only |
+| Another user or anonymous | Published only | Published only | `403 {"detail": "No access."}` |
 
-#### URL Parameters:
+**Query parameters:** `published` (boolean, optional), plus `limit`, `offset`, `sort_by` (`created_at`/`updated_at`/`rating`, default `created_at`), `order` (`asc`/`desc`, default `desc`).
 
-| Parameter | Type | Required | Description           |
-|-----------|------|----------|-----------------------|
-| `user_id` | int  | yes      | ID of the target user |
+**Responses**
 
-#### Example Request:
+| Code | Description |
+|------|-------------|
+| `200` | `Page[ArticlePreviewSchema]` (no `content`) |
+| `401` | Invalid/expired/inactive optional-auth token |
+| `403` | `No access.` (non-owner/anonymous requests `published=false`) |
+| `422` | Invalid query parameters |
 
-```bash
-curl -X 'DELETE' \
-  'http://0.0.0.0:8000/api/v1/users/1' \
-  -H 'accept: */*'
-```
+### GET `/api/v1/articles/{article_id}`
 
-#### Responses:
+Returns one article. Optional authentication.
 
-| Code | Description                                    |
-|------|------------------------------------------------|
-| 204  | ✅ User successfully deleted (no response body) |
-| 404  | ❌ User not found                               |
-| 422  | ❌ Invalid `user_id` format                     |
-| 500  | ❌ Internal server error                        |
+| Article state | Viewer | Result |
+|---------------|--------|--------|
+| Published | Anyone | `200 ArticleReadSchema` |
+| Draft | Authenticated owner | `200 ArticleReadSchema` |
+| Draft | Anonymous or another user | `404 {"detail": "Article not found"}` |
+| Missing | Anyone | `404 {"detail": "Article not found"}` |
 
-#### Example Error:
+Invalid/expired optional-auth tokens return `401 Invalid token`.
 
 ```json
-{
-  "detail": "User not found"
-}
-```
-
----
-
-### Additional Notes
-
-| Feature                | Description                                                                |
-|------------------------|----------------------------------------------------------------------------|
-| **Soft Delete**        | Users are marked as deleted (`status = DELETED`) instead of being removed. |
-| **Avatar in response** | In GET — base64, in the rest — boolean true/false                          |
-
-## **Articles API**
-
-**Base URL:** `http://127.0.0.1:8000/api/v1/articles`
-
-### **Create Article**
-
-**POST** `/`
-
-Creates a new article.
-
-#### Request Body Parameters:
-
-| Parameter      | Type       | Required | Description                         |  
-|----------------|------------|----------|-------------------------------------|  
-| `title`        | `string`   | yes      | Article title (max. 255 characters) |  
-| `content`      | `string`   | yes      | Article content                     |  
-| `user_id`      | `int`      | yes      | ID of the author (user)             |  
-| `is_published` | `boolean`  | no       | Published status (default: `false`) |  
-| `tags`         | `string[]` | no       | Array of tag names                  |  
-
-#### Example Request:
-
-```http  
-POST /api/v1/articles  
-Content-Type: application/json  
-  
-{  
-  "title": "My First Article",  
-  "content": "This is the content of the article.",  
-  "user_id": 1,  
-  "is_published": true,
-  "tags": ["programming", "python", "fastapi"]
-}  
-```  
-
-#### Responses:
-
-- **201 Created** — article successfully created.
-- **400 Bad Request** — invalid request data.
-- **500 Internal Server Error** — server error.
-
-#### Example Successful Response (201):
-
-```json  
 {
   "id": 10,
   "title": "My First Article",
   "content": "This is the content of the article.",
   "user_id": 1,
-  "created_at": "2025-03-21T12:30:00.000001",
-  "updated_at": "2025-03-21T12:30:00.000001",
-  "rating": 0,
+  "author": {"id": 1, "username": "johndoe"},
+  "created_at": "2026-01-15T10:30:00.123456",
+  "updated_at": "2026-01-15T10:30:00.123456",
   "is_published": true,
+  "rating": 0.0,
+  "like_count": 3,
+  "is_liked": true,
   "tags": [
-    {
-      "id": 1,
-      "name": "programming"
-    },
-    {
-      "id": 2,
-      "name": "python"
-    },
-    {
-      "id": 3,
-      "name": "fastapi"
-    }
+    {"id": 1, "name": "programming"},
+    {"id": 2, "name": "python"}
   ]
-}  
-```  
-
-### **Get Article by ID**
-
-**GET** `/{article_id}`
-
-Retrieve an article by its ID.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |  
-|--------------|-------|----------|-------------|  
-| `article_id` | `int` | yes      | Article ID  |  
-
-#### Example Request:
-
-```http  
-GET /api/v1/articles/10  
-```  
-
-#### Responses:
-
-- **200 OK** — article found and data returned.
-- **404 Not Found** — article not found.
-- **500 Internal Server Error** — server error.
-
-#### Example Successful Response (200):
-
-```json  
-{
-  "id": 10,
-  "title": "My First Article",
-  "content": "This is the content of the article.",
-  "user_id": 1,
-  "created_at": "2025-03-21T12:30:00.000001",
-  "updated_at": "2025-03-21T12:30:00.000001",
-  "rating": 0,
-  "is_published": true,
-  "tags": [
-    {
-      "id": 1,
-      "name": "programming"
-    },
-    {
-      "id": 2,
-      "name": "python"
-    },
-    {
-      "id": 3,
-      "name": "fastapi"
-    }
-  ]
-}  
-```  
-
-#### Example Error (404):
-
-```json  
-{
-  "detail": "Article not found"
-}  
-```  
-
-### **Get Articles by User**
-
-**GET** `/user/{user_id}`
-
-Retrieve all articles created by a specific user.
-
-#### URL Parameters:
-
-| Parameter | Type  | Required | Description |  
-|-----------|-------|----------|-------------|  
-| `user_id` | `int` | yes      | User ID     |  
-
-#### Example Request:
-
-```http  
-GET /api/v1/articles/user/1  
-```  
-
-#### Responses:
-
-- **200 OK** — list of articles returned (empty array if none).
-- **500 Internal Server Error** — server error.
-
-#### Example Successful Response (200):
-
-```json  
-[
-  {
-    "id": 10,
-    "title": "My First Article",
-    "user_id": 1,
-    "created_at": "2025-03-21T12:30:00.000001",
-    "updated_at": "2025-03-21T12:30:00.000001",
-    "rating": 0,
-    "is_published": true,
-    "tags": [
-      {
-        "id": 1,
-        "name": "programming"
-      },
-      {
-        "id": 2,
-        "name": "python"
-      }
-    ]
-  },
-  {
-    "id": 11,
-    "title": "Another Article",
-    "user_id": 1,
-    "created_at": "2025-03-21T13:00:00.000001",
-    "updated_at": "2025-03-21T13:00:00.000001",
-    "rating": 0,
-    "is_published": false,
-    "tags": [
-      {
-        "id": 3,
-        "name": "fastapi"
-      }
-    ]
-  }
-]  
-```  
-
-### **Update Article**
-
-**PATCH** `/{article_id}`
-
-Update an existing article.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |  
-|--------------|-------|----------|-------------|  
-| `article_id` | `int` | yes      | Article ID  |  
-
-#### Request Body Parameters:
-
-All fields are optional.
-
-| Parameter      | Type       | Required | Description                                 |  
-|----------------|------------|----------|---------------------------------------------|  
-| `title`        | `string`   | no       | New article title (max. 255 chars)          |  
-| `content`      | `string`   | no       | New content                                 |  
-| `is_published` | `boolean`  | no       | Published status                            |  
-| `tags`         | `string[]` | no       | Array of tag names (replaces existing tags) |  
-
-#### Example Request:
-
-```http  
-PATCH /api/v1/articles/10  
-Content-Type: application/json  
-  
-{  
-  "title": "Updated Article Title",  
-  "is_published": true,
-  "tags": ["programming", "tutorial"]
-}  
-```  
-
-#### Responses:
-
-- **200 OK** — article successfully updated.
-- **404 Not Found** — article not found.
-- **400 Bad Request** — invalid request data.
-- **500 Internal Server Error** — server error.
-
-#### Example Successful Response (200):
-
-```json  
-{
-  "id": 10,
-  "title": "Updated Article Title",
-  "content": "This is the content of the article.",
-  "user_id": 1,
-  "created_at": "2025-03-21T12:30:00.000001",
-  "updated_at": "2025-03-21T13:30:00.000001",
-  "rating": 0,
-  "is_published": true,
-  "tags": [
-    {
-      "id": 1,
-      "name": "programming"
-    },
-    {
-      "id": 4,
-      "name": "tutorial"
-    }
-  ]
-}  
-```  
-
-### **Delete Article**
-
-**DELETE** `/{article_id}`
-
-Delete an article by ID.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |  
-|--------------|-------|----------|-------------|  
-| `article_id` | `int` | yes      | Article ID  |  
-
-#### Example Request:
-
-```http  
-DELETE /api/v1/articles/10  
-```  
-
-#### Responses:
-
-- **204 No Content** — article successfully deleted.
-- **404 Not Found** — article not found.
-- **500 Internal Server Error** — server error.
-
-#### Example Error (404):
-
-```json  
-{
-  "detail": "Article not found"
-}  
+}
 ```
 
-### **Get Suggested Articles**
+### PATCH `/api/v1/articles/{article_id}`
 
-**GET** `/suggested/`
+Partially updates an article. Only the author may update it.
 
-Retrieve a list of suggested articles with optional filtering by tags and date range.
+**Authentication:** required.
 
-#### Query Parameters:
+**Request body (`application/json`), all fields optional:**
 
-| Parameter         | Type       | Required | Default | Description                                                  |
-|-------------------|------------|----------|---------|--------------------------------------------------------------|
-| `count`           | `int`      | no       | 5       | Number of articles to return (1-20)                          |
-| `tags`            | `string[]` | no       | None    | Filter articles by tag names (repeat param for several tags) |
-| `start_date`      | `string`   | no       | None    | Filter articles created after this date (format: yyyy-mm-dd) |
-| `end_date`        | `string`   | no       | None    | Filter articles created before this date (format: yyyy-mm-dd)|
-| `user_id`         | `int`      | no       | None    | Filter articles by author user_id                            |
-| `include_content` | `bool`     | no       | false   | Include article content in response                          |
+| Field | Type | Description |
+|-------|------|-------------|
+| `title` | string | Max 255 characters |
+| `content` | string | New content |
+| `is_published` | boolean | New publication status |
+| `tags` | string[] | Replacement tag list (max 20) |
 
-#### Example Requests:
+`rating` is not an accepted schema field and client-supplied values are ignored.
 
-```http  
-GET /api/v1/articles/suggested/?count=3  
-```  
+**Responses**
 
-```http
-GET /api/v1/articles/suggested/?tags=python&tags=tutorial&start_date=2025-01-01&end_date=2025-03-01
-```
+| Code | Description |
+|------|-------------|
+| `200` | Updated `ArticleReadSchema` (with author and like stats) |
+| `400` | Tag validation error (`Validation error`) |
+| `403` | `No access.` |
+| `404` | `Article not found` |
+| `422` | Validation error |
 
-#### Responses:
+### DELETE `/api/v1/articles/{article_id}`
 
-- **200 OK** — list of suggested articles returned.
-- **422 Unprocessable Entity** — invalid query parameters or date format.
-- **500 Internal Server Error** — server error.
+Deletes an article and removes any tags that become unused. Only the author may delete it.
 
-#### Example Successful Response (200):
+**Authentication:** required.
 
-```json  
-[
-  {
-    "id": 10,
-    "title": "My First Article",
-    "user_id": 1,
-    "created_at": "2025-03-21T12:30:00.000001",
-    "updated_at": "2025-03-21T12:30:00.000001",
-    "rating": 0,
-    "is_published": true,
-    "tags": [
-      {
-        "id": 1,
-        "name": "programming"
-      },
-      {
-        "id": 2,
-        "name": "python"
-      }
-    ]
-  },
-  {
-    "id": 15,
-    "title": "Python Tutorial",
-    "user_id": 2,
-    "created_at": "2025-02-21T10:30:00.000001",
-    "updated_at": "2025-02-21T10:30:00.000001",
-    "rating": 0,
-    "is_published": true,
-    "tags": [
-      {
-        "id": 2,
-        "name": "python"
-      },
-      {
-        "id": 4,
-        "name": "tutorial"
-      }
-    ]
-  }
-]  
-```
-#### Error Response (422) - Invalid Date Format:
+| Code | Description |
+|------|-------------|
+| `204` | Deleted; no body |
+| `403` | `No access.` |
+| `404` | `Article not found` |
+
+---
+
+## Comments API
+
+Prefix: `/api/v1/comments`
+
+### `CommentOut` schema
+
+Every comment-returning endpoint returns this shape:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | Comment ID |
+| `content` | string | Comment text |
+| `article_id` | integer | Commented article ID |
+| `user_id` | integer | Author user ID |
+| `author` | object | `{id, username}` |
+| `created_at` | string | ISO 8601 |
+| `like_count` | integer | Number of comment likes |
+| `is_liked` | boolean | Whether the authenticated viewer liked it; `false` for anonymous |
 
 ```json
 {
-  "detail": "Invalid start_date format. Use yyyy-mm-dd (e.g., 2023-01-01)"
+  "id": 7,
+  "content": "Great article, thanks!",
+  "article_id": 10,
+  "user_id": 1,
+  "author": {"id": 1, "username": "johndoe"},
+  "created_at": "2026-01-15T11:00:00.123456",
+  "like_count": 2,
+  "is_liked": false
+}
+```
+
+### Comment list parameters
+
+`GET /article/{article_id}` and `GET /user/{user_id}` use optional authentication and accept:
+
+| Parameter | Type | Default | Rules |
+|-----------|------|---------|-------|
+| `limit` | integer | `20` | 1–100 |
+| `offset` | integer | `0` | `>= 0` |
+| `sort_by` | string | `created_at` | Only `created_at` is accepted |
+| `order` | string | `asc` | `asc` or `desc` |
+
+Both return `Page[CommentOut]`. Invalid params return `422`; invalid/expired optional-auth tokens return `401 Invalid token`. Lists do not check whether the article/user exists: unknown IDs return an empty page with `total: 0`.
+
+### GET `/api/v1/comments/article/{article_id}`
+
+Lists comments for an article, oldest first by default. Optional authentication.
+
+**Responses:** `200 Page[CommentOut]`, `401 Invalid token` (bad optional token), `422` invalid query/path values.
+
+### GET `/api/v1/comments/user/{user_id}`
+
+Lists comments authored by a user, oldest first by default. Optional authentication.
+
+**Responses:** `200 Page[CommentOut]`, `401 Invalid token`, `422`.
+
+### GET `/api/v1/comments/{comment_id}`
+
+Returns one comment. Optional authentication.
+
+| Code | Description |
+|------|-------------|
+| `200` | `CommentOut` |
+| `401` | Invalid optional-auth token |
+| `404` | `Comment not found` |
+
+### POST `/api/v1/comments/`
+
+Creates a comment as the authenticated user.
+
+**Authentication:** required. `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`.
+
+**Request body (`application/json`, strict types):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `content` | string | yes | Comment text |
+| `article_id` | integer | yes | Target article ID |
+| `user_id` | integer | yes | Author ID (must be the authenticated user) |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `201` | `CommentOut` |
+| `403` | `No access.` |
+| `404` | `Related object not found` (unknown `article_id` or `user_id`) |
+| `422` | Validation error (including strict type violations) |
+
+### PUT `/api/v1/comments/{comment_id}`
+
+Updates a comment's text. Only the comment author may update it.
+
+**Authentication:** required. Existence is checked before ownership.
+
+**Request body (`application/json`):** `{"content": "string"}` (required).
+
+| Code | Description |
+|------|-------------|
+| `200` | Updated `CommentOut` |
+| `403` | `No access.` (existing comment owned by another user) |
+| `404` | `Comment not found` |
+| `422` | Validation error |
+
+### DELETE `/api/v1/comments/{comment_id}`
+
+Deletes a comment. Only the comment author may delete it. Existence is checked before ownership.
+
+**Authentication:** required.
+
+| Code | Description |
+|------|-------------|
+| `204` | Deleted; no body |
+| `403` | `No access.` |
+| `404` | `Comment not found` |
+
+---
+
+## Likes API
+
+Prefixes:
+
+- Article likes: `/api/v1/like_articles`
+- Comment likes: `/api/v1/like_comments`
+
+A like is uniquely identified by its composite primary key: `(article_id, user_id)` for article likes and `(comment_id, user_id)` for comment likes. Each user can like a target at most once.
+
+### Schemas
+
+**`LikeOut` (article like responses):**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `article_id` | integer | Liked article ID |
+| `user_id` | integer | User who liked it |
+| `created_at` | string | ISO 8601 timestamp |
+
+**`LikeCommentOut` (comment like responses):**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `comment_id` | integer | Liked comment ID |
+| `user_id` | integer | User who liked it |
+| `created_at` | string | ISO 8601 timestamp |
+
+**Note:** `POST /api/v1/like_comments/` responds with `LikeCommentBase` (`comment_id`, `user_id` only — no `created_at`); all other comment-like endpoints return `LikeCommentOut`.
+
+### Like list parameters
+
+All four list endpoints return `Page[...]` and accept:
+
+| Parameter | Type | Default | Rules |
+|-----------|------|---------|-------|
+| `limit` | integer | `20` | 1–100 |
+| `offset` | integer | `0` | `>= 0` |
+| `sort_by` | string | `created_at` | Only `created_at` is accepted |
+| `order` | string | `desc` | `asc` or `desc` |
+
+Tie-breaking uses the like composite key in the same direction (`article_id`, `user_id` or `comment_id`, `user_id`). Lists are public and do not verify that the target or user exists; unknown IDs return an empty page with `total: 0`. Invalid params return `422`.
+
+### Article likes
+
+#### GET `/api/v1/like_articles/{article_id}/{user_id}`
+
+Public. Returns `200 LikeOut` or `404 {"detail": "Like not found"}`.
+
+#### POST `/api/v1/like_articles/`
+
+Creates a like for the authenticated user.
+
+**Authentication:** required. `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`.
+
+**Request body (`application/json`, strict types):** `{"article_id": int, "user_id": int}`
+
+| Code | Description |
+|------|-------------|
+| `201` | `LikeOut` |
+| `400` | `Like already exists` |
+| `403` | `No access.` |
+| `404` | `Related object not found` (unknown article or user) |
+| `422` | Validation error |
+
+#### DELETE `/api/v1/like_articles/{article_id}/{user_id}`
+
+Deletes a like. Requires authentication; `user_id` must equal the authenticated user's ID.
+
+Ownership (`user_id == current_user.id`) is checked first, then existence.
+
+| Code | Description |
+|------|-------------|
+| `204` | Deleted; no body |
+| `403` | `No access.` |
+| `404` | `Like not found` |
+
+#### GET `/api/v1/like_articles/article/{article_id}`
+
+Public. Lists likes for an article, newest first by default.
+
+**Responses:** `200 Page[LikeOut]`, `422` invalid query/path values.
+
+#### GET `/api/v1/like_articles/user/{user_id}`
+
+Public. Lists likes created by a user, newest first by default.
+
+**Responses:** `200 Page[LikeOut]`, `422` invalid query/path values.
+
+### Comment likes
+
+#### GET `/api/v1/like_comments/{comment_id}/{user_id}`
+
+Public. Returns `200 LikeCommentOut` or `404 {"detail": "Like not found"}`.
+
+#### POST `/api/v1/like_comments/`
+
+Creates a like on a comment for the authenticated user.
+
+**Authentication:** required. `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`.
+
+**Request body (`application/json`, strict types):** `{"comment_id": int, "user_id": int}`
+
+| Code | Description |
+|------|-------------|
+| `201` | `{"comment_id": int, "user_id": int}` |
+| `400` | `Like already exists` |
+| `403` | `No access.` |
+| `404` | `Related object not found` (unknown comment or user) |
+| `422` | Validation error |
+
+#### DELETE `/api/v1/like_comments/{comment_id}/{user_id}`
+
+Deletes a like. Requires authentication; `user_id` must equal the authenticated user's ID.
+
+Unlike article-like deletion, **existence is checked before ownership**: a missing like returns `404 Like not found`; an existing like belonging to another user returns `403 No access.`.
+
+| Code | Description |
+|------|-------------|
+| `204` | Deleted; no body |
+| `403` | `No access.` |
+| `404` | `Like not found` |
+
+#### GET `/api/v1/like_comments/comment/{comment_id}`
+
+Public. Lists likes for a comment, newest first by default.
+
+**Responses:** `200 Page[LikeCommentOut]`, `422` invalid query/path values.
+
+#### GET `/api/v1/like_comments/user/{user_id}`
+
+Public. Lists likes created by a user, newest first by default.
+
+**Responses:** `200 Page[LikeCommentOut]`, `422` invalid query/path values.
+
+```json
+{
+  "items": [
+    {
+      "comment_id": 7,
+      "user_id": 2,
+      "created_at": "2026-01-15T12:00:00.000000"
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
 }
 ```
 
 ---
 
-## **Comments API**
+## CORS and Environment Configuration
 
-**Base URL:** `http://127.0.0.1:8000/api/v1/comments`
+### Environment variables
 
-A comment belongs to an article (`article_id`) and is authored by a user (`user_id`). Every comment is returned in the same shape (`CommentOut`):
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
 
-| Field        | Type     | Description                          |
-|--------------|----------|--------------------------------------|
-| `id`         | `int`    | Comment ID                           |
-| `content`    | `string` | Comment text                         |
-| `article_id` | `int`    | ID of the commented article          |
-| `user_id`    | `int`    | ID of the comment author             |
-| `created_at` | `string` | Creation timestamp (ISO 8601)        |
+`CORS_ORIGINS` parsing rules:
 
-**Authentication:** `POST`, `PUT` and `DELETE` require a JWT (`Authorization: Bearer <token>`). On `POST` the body `user_id` must match the authenticated user, on `PUT`/`DELETE` the authenticated user must be the comment author — otherwise `403 Forbidden`.
+- Values are split on commas; leading/trailing whitespace is stripped.
+- Empty entries and entries containing only whitespace are ignored.
+- An empty value produces an empty allow-list, so no cross-origin browser access is allowed.
+- The parsed list configures `CORSMiddleware` with credentials enabled and all methods/headers allowed.
 
-> ℹ️ A missing `Authorization` header returns `403 Not authenticated`; an invalid or expired token returns `401 Unauthorized`.
+Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTIONS` preflight requests); disallowed origins receive no CORS allow header. See `backend/.env.example` for the full environment template (database, test database, port, auth toggle, and the variables above).
 
-> ℹ️ Path parameters use an `int` converter (`/{comment_id:int}`), so a non-numeric ID is rejected with `422 Unprocessable Entity`.
+### Authentication TTL notes
 
-### **Get Comment by ID**
-
-**GET** `/{comment_id}`
-
-Retrieve a single comment by its ID.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |
-|--------------|-------|----------|-------------|
-| `comment_id` | `int` | yes      | Comment ID  |
-
-#### Example Request:
-
-```http
-GET /api/v1/comments/7
-```
-
-#### Responses:
-
-- **200 OK** — comment found and returned.
-- **404 Not Found** — comment not found.
-- **422 Unprocessable Entity** — `comment_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-{
-  "id": 7,
-  "content": "Great article, thanks!",
-  "article_id": 10,
-  "user_id": 1,
-  "created_at": "2025-05-02T10:15:30.123456"
-}
-```
-
-#### Example Error (404):
-
-```json
-{
-  "detail": "Comment not found"
-}
-```
-
-### **Create Comment**
-
-**POST** `/`
-
-Creates a new comment on an article.
-
-**Authentication required**: `user_id` must be the ID of the authenticated user.
-
-#### Request Content Type:
-
-`application/json`
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Request Body Parameters:
-
-The schema is validated in strict mode, so the value types must match exactly (no string-to-int coercion).
-
-| Parameter    | Type     | Required | Description                          |
-|--------------|----------|----------|--------------------------------------|
-| `content`    | `string` | yes      | Comment text                         |
-| `article_id` | `int`    | yes      | ID of the article being commented on |
-| `user_id`    | `int`    | yes      | ID of the author (authenticated user)|
-
-#### Example Request:
-
-```http
-POST /api/v1/comments/
-Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-
-{
-  "content": "Great article, thanks!",
-  "article_id": 10,
-  "user_id": 1
-}
-```
-
-> ℹ️ `POST /api/v1/comments` (without the trailing slash) is redirected with `307 Temporary Redirect` to `/api/v1/comments/`.
-
-#### Responses:
-
-- **201 Created** — comment successfully created.
-- **403 Forbidden** — `user_id` does not match the authenticated user.
-- **422 Unprocessable Entity** — missing/invalid body fields.
-- **500 Internal Server Error** — server/database error (e.g. unknown `article_id` or `user_id`).
-
-#### Example Successful Response (201):
-
-```json
-{
-  "id": 7,
-  "content": "Great article, thanks!",
-  "article_id": 10,
-  "user_id": 1,
-  "created_at": "2025-05-02T10:15:30.123456"
-}
-```
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-### **Update Comment**
-
-**PUT** `/{comment_id}`
-
-Replaces the text of an existing comment.
-
-**Authentication required**: only the comment author can update it.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |
-|--------------|-------|----------|-------------|
-| `comment_id` | `int` | yes      | Comment ID  |
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Request Body Parameters:
-
-| Parameter | Type     | Required | Description      |
-|-----------|----------|----------|------------------|
-| `content` | `string` | yes      | New comment text |
-
-#### Example Request:
-
-```http
-PUT /api/v1/comments/7
-Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-
-{
-  "content": "Updated comment text."
-}
-```
-
-#### Responses:
-
-- **200 OK** — comment successfully updated.
-- **403 Forbidden** — the authenticated user is not the comment author.
-- **422 Unprocessable Entity** — `comment_id` is not an integer or `content` is missing.
-- **500 Internal Server Error** — server/database error.
-
-> ⚠️ Ownership is verified before existence: if `comment_id` does not exist, the request fails with `500 Internal Server Error` rather than `404 Not Found`.
-
-#### Example Successful Response (200):
-
-```json
-{
-  "id": 7,
-  "content": "Updated comment text.",
-  "article_id": 10,
-  "user_id": 1,
-  "created_at": "2025-05-02T10:15:30.123456"
-}
-```
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-### **Delete Comment**
-
-**DELETE** `/{comment_id}`
-
-Permanently deletes a comment.
-
-**Authentication required**: only the comment author can delete it.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |
-|--------------|-------|----------|-------------|
-| `comment_id` | `int` | yes      | Comment ID  |
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Example Request:
-
-```http
-DELETE /api/v1/comments/7
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
-#### Responses:
-
-- **204 No Content** — comment successfully deleted (no response body).
-- **403 Forbidden** — the authenticated user is not the comment author.
-- **422 Unprocessable Entity** — `comment_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-> ⚠️ Ownership is verified before existence: if `comment_id` does not exist, the request fails with `500 Internal Server Error` rather than `404 Not Found`.
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-### **List Comments by Article**
-
-**GET** `/article/{article_id}`
-
-Retrieve all comments belonging to a specific article.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |
-|--------------|-------|----------|-------------|
-| `article_id` | `int` | yes      | Article ID  |
-
-#### Example Request:
-
-```http
-GET /api/v1/comments/article/10
-```
-
-#### Responses:
-
-- **200 OK** — list of comments returned (empty array if the article has none).
-- **422 Unprocessable Entity** — `article_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-[
-  {
-    "id": 7,
-    "content": "Great article, thanks!",
-    "article_id": 10,
-    "user_id": 1,
-    "created_at": "2025-05-02T10:15:30.123456"
-  },
-  {
-    "id": 8,
-    "content": "Very useful, bookmarking this.",
-    "article_id": 10,
-    "user_id": 2,
-    "created_at": "2025-05-02T11:02:11.987654"
-  }
-]
-```
-
-### **List Comments by User**
-
-**GET** `/user/{user_id}`
-
-Retrieve all comments authored by a specific user.
-
-#### URL Parameters:
-
-| Parameter | Type  | Required | Description |
-|-----------|-------|----------|-------------|
-| `user_id` | `int` | yes      | User ID     |
-
-#### Example Request:
-
-```http
-GET /api/v1/comments/user/1
-```
-
-#### Responses:
-
-- **200 OK** — list of comments returned (empty array if the user has none).
-- **422 Unprocessable Entity** — `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-[
-  {
-    "id": 7,
-    "content": "Great article, thanks!",
-    "article_id": 10,
-    "user_id": 1,
-    "created_at": "2025-05-02T10:15:30.123456"
-  },
-  {
-    "id": 12,
-    "content": "I disagree with the second point.",
-    "article_id": 15,
-    "user_id": 1,
-    "created_at": "2025-05-03T09:41:00.000001"
-  }
-]
-```
-
-### Additional Notes
-
-| Feature            | Description                                                                          |
-|--------------------|--------------------------------------------------------------------------------------|
-| **Ownership**      | `PUT`/`DELETE` compare the authenticated user with the comment's `user_id`.          |
-| **Uniqueness**     | A comment can be created on any `article_id`; the ID itself is generated server-side. |
-| **Deletion**       | Comments are hard-deleted, and their comment likes are removed via cascade.           |
-
----
-
-## **Likes API**
-
-Article likes and comment likes are served by two independent routers with the same behaviour and shape.
-
-**Base URLs:**
-
-| Resource      | Base URL                                    |
-|---------------|---------------------------------------------|
-| Article likes | `http://127.0.0.1:8000/api/v1/like_articles` |
-| Comment likes | `http://127.0.0.1:8000/api/v1/like_comments` |
-
-A like is identified by its composite key — `(article_id, user_id)` for article likes and `(comment_id, user_id)` for comment likes — so a user can like a given article or comment only once.
-
-**Authentication:** `POST` and `DELETE` require a JWT (`Authorization: Bearer <token>`) and the `user_id` involved must match the authenticated user — otherwise `403 Forbidden`. `GET` endpoints are public.
-
-> ℹ️ A missing `Authorization` header returns `403 Not authenticated`; an invalid or expired token returns `401 Unauthorized`.
-
-### **Get Article Like**
-
-**GET** `/api/v1/like_articles/{article_id}/{user_id}`
-
-Retrieve the like left by a specific user on a specific article.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description            |
-|--------------|-------|----------|------------------------|
-| `article_id` | `int` | yes      | ID of the liked article |
-| `user_id`    | `int` | yes      | ID of the user who liked |
-
-#### Example Request:
-
-```http
-GET /api/v1/like_articles/10/1
-```
-
-#### Responses:
-
-- **200 OK** — like found and returned.
-- **404 Not Found** — like not found.
-- **422 Unprocessable Entity** — `article_id` or `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-{
-  "article_id": 10,
-  "user_id": 1,
-  "created_at": "2025-05-02T10:20:00.654321"
-}
-```
-
-#### Example Error (404):
-
-```json
-{
-  "detail": "Like not found"
-}
-```
-
-### **Create Article Like**
-
-**POST** `/api/v1/like_articles/`
-
-Likes an article on behalf of the authenticated user.
-
-**Authentication required**: `user_id` must be the ID of the authenticated user.
-
-#### Request Content Type:
-
-`application/json`
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Request Body Parameters:
-
-The schema is validated in strict mode, so the value types must match exactly.
-
-| Parameter    | Type  | Required | Description                             |
-|--------------|-------|----------|-----------------------------------------|
-| `article_id` | `int` | yes      | ID of the article to like               |
-| `user_id`    | `int` | yes      | ID of the author (authenticated user)   |
-
-#### Example Request:
-
-```http
-POST /api/v1/like_articles/
-Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-
-{
-  "article_id": 10,
-  "user_id": 1
-}
-```
-
-> ℹ️ `POST /api/v1/like_articles` (without the trailing slash) is redirected with `307 Temporary Redirect` to `/api/v1/like_articles/`.
-
-#### Responses:
-
-- **201 Created** — like successfully created.
-- **400 Bad Request** — the user has already liked this article.
-- **403 Forbidden** — `user_id` does not match the authenticated user.
-- **422 Unprocessable Entity** — missing/invalid body fields.
-- **500 Internal Server Error** — server/database error (e.g. unknown `article_id` or `user_id`).
-
-#### Example Successful Response (201):
-
-```json
-{
-  "article_id": 10,
-  "user_id": 1,
-  "created_at": "2025-05-02T10:20:00.654321"
-}
-```
-
-#### Example Error (400):
-
-```json
-{
-  "detail": "Like already exists"
-}
-```
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-### **Delete Article Like**
-
-**DELETE** `/api/v1/like_articles/{article_id}/{user_id}`
-
-Removes the like left by the authenticated user on an article (unlike).
-
-**Authentication required**: only the like's own `user_id` can remove it.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description            |
-|--------------|-------|----------|------------------------|
-| `article_id` | `int` | yes      | ID of the liked article |
-| `user_id`    | `int` | yes      | ID of the user who liked |
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Example Request:
-
-```http
-DELETE /api/v1/like_articles/10/1
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
-#### Responses:
-
-- **204 No Content** — like successfully deleted (no response body).
-- **403 Forbidden** — the authenticated user is not the like's owner.
-- **404 Not Found** — like not found.
-- **422 Unprocessable Entity** — `article_id` or `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-> ℹ️ Ownership is checked first, so a mismatching `user_id` returns `403` even when the like does not exist.
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-#### Example Error (404):
-
-```json
-{
-  "detail": "Like not found"
-}
-```
-
-### **List Article Likes by Article**
-
-**GET** `/api/v1/like_articles/article/{article_id}`
-
-Retrieve all likes left on a specific article.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |
-|--------------|-------|----------|-------------|
-| `article_id` | `int` | yes      | Article ID  |
-
-#### Example Request:
-
-```http
-GET /api/v1/like_articles/article/10
-```
-
-#### Responses:
-
-- **200 OK** — list of likes returned (empty array if the article has none).
-- **422 Unprocessable Entity** — `article_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-[
-  {
-    "article_id": 10,
-    "user_id": 1,
-    "created_at": "2025-05-02T10:20:00.654321"
-  },
-  {
-    "article_id": 10,
-    "user_id": 2,
-    "created_at": "2025-05-02T12:05:44.111111"
-  }
-]
-```
-
-### **List Article Likes by User**
-
-**GET** `/api/v1/like_articles/user/{user_id}`
-
-Retrieve all articles liked by a specific user.
-
-#### URL Parameters:
-
-| Parameter | Type  | Required | Description |
-|-----------|-------|----------|-------------|
-| `user_id` | `int` | yes      | User ID     |
-
-#### Example Request:
-
-```http
-GET /api/v1/like_articles/user/1
-```
-
-#### Responses:
-
-- **200 OK** — list of likes returned (empty array if the user has none).
-- **422 Unprocessable Entity** — `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-[
-  {
-    "article_id": 10,
-    "user_id": 1,
-    "created_at": "2025-05-02T10:20:00.654321"
-  },
-  {
-    "article_id": 15,
-    "user_id": 1,
-    "created_at": "2025-05-03T08:00:00.000001"
-  }
-]
-```
-
-### **Get Comment Like**
-
-**GET** `/api/v1/like_comments/{comment_id}/{user_id}`
-
-Retrieve the like left by a specific user on a specific comment.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description             |
-|--------------|-------|----------|-------------------------|
-| `comment_id` | `int` | yes      | ID of the liked comment |
-| `user_id`    | `int` | yes      | ID of the user who liked|
-
-#### Example Request:
-
-```http
-GET /api/v1/like_comments/7/1
-```
-
-#### Responses:
-
-- **200 OK** — like found and returned.
-- **404 Not Found** — like not found.
-- **422 Unprocessable Entity** — `comment_id` or `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-{
-  "comment_id": 7,
-  "user_id": 1,
-  "created_at": "2025-05-02T10:25:10.222222"
-}
-```
-
-#### Example Error (404):
-
-```json
-{
-  "detail": "Like not found"
-}
-```
-
-### **Create Comment Like**
-
-**POST** `/api/v1/like_comments/`
-
-Likes a comment on behalf of the authenticated user.
-
-**Authentication required**: `user_id` must be the ID of the authenticated user.
-
-#### Request Content Type:
-
-`application/json`
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Request Body Parameters:
-
-The schema is validated in strict mode, so the value types must match exactly.
-
-| Parameter    | Type  | Required | Description                           |
-|--------------|-------|----------|---------------------------------------|
-| `comment_id` | `int` | yes      | ID of the comment to like             |
-| `user_id`    | `int` | yes      | ID of the author (authenticated user) |
-
-#### Example Request:
-
-```http
-POST /api/v1/like_comments/
-Content-Type: application/json
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-
-{
-  "comment_id": 7,
-  "user_id": 1
-}
-```
-
-> ℹ️ `POST /api/v1/like_comments` (without the trailing slash) is redirected with `307 Temporary Redirect` to `/api/v1/like_comments/`.
-
-#### Responses:
-
-- **201 Created** — like successfully created.
-- **400 Bad Request** — the user has already liked this comment.
-- **403 Forbidden** — `user_id` does not match the authenticated user.
-- **422 Unprocessable Entity** — missing/invalid body fields.
-- **500 Internal Server Error** — server/database error (e.g. unknown `comment_id` or `user_id`).
-
-#### Example Successful Response (201):
-
-```json
-{
-  "comment_id": 7,
-  "user_id": 1
-}
-```
-
-> ℹ️ The create response uses the base schema, so it contains only `comment_id` and `user_id` — no `created_at`.
-
-#### Example Error (400):
-
-```json
-{
-  "detail": "Like already exists"
-}
-```
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-### **Delete Comment Like**
-
-**DELETE** `/api/v1/like_comments/{comment_id}/{user_id}`
-
-Removes the like left by the authenticated user on a comment.
-
-**Authentication required**: only the like's own `user_id` can remove it.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description             |
-|--------------|-------|----------|-------------------------|
-| `comment_id` | `int` | yes      | ID of the liked comment |
-| `user_id`    | `int` | yes      | ID of the user who liked|
-
-#### Headers:
-
-| Header          | Value            | Required | Description                  |
-|-----------------|------------------|----------|------------------------------|
-| `Authorization` | `Bearer {token}` | yes      | JWT token for authentication |
-
-#### Example Request:
-
-```http
-DELETE /api/v1/like_comments/7/1
-Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
-```
-
-#### Responses:
-
-- **204 No Content** — like successfully deleted (no response body).
-- **403 Forbidden** — the authenticated user is not the like's owner.
-- **404 Not Found** — like not found.
-- **422 Unprocessable Entity** — `comment_id` or `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-> ℹ️ Existence is checked first here, so a missing like returns `404` and ownership is only evaluated for existing likes.
-
-#### Example Error (404):
-
-```json
-{
-  "detail": "Like not found"
-}
-```
-
-#### Example Error (403):
-
-```json
-{
-  "detail": "No access."
-}
-```
-
-### **List Comment Likes by Comment**
-
-**GET** `/api/v1/like_comments/comment/{comment_id}`
-
-Retrieve all likes left on a specific comment.
-
-#### URL Parameters:
-
-| Parameter    | Type  | Required | Description |
-|--------------|-------|----------|-------------|
-| `comment_id` | `int` | yes      | Comment ID  |
-
-#### Example Request:
-
-```http
-GET /api/v1/like_comments/comment/7
-```
-
-#### Responses:
-
-- **200 OK** — list of likes returned (empty array if the comment has none).
-- **422 Unprocessable Entity** — `comment_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-[
-  {
-    "comment_id": 7,
-    "user_id": 1,
-    "created_at": "2025-05-02T10:25:10.222222"
-  },
-  {
-    "comment_id": 7,
-    "user_id": 3,
-    "created_at": "2025-05-02T13:12:05.333333"
-  }
-]
-```
-
-### **List Comment Likes by User**
-
-**GET** `/api/v1/like_comments/user/{user_id}`
-
-Retrieve all comments liked by a specific user.
-
-#### URL Parameters:
-
-| Parameter | Type  | Required | Description |
-|-----------|-------|----------|-------------|
-| `user_id` | `int` | yes      | User ID     |
-
-#### Example Request:
-
-```http
-GET /api/v1/like_comments/user/1
-```
-
-#### Responses:
-
-- **200 OK** — list of likes returned (empty array if the user has none).
-- **422 Unprocessable Entity** — `user_id` is not an integer.
-- **500 Internal Server Error** — server/database error.
-
-#### Example Successful Response (200):
-
-```json
-[
-  {
-    "comment_id": 7,
-    "user_id": 1,
-    "created_at": "2025-05-02T10:25:10.222222"
-  },
-  {
-    "comment_id": 9,
-    "user_id": 1,
-    "created_at": "2025-05-04T07:30:00.000001"
-  }
-]
-```
-
-### Additional Notes
-
-| Feature            | Description                                                                                     |
-|--------------------|-------------------------------------------------------------------------------------------------|
-| **Uniqueness**     | Composite primary keys `(article_id, user_id)` / `(comment_id, user_id)` allow one like per pair. |
-| **Idempotency**    | Repeating `DELETE` on a missing like returns `404`, not `204`.                                   |
-| **Timestamps**     | `created_at` is stored/returned without timezone information.                                    |
-| **Auth bypass**    | When `disable_auth` is enabled in settings, `get_current_auth_user` is overridden with a dummy user. |
+- `expires_in` in `Token` equals `ACCESS_TOKEN_EXPIRE_MINUTES * 60`.
+- Refresh tokens are signed with RS256 and verified against the public key; no database state is stored for them.
+- Because refresh tokens are stateless, logging out or revoking a refresh token is not supported until it expires.
