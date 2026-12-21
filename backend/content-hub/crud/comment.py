@@ -1,5 +1,6 @@
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from core.models.comment import Comment
 
@@ -22,7 +23,14 @@ class CommentManager:
             user_id=user_id,
         )
         self.db_session.add(new_comment)
-        await self.db_session.commit()
+        try:
+            await self.db_session.commit()
+        except IntegrityError:
+            await self.db_session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Related object not found",
+            )
         await self.db_session.refresh(new_comment)
         return new_comment
 

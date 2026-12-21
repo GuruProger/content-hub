@@ -146,3 +146,32 @@ async def test_list_comments_by_user(authorized_client, setup_test_user, setup_t
     contents = {c["content"] for c in list_resp.json()}
     assert "User Comment 1" in contents
     assert "User Comment 2" in contents
+
+
+@pytest.mark.asyncio
+async def test_update_and_delete_nonexistent_comment_return_404(authorized_client):
+    update_resp = await authorized_client.put(
+        "/api/v1/comments/999999", json={"content": "missing"}
+    )
+    assert update_resp.status_code == 404
+    assert update_resp.json()["detail"] == "Comment not found"
+
+    delete_resp = await authorized_client.delete("/api/v1/comments/999999")
+    assert delete_resp.status_code == 404
+    assert delete_resp.json()["detail"] == "Comment not found"
+
+
+@pytest.mark.asyncio
+async def test_create_comment_unknown_article_returns_404(
+    authorized_client, setup_test_user
+):
+    response = await authorized_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": "Orphan comment",
+            "article_id": 999999,
+            "user_id": setup_test_user.id,
+        },
+    )
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == "Related object not found"

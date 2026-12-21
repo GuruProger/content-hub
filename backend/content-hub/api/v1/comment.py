@@ -51,15 +51,15 @@ async def update_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if existing_comment.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
     if not existing_comment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found"
+        )
+    if existing_comment.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No access."
         )
     updated_comment = await manager.update_comment(comment_id, comment_update.content)
     return updated_comment
@@ -73,15 +73,15 @@ async def delete_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if existing_comment.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
     if not existing_comment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found"
+        )
+    if existing_comment.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No access."
         )
     await manager.delete_comment(comment_id)
 
