@@ -173,6 +173,19 @@ async def test_register_username_too_long(async_client):
 
 
 @pytest.mark.asyncio
+async def test_invalid_token_detail_is_generic(async_client):
+    response = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": "Bearer invalid.token.value"},
+    )
+    assert response.status_code == 401
+    detail = response.json()["detail"]
+    assert detail == "Invalid token"
+    assert "InvalidTokenError" not in detail
+    assert "Signature verification failed" not in detail
+
+
+@pytest.mark.asyncio
 async def test_login_short_credentials_return_401(async_client):
     response = await async_client.post(
         "/jwt/login/",

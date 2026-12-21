@@ -164,34 +164,34 @@ def article_error_handler(func):
             # Otherwise general data integrity error
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Database integrity error: {str(e)}",
+                detail="Database integrity error",
             )
 
-        except SQLAlchemyError as e:
+        except SQLAlchemyError:
             if session:
                 await session.rollback()
 
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Database error: {str(e)}",
+                detail="Database error",
             )
 
-        except ValueError as e:
+        except ValueError:
             if session:
                 await session.rollback()
 
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Validation error: {str(e)}",
+                detail="Validation error",
             )
 
-        except Exception as e:
+        except Exception:
             if session:
                 await session.rollback()
 
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Unexpected error: {str(e)}",
+                detail="Unexpected error",
             )
 
     return wrapper
