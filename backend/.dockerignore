@@ -4,7 +4,9 @@ content-hub/tests
 .env.example
 .venv/
 **/.venv/
+content-hub/keys
 content-hub/keys/
+**/*.pem
 __pycache__/
 **/__pycache__/
 .pytest_cache/
