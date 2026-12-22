@@ -77,24 +77,31 @@ Docker notes:
 
 ## Admin CLI
 
-There is no public endpoint for the admin flag. Create an active administrator from the command line (uses the same username/email/password validation rules as registration):
+There is no public endpoint for the admin flag. Create an active administrator from the command line (uses the same username/email/password validation rules as registration).
+
+The password is never accepted as a command-line argument because argv is visible in process listings and shell history. Supply it through `ADMIN_PASSWORD`, `--password-stdin` (first line of stdin), or an interactive prompt when stdin is a TTY (`--password-stdin` takes precedence over `ADMIN_PASSWORD`):
 
 ```bash
 cd backend/content-hub
-python scripts/create_admin.py \
-  --username admin \
-  --email admin@example.com \
-  --password 'change-me-8-to-30-chars'
+ADMIN_PASSWORD='change-me-8-to-30-chars' \
+  python scripts/create_admin.py --username admin --email admin@example.com
+
+printf '%s\n' 'change-me-8-to-30-chars' | \
+  python scripts/create_admin.py --username admin --email admin@example.com --password-stdin
 ```
 
 In Docker:
 
 ```bash
-docker compose --env-file ./backend/.env exec backend \
-  python scripts/create_admin.py --username admin --email admin@example.com --password 'change-me-8-to-30-chars'
+docker compose --env-file ./backend/.env exec \
+  -e ADMIN_PASSWORD='change-me-8-to-30-chars' backend \
+  python scripts/create_admin.py --username admin --email admin@example.com
+
+printf '%s\n' 'change-me-8-to-30-chars' | docker compose --env-file ./backend/.env exec -T backend \
+  python scripts/create_admin.py --username admin --email admin@example.com --password-stdin
 ```
 
-The command exits non-zero with an error on invalid data or if the username/email is already taken. The admin can then ban/unban users via `PATCH /api/v1/users/{user_id}/status`.
+The command exits non-zero when no password is available (non-interactive stdin without `ADMIN_PASSWORD` or `--password-stdin`, or an empty value), on invalid data, or if the username/email is already taken. `--password` is not a supported option. The admin can then ban/unban users via `PATCH /api/v1/users/{user_id}/status`.
 
 ## Local development
 

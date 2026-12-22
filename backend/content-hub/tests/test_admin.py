@@ -1,3 +1,7 @@
+import getpass
+import io
+import sys
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -8,11 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.auth.auth_utils import hash_password, validate_password
 from core.models import User
 from core.models.user import AccountStatus
+from scripts import create_admin as create_admin_module
 from scripts.create_admin import (
     AdminAlreadyExistsError,
     InvalidAdminDataError,
+    PasswordInputError,
+    build_parser,
     create_admin_user,
+    resolve_password,
 )
+from scripts.create_admin import main as admin_main
 
 
 def _unique(prefix: str) -> str:
@@ -270,3 +279,132 @@ async def test_create_admin_helper_creates_admin_and_rejects_duplicates(
 
         result = await session.execute(select(User).where(User.username == username))
         assert result.scalar_one_or_none() is not None
+
+
+@pytest.mark.asyncio
+async def test_admin_cli_rejects_password_argument():
+    with pytest.raises(SystemExit) as exc:
+        build_parser().parse_args(
+            [
+                "--username",
+                "admin",
+                "--email",
+                "admin@example.com",
+                "--password",
+                "secret_password",
+            ]
+        )
+    assert exc.value.code == 2
+
+
+def test_resolve_password_from_env(monkeypatch):
+    monkeypatch.setenv("ADMIN_PASSWORD", "env_password_123")
+    password = resolve_password(
+        password_stdin=False,
+        stdin=io.StringIO(""),
+    )
+    assert password == "env_password_123"
+
+
+def test_resolve_password_from_stdin_prefers_stdin_over_env(monkeypatch):
+    monkeypatch.setenv("ADMIN_PASSWORD", "env_password_123")
+    password = resolve_password(
+        password_stdin=True,
+        stdin=io.StringIO("stdin_password_123\nsecond line\n"),
+    )
+    assert password == "stdin_password_123"
+
+
+def test_resolve_password_interactive_prompt(monkeypatch):
+    class TTY(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.setattr(
+        getpass,
+        "getpass",
+        lambda prompt: "interactive_password_123",
+    )
+    password = resolve_password(
+        password_stdin=False,
+        stdin=TTY(""),
+    )
+    assert password == "interactive_password_123"
+
+
+def test_resolve_password_requires_input(monkeypatch):
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    with pytest.raises(PasswordInputError, match="Password is required"):
+        resolve_password(
+            password_stdin=False,
+            stdin=io.StringIO(""),
+        )
+
+
+def test_resolve_password_rejects_empty_env(monkeypatch):
+    monkeypatch.setenv("ADMIN_PASSWORD", "")
+    with pytest.raises(PasswordInputError, match="ADMIN_PASSWORD is empty"):
+        resolve_password(
+            password_stdin=False,
+            stdin=io.StringIO(""),
+        )
+
+
+@pytest.mark.asyncio
+async def test_admin_cli_reads_password_from_env_and_stdin(
+    monkeypatch, capsys
+):
+    recorded: list[tuple[str, str, str]] = []
+
+    async def fake_create_admin(username, email, password):
+        recorded.append((username, email, password))
+        return SimpleNamespace(username=username, id=42)
+
+    monkeypatch.setattr(create_admin_module, "create_admin", fake_create_admin)
+    monkeypatch.setenv("ADMIN_PASSWORD", "env_password_123")
+
+    exit_code = await admin_main(
+        ["--username", "admin", "--email", "admin@example.com"]
+    )
+    assert exit_code == 0
+    assert recorded[-1] == (
+        "admin",
+        "admin@example.com",
+        "env_password_123",
+    )
+    assert "Created administrator 'admin' (id=42)" in capsys.readouterr().out
+
+    monkeypatch.setattr(
+        sys,
+        "stdin",
+        io.StringIO("stdin_password_123\n"),
+    )
+    exit_code = await admin_main(
+        [
+            "--username",
+            "admin2",
+            "--email",
+            "admin2@example.com",
+            "--password-stdin",
+        ]
+    )
+    assert exit_code == 0
+    assert recorded[-1] == (
+        "admin2",
+        "admin2@example.com",
+        "stdin_password_123",
+    )
+
+
+@pytest.mark.asyncio
+async def test_admin_cli_reports_missing_password(monkeypatch, capsys):
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+
+    exit_code = await admin_main(
+        ["--username", "admin", "--email", "admin@example.com"]
+    )
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    assert "Password is required" in captured.err

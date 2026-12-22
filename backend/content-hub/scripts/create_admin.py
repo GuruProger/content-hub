@@ -2,8 +2,12 @@
 
 import argparse
 import asyncio
+import getpass
+import os
 import sys
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import TextIO
 
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -25,6 +29,10 @@ class InvalidAdminDataError(ValueError):
 
 class AdminAlreadyExistsError(ValueError):
     """Raised when the username or email is already taken."""
+
+
+class PasswordInputError(ValueError):
+    """Raised when the administrator password cannot be read safely."""
 
 
 async def create_admin_user(
@@ -70,15 +78,64 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--username", required=True)
     parser.add_argument("--email", required=True)
-    parser.add_argument("--password", required=True)
+    parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read the password from the first line of standard input",
+    )
     return parser
+
+
+def resolve_password(
+    *,
+    password_stdin: bool,
+    env: Mapping[str, str] | None = None,
+    stdin: TextIO | None = None,
+    prompt_fn: Callable[[str], str] | None = None,
+) -> str:
+    """Read the password from stdin, ADMIN_PASSWORD, or an interactive prompt.
+
+    The password is never accepted as a command-line argument because argv is
+    visible in process listings and shell history.
+    """
+    env_source = os.environ if env is None else env
+    stdin_source = sys.stdin if stdin is None else stdin
+
+    if password_stdin:
+        password = stdin_source.readline().rstrip("\r\n")
+        if not password:
+            raise PasswordInputError("No password provided on stdin")
+        return password
+
+    env_password = env_source.get("ADMIN_PASSWORD")
+    if env_password is not None:
+        if not env_password:
+            raise PasswordInputError("ADMIN_PASSWORD is empty")
+        return env_password
+
+    if stdin_source.isatty():
+        prompt = getpass.getpass if prompt_fn is None else prompt_fn
+        password = prompt("Admin password: ")
+        if not password:
+            raise PasswordInputError("Password cannot be empty")
+        return password
+
+    raise PasswordInputError(
+        "Password is required: set ADMIN_PASSWORD, use --password-stdin, "
+        "or run interactively"
+    )
 
 
 async def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        user = await create_admin(args.username, args.email, args.password)
-    except (InvalidAdminDataError, AdminAlreadyExistsError) as exc:
+        password = resolve_password(password_stdin=args.password_stdin)
+        user = await create_admin(args.username, args.email, password)
+    except (
+        InvalidAdminDataError,
+        AdminAlreadyExistsError,
+        PasswordInputError,
+    ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     print(f"Created administrator '{user.username}' (id={user.id})")
