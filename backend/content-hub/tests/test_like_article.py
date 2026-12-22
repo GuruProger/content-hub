@@ -55,7 +55,8 @@ async def setup_test_article(get_async_session: AsyncSession, setup_test_user: U
     article_data = {
         "title": "Test Article",
         "content": "Some test content",
-        "user_id": setup_test_user.id
+        "user_id": setup_test_user.id,
+        "is_published": True,
     }
     test_article = Article(**article_data)
     async with get_async_session as session:
@@ -174,8 +175,18 @@ async def test_list_likes_by_article(authorized_client, setup_test_article, setu
 
 @pytest.mark.asyncio
 async def test_list_likes_by_user(authorized_client, setup_test_user, get_async_session):
-    article_data1 = {"title": "Article One", "content": "Content One", "user_id": setup_test_user.id}
-    article_data2 = {"title": "Article Two", "content": "Content Two", "user_id": setup_test_user.id}
+    article_data1 = {
+        "title": "Article One",
+        "content": "Content One",
+        "user_id": setup_test_user.id,
+        "is_published": True,
+    }
+    article_data2 = {
+        "title": "Article Two",
+        "content": "Content Two",
+        "user_id": setup_test_user.id,
+        "is_published": True,
+    }
 
     async with get_async_session as session:
         article1 = Article(**article_data1)
@@ -216,7 +227,7 @@ async def test_create_like_unknown_article_returns_404(authorized_client, setup_
         json={"article_id": 999999, "user_id": setup_test_user.id},
     )
     assert response.status_code == 404, response.text
-    assert response.json()["detail"] == "Related object not found"
+    assert response.json()["detail"] == "Article not found"
 
 
 @pytest.mark.asyncio

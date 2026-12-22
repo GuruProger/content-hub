@@ -34,7 +34,8 @@ async def setup_test_article(get_async_session: AsyncSession, setup_test_user: U
     article = Article(
         title="Test Article",
         content="Some test content",
-        user_id=setup_test_user.id
+        user_id=setup_test_user.id,
+        is_published=True,
     )
     async with get_async_session as session:
         session.add(article)
@@ -181,7 +182,7 @@ async def test_create_comment_unknown_article_returns_404(
         },
     )
     assert response.status_code == 404, response.text
-    assert response.json()["detail"] == "Related object not found"
+    assert response.json()["detail"] == "Article not found"
 
 
 @pytest.mark.asyncio
@@ -193,7 +194,7 @@ async def test_update_and_delete_foreign_comment_returns_403(
         + encode_jwt(
             {
                 "sub": str(setup_test_user.id),
-        "ver": setup_test_user.token_version,
+                "ver": setup_test_user.token_version,
                 "username": setup_test_user.username,
                 "email": setup_test_user.email,
             }
@@ -260,7 +261,7 @@ async def test_comment_includes_author_and_like_stats(
         + encode_jwt(
             {
                 "sub": str(setup_test_user.id),
-        "ver": setup_test_user.token_version,
+                "ver": setup_test_user.token_version,
                 "username": setup_test_user.username,
                 "email": setup_test_user.email,
             }
@@ -345,7 +346,7 @@ async def test_comment_pagination_sorting_and_validation(
         + encode_jwt(
             {
                 "sub": str(setup_test_user.id),
-        "ver": setup_test_user.token_version,
+                "ver": setup_test_user.token_version,
                 "username": setup_test_user.username,
                 "email": setup_test_user.email,
             }

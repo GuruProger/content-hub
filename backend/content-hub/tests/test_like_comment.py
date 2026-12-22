@@ -51,7 +51,12 @@ async def setup_second_user(get_async_session: AsyncSession) -> AsyncGenerator[U
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_test_article(get_async_session: AsyncSession, setup_test_user: User) -> AsyncGenerator[Article, Any]:
-    article = Article(title="Test Article", content="Some test content", user_id=setup_test_user.id)
+    article = Article(
+        title="Test Article",
+        content="Some test content",
+        user_id=setup_test_user.id,
+        is_published=True,
+    )
     async with get_async_session as session:
         session.add(article)
         await session.commit()
@@ -140,8 +145,10 @@ async def test_delete_like(authorized_client, setup_test_user, setup_test_commen
 
 
 @pytest.mark.asyncio
-async def test_delete_like_not_found(authorized_client):
-    response = await authorized_client.delete("/api/v1/like_comments/8888/8888")
+async def test_delete_like_not_found(authorized_client, setup_test_user):
+    response = await authorized_client.delete(
+        f"/api/v1/like_comments/8888/{setup_test_user.id}"
+    )
     assert response.status_code == 404
     assert response.json()["detail"] == "Like not found"
 
@@ -209,7 +216,7 @@ async def test_create_like_unknown_comment_returns_404(authorized_client, setup_
         json={"comment_id": 999999, "user_id": setup_test_user.id},
     )
     assert response.status_code == 404, response.text
-    assert response.json()["detail"] == "Related object not found"
+    assert response.json()["detail"] == "Comment not found"
 
 
 @pytest.mark.asyncio

@@ -11,6 +11,7 @@ from core.models import User, db_helper
 from core.schemas.comment import CommentCreate, CommentOut, CommentUpdate
 from core.schemas.pagination import Page
 from crud.comment import CommentManager, attach_comment_stats
+from crud.visibility import is_article_visible
 
 router = APIRouter(tags=["Comments"])
 
@@ -25,6 +26,12 @@ async def list_comments_by_article_endpoint(
     db: AsyncSession = Depends(db_helper.session_getter),
     current_user: User | None = Depends(get_current_auth_user_optional),
 ):
+    viewer_id = current_user.id if current_user else None
+    if not await is_article_visible(db, article_id, viewer_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
     manager = CommentManager(db)
     comments, total = await manager.list_comments_by_article(
         article_id,
@@ -33,9 +40,7 @@ async def list_comments_by_article_endpoint(
         limit=limit,
         offset=offset,
     )
-    await attach_comment_stats(
-        db, comments, viewer_id=current_user.id if current_user else None
-    )
+    await attach_comment_stats(db, comments, viewer_id=viewer_id)
     return Page[CommentOut](
         items=[CommentOut.model_validate(comment) for comment in comments],
         total=total,
@@ -54,6 +59,7 @@ async def list_comments_by_user_endpoint(
     db: AsyncSession = Depends(db_helper.session_getter),
     current_user: User | None = Depends(get_current_auth_user_optional),
 ):
+    viewer_id = current_user.id if current_user else None
     manager = CommentManager(db)
     comments, total = await manager.list_comments_by_user(
         user_id,
@@ -61,10 +67,9 @@ async def list_comments_by_user_endpoint(
         order=order,
         limit=limit,
         offset=offset,
+        viewer_id=viewer_id,
     )
-    await attach_comment_stats(
-        db, comments, viewer_id=current_user.id if current_user else None
-    )
+    await attach_comment_stats(db, comments, viewer_id=viewer_id)
     return Page[CommentOut](
         items=[CommentOut.model_validate(comment) for comment in comments],
         total=total,
@@ -81,14 +86,15 @@ async def get_comment_endpoint(
 ):
     manager = CommentManager(db)
     comment = await manager.get_comment(comment_id)
-    if not comment:
+    viewer_id = current_user.id if current_user else None
+    if not comment or not await is_article_visible(
+        db, comment.article_id, viewer_id
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
         )
-    await attach_comment_stats(
-        db, [comment], viewer_id=current_user.id if current_user else None
-    )
+    await attach_comment_stats(db, [comment], viewer_id=viewer_id)
     return comment
 
 
@@ -102,6 +108,11 @@ async def create_comment_endpoint(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access.",
+        )
+    if not await is_article_visible(db, comment_in.article_id, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
         )
     manager = CommentManager(db)
     comment = await manager.create_comment(
@@ -122,7 +133,9 @@ async def update_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if not existing_comment:
+    if not existing_comment or not await is_article_visible(
+        db, existing_comment.article_id, current_user.id
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
@@ -147,7 +160,9 @@ async def delete_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if not existing_comment:
+    if not existing_comment or not await is_article_visible(
+        db, existing_comment.article_id, current_user.id
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",

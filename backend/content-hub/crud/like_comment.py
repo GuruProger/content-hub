@@ -3,7 +3,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.models import Article, Comment
 from core.models.like_comment import LikeComment
+from crud.visibility import article_visibility_clause
 
 LIKE_COMMENT_SORT_COLUMNS = {"created_at": LikeComment.created_at}
 
@@ -82,8 +84,17 @@ class LikeCommentManager:
         order: str = "desc",
         limit: int = 20,
         offset: int = 0,
+        viewer_id: int | None = None,
     ) -> tuple[list[LikeComment], int]:
-        base = select(LikeComment).filter(LikeComment.user_id == user_id)
+        base = (
+            select(LikeComment)
+            .join(Comment, LikeComment.comment_id == Comment.id)
+            .join(Article, Comment.article_id == Article.id)
+            .filter(
+                LikeComment.user_id == user_id,
+                article_visibility_clause(viewer_id),
+            )
+        )
         total = (
             await self.db_session.execute(
                 select(func.count()).select_from(base.subquery())

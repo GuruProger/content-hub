@@ -3,7 +3,9 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.models import Article
 from core.models.like_article import LikeArticle
+from crud.visibility import article_visibility_clause
 
 LIKE_ARTICLE_SORT_COLUMNS = {"created_at": LikeArticle.created_at}
 
@@ -82,8 +84,16 @@ class LikeManager:
         order: str = "desc",
         limit: int = 20,
         offset: int = 0,
+        viewer_id: int | None = None,
     ) -> tuple[list[LikeArticle], int]:
-        base = select(LikeArticle).filter(LikeArticle.user_id == user_id)
+        base = (
+            select(LikeArticle)
+            .join(Article, LikeArticle.article_id == Article.id)
+            .filter(
+                LikeArticle.user_id == user_id,
+                article_visibility_clause(viewer_id),
+            )
+        )
         total = (
             await self.db_session.execute(
                 select(func.count()).select_from(base.subquery())

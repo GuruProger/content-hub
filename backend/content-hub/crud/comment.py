@@ -6,7 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from core.models import Comment, LikeComment
+from core.models import Article, Comment, LikeComment
+from crud.visibility import article_visibility_clause
 
 COMMENT_SORT_COLUMNS = {
     "created_at": Comment.created_at,
@@ -148,8 +149,16 @@ class CommentManager:
         order: str = "asc",
         limit: int = 20,
         offset: int = 0,
+        viewer_id: int | None = None,
     ) -> tuple[list[Comment], int]:
-        base = select(Comment).filter(Comment.user_id == user_id)
+        base = (
+            select(Comment)
+            .join(Article, Comment.article_id == Article.id)
+            .filter(
+                Comment.user_id == user_id,
+                article_visibility_clause(viewer_id),
+            )
+        )
         total = (
             await self.db_session.execute(
                 select(func.count()).select_from(base.subquery())

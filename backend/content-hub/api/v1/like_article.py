@@ -3,19 +3,31 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.auth_config import get_current_auth_user
+from api.auth.auth_config import (
+    get_current_auth_user,
+    get_current_auth_user_optional,
+)
 from core.models import User, db_helper
 from core.schemas.like_article import LikeCreate, LikeOut
 from core.schemas.pagination import Page
 from crud.like_article import LikeManager
+from crud.visibility import is_article_visible
 
 router = APIRouter(tags=["Likearticles"])
 
 
 @router.get("/{article_id:int}/{user_id:int}", response_model=LikeOut)
 async def get_like_endpoint(
-    article_id: int, user_id: int, db: AsyncSession = Depends(db_helper.session_getter)
+    article_id: int,
+    user_id: int,
+    db: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
 ):
+    viewer_id = current_user.id if current_user else None
+    if not await is_article_visible(db, article_id, viewer_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Like not found"
+        )
     manager = LikeManager(db)
     like = await manager.get_like(article_id, user_id)
     if not like:
@@ -36,6 +48,11 @@ async def create_like_endpoint(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access."
+        )
+    if not await is_article_visible(db, like_in.article_id, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
         )
     existing_like = await manager.get_like(like_in.article_id, like_in.user_id)
     if existing_like:
@@ -60,6 +77,10 @@ async def delete_like_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access."
         )
+    if not await is_article_visible(db, article_id, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Like not found"
+        )
     existing_like = await manager.get_like(article_id, user_id)
     if not existing_like:
         raise HTTPException(
@@ -77,7 +98,14 @@ async def list_likes_by_article_endpoint(
     sort_by: Literal["created_at"] = Query(default="created_at"),
     order: Literal["asc", "desc"] = Query(default="desc"),
     db: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
 ):
+    viewer_id = current_user.id if current_user else None
+    if not await is_article_visible(db, article_id, viewer_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
     manager = LikeManager(db)
     likes, total = await manager.list_likes_by_article(
         article_id,
@@ -102,7 +130,9 @@ async def list_likes_by_user_endpoint(
     sort_by: Literal["created_at"] = Query(default="created_at"),
     order: Literal["asc", "desc"] = Query(default="desc"),
     db: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
 ):
+    viewer_id = current_user.id if current_user else None
     manager = LikeManager(db)
     likes, total = await manager.list_likes_by_user(
         user_id,
@@ -110,6 +140,7 @@ async def list_likes_by_user_endpoint(
         order=order,
         limit=limit,
         offset=offset,
+        viewer_id=viewer_id,
     )
     return Page[LikeOut](
         items=[LikeOut.model_validate(like) for like in likes],
