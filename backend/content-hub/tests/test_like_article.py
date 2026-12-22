@@ -329,3 +329,22 @@ async def test_like_article_manager_maps_integrity_errors(
         await manager.create_like(999999, setup_test_user.id)
     assert unknown.value.status_code == 404
     assert unknown.value.detail == "Related object not found"
+
+
+@pytest.mark.asyncio
+async def test_delete_like_twice_raises_404_not_stale_data(
+    get_async_session, setup_test_article, setup_test_user
+):
+    from fastapi import HTTPException
+
+    from crud.like_article import LikeManager
+
+    manager = LikeManager(get_async_session)
+    await manager.create_like(setup_test_article.id, setup_test_user.id)
+
+    await manager.delete_like(setup_test_article.id, setup_test_user.id)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await manager.delete_like(setup_test_article.id, setup_test_user.id)
+    assert exc_info.value.status_code == 404
+    assert exc_info.value.detail == "Like not found"

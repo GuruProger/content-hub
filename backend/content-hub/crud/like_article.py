@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,10 +66,24 @@ class LikeManager:
         return new_like
 
     async def delete_like(self, article_id: int, user_id: int) -> None:
-        like = await self.get_like(article_id, user_id)
-        if like:
-            await self.db_session.delete(like)
-            await self.db_session.commit()
+        """Delete a like by primary key, raising 404 when no row matches.
+
+        Executes a single DELETE statement so a concurrent double-delete
+        reports the same 404 as a missing row instead of a StaleDataError.
+        """
+        result = await self.db_session.execute(
+            delete(LikeArticle).where(
+                LikeArticle.article_id == article_id,
+                LikeArticle.user_id == user_id,
+            )
+        )
+        deleted_rows = result.rowcount
+        await self.db_session.commit()
+        if deleted_rows == 0:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Like not found",
+            )
 
     async def list_likes_by_article(
         self,

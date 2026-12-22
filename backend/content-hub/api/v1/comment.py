@@ -16,6 +16,23 @@ from crud.visibility import is_article_visible
 router = APIRouter(tags=["Comments"])
 
 
+def _validate_comment_content(content: str) -> None:
+    """Reject blank (whitespace-only) content and NUL bytes with 422.
+
+    Content is not modified: the submitted string is stored verbatim.
+    """
+    if not content.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Comment content must not be blank",
+        )
+    if "\x00" in content:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Comment content must not contain null characters",
+        )
+
+
 @router.get("/article/{article_id:int}", response_model=Page[CommentOut])
 async def list_comments_by_article_endpoint(
     article_id: int,
@@ -109,6 +126,7 @@ async def create_comment_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access.",
         )
+    _validate_comment_content(comment_in.content)
     if not await is_article_visible(db, comment_in.article_id, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -145,6 +163,7 @@ async def update_comment_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access.",
         )
+    _validate_comment_content(comment_update.content)
     updated_comment = await manager.update_comment(
         comment_id, comment_update.content
     )

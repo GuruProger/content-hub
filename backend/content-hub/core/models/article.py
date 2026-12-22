@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import REAL, Boolean, ForeignKey, Index, String, Text
+from sqlalchemy import REAL, Boolean, ForeignKey, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -53,7 +53,15 @@ class Article(IDMixin, TimestampMixin, Base):
             ```
     """
 
-    __table_args__ = (Index("ix_article_created_at", "created_at"),)
+    __table_args__ = (
+        Index("ix_article_created_at", "created_at"),
+        Index(
+            "ix_article_published_created_at",
+            "is_published",
+            "created_at",
+            postgresql_where=text("is_published"),
+        ),
+    )
 
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -65,16 +73,23 @@ class Article(IDMixin, TimestampMixin, Base):
 
     author: Mapped["User"] = relationship("User", back_populates="articles")
     like_articles: Mapped[List["LikeArticle"]] = relationship(
-        "LikeArticle", back_populates="article", cascade="all, delete-orphan"
+        "LikeArticle",
+        back_populates="article",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     article_tags: Mapped[List["ArticleTag"]] = relationship(
         "ArticleTag",
         back_populates="article",
         cascade="all, delete-orphan",
         order_by="ArticleTag.position",
+        passive_deletes=True,
     )
     comments: Mapped[List["Comment"]] = relationship(
-        "Comment", back_populates="article", cascade="all, delete-orphan"
+        "Comment",
+        back_populates="article",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     include_updated_at = True  # For TimestampMixin

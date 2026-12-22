@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -12,6 +12,11 @@ if TYPE_CHECKING:
 
 
 class LikeComment(Base, TimestampMixin):
+    __table_args__ = (
+        Index("ix_like_comment_comment_id_created_at", "comment_id", "created_at"),
+        Index("ix_like_comment_user_id_created_at", "user_id", "created_at"),
+    )
+
     comment_id: Mapped[int] = mapped_column(
         ForeignKey("comment.id", ondelete="CASCADE"),
         primary_key=True,

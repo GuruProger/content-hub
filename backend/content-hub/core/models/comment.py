@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import ForeignKey, Text
+from sqlalchemy import ForeignKey, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -14,6 +14,11 @@ if TYPE_CHECKING:
 
 class Comment(Base, TimestampMixin):
 
+    __table_args__ = (
+        Index("ix_comment_article_id_created_at", "article_id", "created_at"),
+        Index("ix_comment_user_id_created_at", "user_id", "created_at"),
+    )
+
     id: Mapped[int] = mapped_column(primary_key=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     article_id: Mapped[int] = mapped_column(
@@ -26,7 +31,10 @@ class Comment(Base, TimestampMixin):
     article: Mapped["Article"] = relationship("Article", back_populates="comments")
     user: Mapped["User"] = relationship("User", back_populates="comments")
     like_comments: Mapped[List["LikeComment"]] = relationship(
-        "LikeComment", back_populates="comment", cascade="all, delete-orphan"
+        "LikeComment",
+        back_populates="comment",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     @property

@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ForeignKey
+from sqlalchemy import ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -37,6 +37,11 @@ class LikeArticle(Base, TimestampMixin):
     Examples:
         new_like = Like(user_id=1, article_id=42)
     """
+
+    __table_args__ = (
+        Index("ix_like_article_article_id_created_at", "article_id", "created_at"),
+        Index("ix_like_article_user_id_created_at", "user_id", "created_at"),
+    )
 
     article_id: Mapped[int] = mapped_column(
         ForeignKey("article.id", ondelete="CASCADE"),

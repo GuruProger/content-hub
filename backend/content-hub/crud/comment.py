@@ -1,7 +1,7 @@
 from typing import Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -129,10 +129,21 @@ class CommentManager:
         return updated_comment
 
     async def delete_comment(self, comment_id: int) -> None:
-        comment = await self.get_comment(comment_id)
-        if comment:
-            await self.db_session.delete(comment)
-            await self.db_session.commit()
+        """Delete a comment by primary key, raising 404 when no row matches.
+
+        Executes a single DELETE statement so a concurrent double-delete
+        reports the same 404 as a missing row instead of a StaleDataError.
+        """
+        result = await self.db_session.execute(
+            delete(Comment).where(Comment.id == comment_id)
+        )
+        deleted_rows = result.rowcount
+        await self.db_session.commit()
+        if deleted_rows == 0:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Comment not found",
+            )
 
     async def list_comments_by_article(
         self,
