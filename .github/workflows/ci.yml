@@ -103,3 +103,98 @@ jobs:
       - name: Run tests
         working-directory: backend/content-hub
         run: python -m pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create backend/.env for Compose
+        working-directory: backend
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_DB=content-hub
+          POSTGRES_USER=user
+          POSTGRES_PASSWORD=postgres
+          POSTGRES_HOST=postgres_db
+          POSTGRES_PORT=5432
+
+          TEST_POSTGRES_DB=content-hub-test
+          TEST_POSTGRES_USER=user
+          TEST_POSTGRES_PASSWORD=postgres
+          TEST_POSTGRES_HOST=postgres_db
+          TEST_POSTGRES_PORT=5432
+
+          BACKEND_PORT=8000
+          APP_ENV=production
+          LOG_LEVEL=INFO
+          DISABLE_AUTH=False
+          MIGRATE_TIMEOUT_SECONDS=60
+          CORS_ORIGINS=http://localhost:3000
+          ACCESS_TOKEN_EXPIRE_MINUTES=10
+          REFRESH_TOKEN_EXPIRE_DAYS=7
+          EOF
+
+      - name: Generate JWT keys
+        working-directory: backend/content-hub
+        run: |
+          mkdir -p keys
+          openssl genpkey -algorithm RSA -out keys/jwt-private.pem -pkeyopt rsa_keygen_bits:2048
+          openssl rsa -pubout -in keys/jwt-private.pem -out keys/jwt-public.pem
+          # The container runs as uid 1000 and reads the keys through a read-only
+          # bind mount; the keys are throwaway CI material, so relax the mode.
+          chmod 644 keys/jwt-private.pem keys/jwt-public.pem
+
+      - name: Validate Compose file
+        run: docker compose --env-file ./backend/.env config -q
+
+      - name: Compose fails fast without --env-file
+        run: |
+          if docker compose config -q; then
+            echo "::error::docker compose resolved without --env-file; the fail-fast guard regressed"
+            exit 1
+          fi
+          echo "docker compose correctly refused to start without --env-file"
+
+      - name: Start backend and database
+        run: docker compose --env-file ./backend/.env up -d --build backend postgres_db
+
+      - name: Wait for backend health
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/health; then
+              echo
+              echo "backend healthy after $((attempt * 2))s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::backend did not become healthy within 120s"
+          docker compose --env-file ./backend/.env logs backend
+          exit 1
+
+      - name: Verify migrations are at head
+        run: |
+          current="$(docker compose --env-file ./backend/.env exec -T backend alembic current)"
+          heads="$(docker compose --env-file ./backend/.env exec -T backend alembic heads)"
+          echo "current: ${current}"
+          echo "heads: ${heads}"
+          head_revision="$(echo "${heads}" | grep '(head)' | awk '{print $1}' | head -n1)"
+          if [ -z "${head_revision}" ]; then
+            echo "::error::could not determine the alembic head revision"
+            exit 1
+          fi
+          case "${current}" in
+            *"${head_revision}"*)
+              echo "database is at head ${head_revision}"
+              ;;
+            *)
+              echo "::error::database is not at head ${head_revision}"
+              exit 1
+              ;;
+          esac
+
+      - name: Tear down
+        if: always()
+        run: docker compose --env-file ./backend/.env down -v
