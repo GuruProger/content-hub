@@ -1,7 +1,14 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, text
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
+
+UTC_NOW_SQL = "timezone('UTC', now())"
+
+
+def utc_now() -> datetime:
+    """Return current naive UTC datetime (database stores timestamp without tz)."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class TimestampMixin:
@@ -17,8 +24,8 @@ class TimestampMixin:
     include_updated_at = False
 
     created_at: Mapped[datetime] = mapped_column(
-        default=datetime.now,
-        server_default=func.now(),
+        default=utc_now,
+        server_default=text(UTC_NOW_SQL),
         nullable=False,
     )
 
@@ -28,9 +35,9 @@ class TimestampMixin:
         if hasattr(cls, "include_updated_at") and cls.include_updated_at:
             return mapped_column(
                 DateTime,
-                default=func.now(),
-                server_default=func.now(),
-                onupdate=func.now(),
+                default=utc_now,
+                server_default=text(UTC_NOW_SQL),
+                onupdate=utc_now,
                 nullable=False,
             )
         return None  # pyright: ignore[reportReturnType]

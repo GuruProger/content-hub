@@ -18,6 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MAINTENANCE_DATABASE = "postgres"
 BASE_REVISION = "2cea66e32356"
 PREVIOUS_HEAD_REVISION = "d692800f8637"
+TOKEN_VERSION_REVISION = "7c4f1a2b9d10"
 
 EXPECTED_INDEXES = {
     "ix_article_user_id",
@@ -319,3 +320,66 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
     assert EXPECTED_INDEXES <= indexes
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+
+def test_utc_timestamp_defaults_and_downgrade(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    columns = {
+        "user": ("created_at",),
+        "article": ("created_at", "updated_at"),
+        "comment": ("created_at",),
+        "like_article": ("created_at",),
+        "like_comment": ("created_at",),
+    }
+    for table_name, column_names in columns.items():
+        defaults = asyncio.run(
+            _fetch_column_defaults(migration_database, table_name, column_names)
+        )
+        for column_name in column_names:
+            default = defaults[column_name]
+            assert default is not None
+            assert "timezone('UTC'" in default
+
+    _run_alembic(migration_database, "downgrade", TOKEN_VERSION_REVISION)
+    for table_name, column_names in columns.items():
+        defaults = asyncio.run(
+            _fetch_column_defaults(migration_database, table_name, column_names)
+        )
+        assert all(defaults[name] == "now()" for name in column_names)
+
+
+
+@pytest.mark.asyncio
+async def test_model_defaults_are_utc_and_naive(get_async_session):
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    from core.models import Article, User
+
+    suffix = uuid4().hex[:8]
+    before = datetime.now(timezone.utc).replace(tzinfo=None)
+    user = User(
+        username=f"utc_user_{suffix}",
+        email=f"utc_{suffix}@example.com",
+        password=b"hashed-password",
+    )
+    get_async_session.add(user)
+    await get_async_session.flush()
+
+    article = Article(
+        title="UTC article",
+        content="UTC content",
+        user_id=user.id,
+    )
+    get_async_session.add(article)
+    await get_async_session.flush()
+    after = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    assert user.created_at.tzinfo is None
+    assert before <= user.created_at <= after
+    assert article.created_at.tzinfo is None
+    assert before <= article.created_at <= after
+    assert article.updated_at.tzinfo is None
+    assert before <= article.updated_at <= after
+    await get_async_session.rollback()
