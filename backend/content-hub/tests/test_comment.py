@@ -732,3 +732,59 @@ async def test_hot_query_indexes_exist(get_async_session):
         )
         indexes = {row[0] for row in result}
     assert expected <= indexes
+
+
+@pytest.mark.asyncio
+async def test_create_comment_for_foreign_user_returns_403(
+    authorized_client, setup_test_user, setup_test_article
+):
+    """A user may not post a comment attributed to somebody else."""
+    other_user_id, _ = await _create_comment_user(authorized_client)
+
+    response = await authorized_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": "Impersonated comment",
+            "article_id": setup_test_article.id,
+            "user_id": other_user_id,
+        },
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "No access."
+
+    listed = await authorized_client.get(
+        f"/api/v1/comments/article/{setup_test_article.id}"
+    )
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_comment_manager_maps_duplicate_key_to_400(
+    get_async_session, setup_test_user, setup_test_article, monkeypatch
+):
+    """A 23505 unique violation on insert maps to 400 "Comment already exists"."""
+    from sqlalchemy.exc import IntegrityError
+
+    from crud.comment import CommentManager
+
+    class _PgError(Exception):
+        sqlstate = "23505"
+
+    async def failing_commit():
+        raise IntegrityError(
+            "INSERT INTO comment ...",
+            {},
+            _PgError("duplicate key value violates unique constraint"),
+        )
+
+    session = get_async_session
+    monkeypatch.setattr(session, "commit", failing_commit)
+
+    manager = CommentManager(session)
+    with pytest.raises(HTTPException) as exc_info:
+        await manager.create_comment(
+            "Duplicate comment", setup_test_article.id, setup_test_user.id
+        )
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Comment already exists"

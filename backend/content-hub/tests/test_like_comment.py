@@ -349,3 +349,22 @@ async def test_delete_like_twice_raises_404_not_stale_data(
         await manager.delete_like(setup_test_comment.id, setup_test_user.id)
     assert exc_info.value.status_code == 404
     assert exc_info.value.detail == "Like not found"
+
+
+@pytest.mark.asyncio
+async def test_create_like_for_foreign_user_returns_403(
+    authorized_client, setup_test_comment, setup_second_user
+):
+    """Comment likes must be created for the authenticated user only."""
+    response = await authorized_client.post(
+        "/api/v1/like_comments/",
+        json={"comment_id": setup_test_comment.id, "user_id": setup_second_user.id},
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "No access."
+
+    missing = await authorized_client.get(
+        f"/api/v1/like_comments/{setup_test_comment.id}/{setup_second_user.id}"
+    )
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["detail"] == "Like not found"

@@ -654,6 +654,40 @@ async def test_protected_endpoint_rejects_missing_or_non_bearer_auth(
     assert response.json()["detail"] == "Not authenticated"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Basic dXNlcjpwYXNz"},
+        {"Authorization": "Bearer"},
+    ],
+)
+async def test_protected_write_endpoints_reject_missing_or_non_bearer_auth(
+    async_client, setup_test_user, headers
+):
+    """Write routes must fail closed with the same 403 before touching the body."""
+    create_response = await async_client.post(
+        "/api/v1/articles/",
+        json={
+            "title": "Unauthenticated write",
+            "content": "This article must never be stored",
+            "user_id": setup_test_user.id,
+        },
+        headers=headers,
+    )
+    assert create_response.status_code == 403, create_response.text
+    assert create_response.json()["detail"] == "Not authenticated"
+
+    patch_response = await async_client.patch(
+        f"/api/v1/users/{setup_test_user.id}",
+        data={"bio": "This bio must never be applied"},
+        headers=headers,
+    )
+    assert patch_response.status_code == 403, patch_response.text
+    assert patch_response.json()["detail"] == "Not authenticated"
+
+
 def _encode_raw_jwt(payload: dict[str, Any]) -> str:
     from api.auth import auth_utils
     from core.config import settings

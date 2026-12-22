@@ -544,3 +544,110 @@ class TestUserAPI:
         assert response.status_code == 200, response.text
         assert "validate_password" in calls
         assert "hash_password" in calls
+
+    @pytest.mark.asyncio
+    async def test_update_and_delete_foreign_user_returns_403(
+        self, async_client, user_data: dict
+    ):
+        """Only the owner may PATCH or DELETE a user profile."""
+        owner_id = await self._create_user(async_client, user_data)
+
+        suffix = uuid4().hex[:8]
+        other_data = {
+            "username": f"intruder_{suffix}",
+            "email": f"intruder_{suffix}@example.com",
+            "password": "test_password123",
+        }
+        await self._create_user(async_client, other_data)
+        other_token = await _login_user(
+            async_client, other_data["username"], other_data["password"]
+        )
+        other_headers = {"Authorization": f"Bearer {other_token}"}
+
+        patch_response = await async_client.patch(
+            f"{BASE_URL}{owner_id}",
+            data={"bio": "Hijacked bio"},
+            headers=other_headers,
+        )
+        assert patch_response.status_code == 403, patch_response.text
+        assert patch_response.json()["detail"] == "No access."
+
+        delete_response = await async_client.delete(
+            f"{BASE_URL}{owner_id}",
+            headers=other_headers,
+        )
+        assert delete_response.status_code == 403, delete_response.text
+        assert delete_response.json()["detail"] == "No access."
+
+        # The owner's profile must be untouched by both rejected requests.
+        owner_response = await async_client.get(f"{BASE_URL}{owner_id}")
+        assert owner_response.status_code == 200, owner_response.text
+        owner = owner_response.json()
+        assert owner["id"] == owner_id
+        assert owner["username"] == user_data["username"]
+        assert owner["bio"] is None
+
+    @pytest.mark.asyncio
+    async def test_update_user_duplicate_username_returns_409(
+        self, async_client, user_data: dict
+    ):
+        """Renaming to an existing username returns a 409 field-level detail."""
+        user_id = await self._create_user(async_client, user_data)
+        token = await _login_user(
+            async_client, user_data["username"], user_data["password"]
+        )
+
+        suffix = uuid4().hex[:8]
+        taken_username = f"taken_name_{suffix}"
+        await self._create_user(
+            async_client,
+            {
+                "username": taken_username,
+                "email": f"taken_{suffix}@example.com",
+                "password": "test_password123",
+            },
+        )
+
+        response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={"username": taken_username},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert isinstance(detail, dict), detail
+        assert detail["loc"] == "username"
+
+    @pytest.mark.asyncio
+    async def test_update_user_duplicate_email_returns_409(
+        self, async_client, user_data: dict
+    ):
+        """Changing to an existing email returns a 409 field-level detail."""
+        user_id = await self._create_user(async_client, user_data)
+        token = await _login_user(
+            async_client, user_data["username"], user_data["password"]
+        )
+
+        suffix = uuid4().hex[:8]
+        taken_email = f"taken_{suffix}@example.com"
+        await self._create_user(
+            async_client,
+            {
+                "username": f"taken_mail_{suffix}",
+                "email": taken_email,
+                "password": "test_password123",
+            },
+        )
+
+        response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={
+                "email": taken_email,
+                "current_password": user_data["password"],
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 409, response.text
+        detail = response.json()["detail"]
+        assert isinstance(detail, dict), detail
+        assert detail["loc"] == "email"

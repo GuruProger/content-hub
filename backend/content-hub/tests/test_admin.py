@@ -9,7 +9,7 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.auth_utils import hash_password, validate_password
+from api.auth.auth_utils import encode_jwt, hash_password, validate_password
 from core.models import User
 from core.models.user import AccountStatus
 from scripts import create_admin as create_admin_module
@@ -230,6 +230,100 @@ async def test_admin_status_validation_and_target_errors(
             headers=headers,
         )
         assert invalid.status_code == 422, invalid.text
+
+
+@pytest.mark.asyncio
+async def test_admin_status_endpoint_error_details(
+    async_client, admin_user, normal_user, get_async_session: AsyncSession
+):
+    """Every failure mode of the admin status endpoint returns its documented detail."""
+    url = f"/api/v1/users/{normal_user.id}/status"
+    body = {"status": "banned"}
+
+    anonymous = await async_client.patch(url, json=body)
+    assert anonymous.status_code == 401, anonymous.text
+    assert anonymous.json()["detail"] == "Not authenticated"
+
+    for headers in (
+        {"Authorization": "Basic dXNlcjpwYXNz"},
+        {"Authorization": "Bearer invalid.token.value"},
+    ):
+        malformed = await async_client.patch(url, json=body, headers=headers)
+        assert malformed.status_code == 401, malformed.text
+        assert malformed.json()["detail"] == "Invalid token"
+
+    banned_user = await _create_user(
+        get_async_session,
+        prefix="inactive",
+        status=AccountStatus.BANNED,
+    )
+    inactive_token = encode_jwt(
+        {"sub": str(banned_user.id), "ver": banned_user.token_version}
+    )
+    inactive = await async_client.patch(
+        url,
+        json=body,
+        headers={"Authorization": f"Bearer {inactive_token}"},
+    )
+    assert inactive.status_code == 401, inactive.text
+    assert inactive.json()["detail"] == "Inactive user"
+
+    ghost_token = encode_jwt({"sub": "999999999", "ver": 0})
+    ghost = await async_client.patch(
+        url,
+        json=body,
+        headers={"Authorization": f"Bearer {ghost_token}"},
+    )
+    assert ghost.status_code == 401, ghost.text
+    assert ghost.json()["detail"] == "Invalid token"
+
+    user_tokens = await _login(
+        async_client, normal_user.username, "test_password"
+    )
+    non_admin = await async_client.patch(
+        url,
+        json=body,
+        headers={"Authorization": f"Bearer {user_tokens['access_token']}"},
+    )
+    assert non_admin.status_code == 403, non_admin.text
+    assert non_admin.json()["detail"] == "Admin access required"
+
+    admin_tokens = await _login(
+        async_client, admin_user.username, "admin_password"
+    )
+    admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
+
+    missing = await async_client.patch(
+        "/api/v1/users/999999999/status",
+        json=body,
+        headers=admin_headers,
+    )
+    assert missing.status_code == 404, missing.text
+    assert missing.json()["detail"] == "User not found"
+
+    self_ban = await async_client.patch(
+        f"/api/v1/users/{admin_user.id}/status",
+        json=body,
+        headers=admin_headers,
+    )
+    assert self_ban.status_code == 400, self_ban.text
+    assert self_ban.json()["detail"] == "Cannot ban yourself"
+
+    deleted_user = await _create_user(
+        get_async_session,
+        prefix="deleted",
+        status=AccountStatus.DELETED,
+    )
+    deleted_target = await async_client.patch(
+        f"/api/v1/users/{deleted_user.id}/status",
+        json={"status": "active"},
+        headers=admin_headers,
+    )
+    assert deleted_target.status_code == 409, deleted_target.text
+    assert (
+        deleted_target.json()["detail"]
+        == "Cannot change status of deleted user"
+    )
 
 
 @pytest.mark.asyncio

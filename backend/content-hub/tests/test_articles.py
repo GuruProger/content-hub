@@ -627,6 +627,16 @@ class TestArticleAPI:
         )
         assert response.status_code == 200
 
+    @pytest.mark.asyncio
+    async def test_suggested_without_trailing_slash_redirects_307(self, async_client):
+        """The slashless URL must answer with a redirect to the canonical path."""
+        response = await async_client.get(
+            f"{BASE_URL}suggested", follow_redirects=False
+        )
+        assert response.status_code == 307, response.text
+        location = response.headers["Location"]
+        assert location.endswith("/api/v1/articles/suggested/"), location
+
 
 async def _create_user_with_token(async_client, prefix: str = "second") -> tuple[int, str, str]:
     data = {
@@ -1263,3 +1273,61 @@ async def test_existing_tag_row_reused_on_create(
         fetched = await async_client.get(f"{BASE_URL}{article_id}")
         assert fetched.status_code == 200, fetched.text
         assert [tag["id"] for tag in fetched.json()["tags"]] == [tag_id]
+
+
+@pytest.mark.asyncio
+async def test_create_article_for_foreign_user_returns_403(
+    async_client, test_user_id, article_data, auth_token
+):
+    """Creating an article on behalf of another user is forbidden."""
+    _, _, other_token = await _create_user_with_token(async_client, prefix="other")
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+
+    response = await async_client.post(
+        BASE_URL,
+        json={**article_data, "user_id": test_user_id},
+        headers=other_headers,
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "No access."
+
+    # Nothing was persisted for the target user.
+    owner_list = await async_client.get(
+        f"{BASE_URL}user/{test_user_id}",
+        headers={"Authorization": f"Bearer {auth_token}"},
+    )
+    assert owner_list.status_code == 200, owner_list.text
+    assert owner_list.json()["total"] == 0
+
+
+@pytest.mark.asyncio
+async def test_update_and_delete_foreign_article_returns_403(
+    async_client, test_user_id, article_data, auth_token
+):
+    """Only the author may PATCH or DELETE an article."""
+    article_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, article_data, auth_token
+    )
+    _, _, other_token = await _create_user_with_token(async_client, prefix="other")
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+
+    patch_response = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"title": "Hijacked title"},
+        headers=other_headers,
+    )
+    assert patch_response.status_code == 403, patch_response.text
+    assert patch_response.json()["detail"] == "No access."
+
+    delete_response = await async_client.delete(
+        f"{BASE_URL}{article_id}",
+        headers=other_headers,
+    )
+    assert delete_response.status_code == 403, delete_response.text
+    assert delete_response.json()["detail"] == "No access."
+
+    # The article survived both rejected requests unchanged.
+    get_response = await async_client.get(f"{BASE_URL}{article_id}", headers=other_headers)
+    assert get_response.status_code == 200, get_response.text
+    assert get_response.json()["title"] == article_data["title"]
+    assert get_response.json()["user_id"] == test_user_id
