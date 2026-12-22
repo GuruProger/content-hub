@@ -43,13 +43,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_DB: content-hub
+          POSTGRES_DB: content-hub-test
           POSTGRES_USER: user
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U user -d content-hub"
+          --health-cmd "pg_isready -U user -d content-hub-test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -81,7 +81,7 @@ jobs:
           POSTGRES_HOST=localhost
           POSTGRES_PORT=5432
 
-          TEST_POSTGRES_DB=content-hub
+          TEST_POSTGRES_DB=content-hub-test
           TEST_POSTGRES_USER=user
           TEST_POSTGRES_PASSWORD=postgres
           TEST_POSTGRES_HOST=localhost

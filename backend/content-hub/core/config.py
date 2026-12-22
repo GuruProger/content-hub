@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 from utils.db_url import build_postgres_db_url
 
@@ -19,6 +20,44 @@ def parse_cors_origins(raw: str | None) -> list[str]:
     if not raw:
         return []
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+def _normalise_postgres_target(url: str) -> tuple[str, int, str]:
+    """Return (host, port, database) for a PostgreSQL URL, ignoring the scheme."""
+    parsed = make_url(url)
+    host = (parsed.host or "localhost").lower()
+    port = parsed.port or 5432
+    database = parsed.database or ""
+    return host, port, database
+
+
+def ensure_test_database_isolated(
+    app_url: str, test_url: str | None
+) -> None:
+    """Refuse to run tests against the application database.
+
+    Tests drop all tables, so the test database must be explicitly configured
+    and must resolve to a different (host, port, database) target than the
+    application database.
+    """
+    if test_url is None:
+        raise RuntimeError(
+            "TEST_POSTGRES_* environment variables are required to run tests; "
+            "set distinct TEST_POSTGRES_* values (e.g. "
+            "TEST_POSTGRES_DB=content-hub-test) in backend/.env."
+        )
+
+    app_target = _normalise_postgres_target(app_url)
+    test_target = _normalise_postgres_target(str(test_url))
+
+    if app_target == test_target:
+        host, port, database = test_target
+        raise RuntimeError(
+            "Refusing to run tests against the application database "
+            f"({host}:{port}/{database}). Tests drop all tables; set distinct "
+            "TEST_POSTGRES_* values (e.g. TEST_POSTGRES_DB=content-hub-test) "
+            "in backend/.env."
+        )
 
 
 class RunConfig(BaseModel):

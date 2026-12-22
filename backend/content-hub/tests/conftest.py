@@ -11,10 +11,18 @@ from main import app
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "../")))
 
-from core.config import settings
+from core.config import ensure_test_database_isolated, settings
 from core.models.base import Base
 
-engine = create_async_engine(url=str(settings.db.test_url), poolclass=NullPool)
+db_config = settings.db
+test_url_configured = db_config.test_url_configured
+test_url = (
+    str(test_url_configured) if test_url_configured is not None else None
+)
+ensure_test_database_isolated(str(db_config.url), test_url)
+assert test_url is not None
+
+engine = create_async_engine(url=test_url, poolclass=NullPool)
 async_session_maker = async_sessionmaker(
     engine, class_=AsyncSession, expire_on_commit=False
 )
@@ -23,6 +31,7 @@ async_session_maker = async_sessionmaker(
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def prepare_database():
     async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield
     async with engine.begin() as conn:
