@@ -1,9 +1,16 @@
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from core.schemas.common import AuthorBriefSchema
+from core.schemas.validation import (
+    ARTICLE_CONTENT_MAX_LENGTH,
+    ARTICLE_CONTENT_MIN_LENGTH,
+    ARTICLE_TITLE_MAX_LENGTH,
+    ARTICLE_TITLE_MIN_LENGTH,
+    TAG_MAX_LENGTH,
+)
 
 
 class ConfigMixin:
@@ -16,7 +23,7 @@ class ConfigMixin:
 class TagBaseSchema(BaseModel, ConfigMixin):
     """Base model for Tag, containing common fields"""
 
-    name: str = Field(..., max_length=50)
+    name: str = Field(..., max_length=TAG_MAX_LENGTH)
 
 
 class TagReadSchema(TagBaseSchema):
@@ -28,8 +35,16 @@ class TagReadSchema(TagBaseSchema):
 class ArticleBaseSchema(BaseModel, ConfigMixin):
     """Base model for Article, containing common fields"""
 
-    title: str = Field(..., max_length=255)
-    content: str
+    title: str = Field(
+        ...,
+        min_length=ARTICLE_TITLE_MIN_LENGTH,
+        max_length=ARTICLE_TITLE_MAX_LENGTH,
+    )
+    content: str = Field(
+        ...,
+        min_length=ARTICLE_CONTENT_MIN_LENGTH,
+        max_length=ARTICLE_CONTENT_MAX_LENGTH,
+    )
 
 
 class ArticleCreateSchema(ArticleBaseSchema):
@@ -41,12 +56,27 @@ class ArticleCreateSchema(ArticleBaseSchema):
 
 
 class ArticleUpdateSchema(BaseModel, ConfigMixin):
-    """Model for updating article fields. All fields are optional"""
+    """Model for updating article fields. All fields are optional."""
 
-    title: Optional[str] = Field(None, max_length=255)
-    content: Optional[str] = None
+    title: Optional[str] = Field(
+        None,
+        min_length=ARTICLE_TITLE_MIN_LENGTH,
+        max_length=ARTICLE_TITLE_MAX_LENGTH,
+    )
+    content: Optional[str] = Field(
+        None,
+        min_length=ARTICLE_CONTENT_MIN_LENGTH,
+        max_length=ARTICLE_CONTENT_MAX_LENGTH,
+    )
     is_published: Optional[bool] = None
     tags: Optional[List[str]] = None
+
+    @field_validator("title", "content", "is_published", "tags", mode="before")
+    @classmethod
+    def reject_explicit_null(cls, value):
+        if value is None:
+            raise ValueError("Field cannot be null")
+        return value
 
 
 class ArticleReadSchema(ArticleBaseSchema):

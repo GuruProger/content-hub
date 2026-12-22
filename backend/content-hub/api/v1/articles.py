@@ -45,7 +45,11 @@ async def create_article_endpoint(
     return article
 
 
-@router.get("/suggested/", response_model=Page[ArticlePreviewSchema])
+@router.get(
+    "/suggested/",
+    response_model=Page[ArticlePreviewSchema],
+    response_model_exclude_none=True,
+)
 async def get_suggested_articles_endpoint(
     limit: int = Query(
         description="Maximum number of articles", default=20, ge=1, le=100
@@ -129,7 +133,11 @@ async def get_suggested_articles_endpoint(
     )
 
 
-@router.get("/user/{user_id}", response_model=Page[ArticlePreviewSchema])
+@router.get(
+    "/user/{user_id}",
+    response_model=Page[ArticlePreviewSchema],
+    response_model_exclude_none=True,
+)
 async def get_user_articles_endpoint(
     user_id: int,
     published: Optional[bool] = Query(

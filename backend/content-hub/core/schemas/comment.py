@@ -1,19 +1,31 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.schemas.common import AuthorBriefSchema
+from core.schemas.validation import (
+    COMMENT_CONTENT_MAX_LENGTH,
+    COMMENT_CONTENT_MIN_LENGTH,
+)
 
 
 class CommentCreate(BaseModel):
     model_config = ConfigDict(strict=True)
-    content: str
+    content: str = Field(
+        ...,
+        min_length=COMMENT_CONTENT_MIN_LENGTH,
+        max_length=COMMENT_CONTENT_MAX_LENGTH,
+    )
     article_id: int
     user_id: int
 
 
 class CommentUpdate(BaseModel):
-    content: str
+    content: str = Field(
+        ...,
+        min_length=COMMENT_CONTENT_MIN_LENGTH,
+        max_length=COMMENT_CONTENT_MAX_LENGTH,
+    )
 
 
 class CommentOut(BaseModel):

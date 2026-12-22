@@ -1,42 +1,51 @@
 from typing import List
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import Article, ArticleTag, Tag
+from core.schemas.validation import TAG_MAX_LENGTH
 
 
-def validate_tags(tags: List[str], max_tags: int) -> None:
-    """Validate tag list to ensure it doesn't exceed maximum tag count."""
-    if len(tags) > max_tags:
+def validate_tags(tags: List[str], max_tags: int) -> list[str]:
+    """Normalize, validate and deduplicate tag names preserving input order."""
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for tag in tags:
+        name = tag.strip().lower()
+        if not name:
+            raise ValueError("Empty tags are not allowed")
+        if len(name) > TAG_MAX_LENGTH:
+            raise ValueError(
+                f"Tag length must not exceed {TAG_MAX_LENGTH} characters."
+            )
+        if name not in seen:
+            seen.add(name)
+            normalized.append(name)
+
+    if len(normalized) > max_tags:
         raise ValueError(f"Maximum number of tags ({max_tags}) exceeded.")
 
-    # Проверка на пустые теги
-    for tag in tags:
-        if not tag.strip():
-            raise ValueError("Empty tags are not allowed")
+    return normalized
 
 
 async def process_tags(session: AsyncSession, tag_names: List[str]) -> List[Tag]:
-    """Get or create tags by name and return Tag objects."""
-    tags = []
-    for name in tag_names:
-        name = name.strip().lower()  # Нормализуем название тега
+    """Get or create tags by name in a single batch query, preserving order."""
+    names = list(dict.fromkeys(tag_names))
+    if not names:
+        return []
 
-        # Поиск существующего тега
-        stmt = select(Tag).where(Tag.name == name)
-        result = await session.execute(stmt)
-        tag = result.scalar_one_or_none()
+    result = await session.execute(select(Tag).where(Tag.name.in_(names)))
+    existing = {tag.name: tag for tag in result.scalars().all()}
 
-        # Создание нового тега, если не найден
-        if tag is None:
-            tag = Tag(name=name)
-            session.add(tag)
-            await session.flush()  # Получаем ID для нового тега
+    new_tags = [Tag(name=name) for name in names if name not in existing]
+    if new_tags:
+        session.add_all(new_tags)
+        await session.flush()
+        for tag in new_tags:
+            existing[tag.name] = tag
 
-        tags.append(tag)
-
-    return tags
+    return [existing[name] for name in names]
 
 
 async def sync_article_tags(
@@ -44,36 +53,22 @@ async def sync_article_tags(
 ) -> None:
     """
     Synchronize article tags with the provided list.
-    Adds new tags and removes unused ones.
+    Adds new tags and removes unused ones, preserving desired order.
     """
-    # Нормализуем имена тегов
-    new_tag_names = [name.strip().lower() for name in new_tag_names]
+    normalized_names = list(dict.fromkeys(new_tag_names))
+    new_tags = await process_tags(session, normalized_names)
 
-    # Получаем существующие теги статьи
-    existing_tags = {at.tag.name: at.tag_id for at in article.article_tags}
+    existing_by_name = {at.tag.name: at for at in article.article_tags}
+    desired_names = {tag.name for tag in new_tags}
 
-    # Получаем или создаем все новые теги
-    new_tags = await process_tags(session, new_tag_names)
-    new_tag_ids = {tag.name: tag.id for tag in new_tags}
+    for name, article_tag in existing_by_name.items():
+        if name not in desired_names:
+            await session.delete(article_tag)
 
-    # Удаляем теги, которых нет в новом списке
-    tags_to_remove = set(existing_tags.keys()) - set(new_tag_ids.keys())
-    if tags_to_remove:
-        tag_ids_to_remove = [existing_tags[name] for name in tags_to_remove]
-        stmt = delete(ArticleTag).where(
-            ArticleTag.article_id == article.id,
-            ArticleTag.tag_id.in_(tag_ids_to_remove),
-        )
-        await session.execute(stmt)
+    for tag in new_tags:
+        if tag.name not in existing_by_name:
+            session.add(ArticleTag(article_id=article.id, tag_id=tag.id))
 
-    # Добавляем новые теги, которых еще нет у статьи
-    tags_to_add = set(new_tag_ids.keys()) - set(existing_tags.keys())
-    for tag_name in tags_to_add:
-        tag_id = new_tag_ids[tag_name]
-        article_tag = ArticleTag(article_id=article.id, tag_id=tag_id)
-        session.add(article_tag)
-
-    # Применяем изменения в сессии
     await session.flush()
 
 

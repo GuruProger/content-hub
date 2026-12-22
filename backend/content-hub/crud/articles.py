@@ -43,10 +43,12 @@ async def create_article(
 
     # Process tags if provided
     if article_create.tags:
-        validate_tags(article_create.tags, settings.article.max_tags)
+        normalized_tags = validate_tags(
+            article_create.tags, settings.article.max_tags
+        )
 
         # Get or create tags and associate with article
-        tags = await process_tags(session, article_create.tags)
+        tags = await process_tags(session, normalized_tags)
         for tag in tags:
             session.add(ArticleTag(article_id=article.id, tag_id=tag.id))
 
@@ -133,12 +135,15 @@ async def update_article(
 
     # Process tags if provided in update
     if article_update.tags is not None:
-        validate_tags(article_update.tags, settings.article.max_tags)
+        normalized_tags = validate_tags(
+            article_update.tags, settings.article.max_tags
+        )
 
         # Synchronize tags (add new, remove unused)
         await sync_article_tags(
-            session=session, article=article, new_tag_names=article_update.tags
+            session=session, article=article, new_tag_names=normalized_tags
         )
+        await delete_unused_tags(session)
 
     # Update the article in the database before commit
     await session.flush()
