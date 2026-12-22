@@ -8,6 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from core.models import Article, Comment, LikeComment
 from crud.visibility import article_visibility_clause
+from utils.db_errors import get_sqlstate
 
 COMMENT_SORT_COLUMNS = {
     "created_at": Comment.created_at,
@@ -88,11 +89,22 @@ class CommentManager:
         self.db_session.add(new_comment)
         try:
             await self.db_session.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             await self.db_session.rollback()
+            sqlstate = get_sqlstate(exc)
+            if sqlstate == "23503":
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Related object not found",
+                )
+            if sqlstate == "23505":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Comment already exists",
+                )
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Related object not found",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Database integrity error",
             )
         comment = await self.get_comment(new_comment.id)
         if comment is None:

@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.models import Article, Comment
 from core.models.like_comment import LikeComment
 from crud.visibility import article_visibility_clause
+from utils.db_errors import get_sqlstate
 
 LIKE_COMMENT_SORT_COLUMNS = {"created_at": LikeComment.created_at}
 
@@ -44,11 +45,22 @@ class LikeCommentManager:
         self.db_session.add(new_like)
         try:
             await self.db_session.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             await self.db_session.rollback()
+            sqlstate = get_sqlstate(exc)
+            if sqlstate == "23505":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Like already exists",
+                )
+            if sqlstate == "23503":
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Related object not found",
+                )
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Related object not found",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Database integrity error",
             )
         await self.db_session.refresh(new_like)
         return new_like

@@ -419,3 +419,18 @@ async def test_comment_list_rejects_invalid_bearer(
     )
     assert resp.status_code == 401
     assert resp.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_comment_manager_maps_fk_and_integrity_errors(
+    get_async_session, setup_test_user
+):
+    from fastapi import HTTPException
+
+    from crud.comment import CommentManager
+
+    manager = CommentManager(get_async_session)
+    with pytest.raises(HTTPException) as unknown:
+        await manager.create_comment("Orphan", 999999, setup_test_user.id)
+    assert unknown.value.status_code == 404
+    assert unknown.value.detail == "Related object not found"

@@ -105,6 +105,7 @@ async def test_create_like(authorized_client, setup_test_user, setup_test_commen
     data = response.json()
     assert data["comment_id"] == payload["comment_id"]
     assert data["user_id"] == payload["user_id"]
+    assert data["created_at"]
 
 
 @pytest.mark.asyncio
@@ -296,3 +297,36 @@ async def test_like_comment_list_pagination_sorting_and_validation(
     for url in invalid_urls:
         resp = await async_client.get(url)
         assert resp.status_code == 422, f"{url} returned {resp.status_code}: {resp.text}"
+
+
+@pytest.mark.asyncio
+async def test_delete_foreign_like_on_missing_comment_returns_403(
+    authorized_client, setup_second_user
+):
+    response = await authorized_client.delete(
+        f"/api/v1/like_comments/8888/{setup_second_user.id}"
+    )
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "No access."
+
+
+@pytest.mark.asyncio
+async def test_like_comment_manager_maps_integrity_errors(
+    get_async_session, setup_test_comment, setup_test_user
+):
+    from fastapi import HTTPException
+
+    from crud.like_comment import LikeCommentManager
+
+    manager = LikeCommentManager(get_async_session)
+    await manager.create_like(setup_test_comment.id, setup_test_user.id)
+
+    with pytest.raises(HTTPException) as duplicate:
+        await manager.create_like(setup_test_comment.id, setup_test_user.id)
+    assert duplicate.value.status_code == 400
+    assert duplicate.value.detail == "Like already exists"
+
+    with pytest.raises(HTTPException) as unknown:
+        await manager.create_like(999999, setup_test_user.id)
+    assert unknown.value.status_code == 404
+    assert unknown.value.detail == "Related object not found"

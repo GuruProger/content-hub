@@ -307,3 +307,25 @@ async def test_like_article_list_pagination_sorting_and_validation(
     for url in invalid_urls:
         resp = await async_client.get(url)
         assert resp.status_code == 422, f"{url} returned {resp.status_code}: {resp.text}"
+
+
+@pytest.mark.asyncio
+async def test_like_article_manager_maps_integrity_errors(
+    get_async_session, setup_test_article, setup_test_user
+):
+    from fastapi import HTTPException
+
+    from crud.like_article import LikeManager
+
+    manager = LikeManager(get_async_session)
+    await manager.create_like(setup_test_article.id, setup_test_user.id)
+
+    with pytest.raises(HTTPException) as duplicate:
+        await manager.create_like(setup_test_article.id, setup_test_user.id)
+    assert duplicate.value.status_code == 400
+    assert duplicate.value.detail == "Like already exists"
+
+    with pytest.raises(HTTPException) as unknown:
+        await manager.create_like(999999, setup_test_user.id)
+    assert unknown.value.status_code == 404
+    assert unknown.value.detail == "Related object not found"

@@ -8,7 +8,7 @@ from api.auth.auth_config import (
     get_current_auth_user_optional,
 )
 from core.models import User, db_helper
-from core.schemas.like_comment import LikeCommentBase, LikeCommentCreate, LikeCommentOut
+from core.schemas.like_comment import LikeCommentCreate, LikeCommentOut
 from core.schemas.pagination import Page
 from crud.like_comment import LikeCommentManager
 from crud.visibility import is_comment_visible
@@ -39,7 +39,7 @@ async def get_like_endpoint(
     return like
 
 
-@router.post("/", response_model=LikeCommentBase, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=LikeCommentOut, status_code=status.HTTP_201_CREATED)
 async def create_like_endpoint(
     like_in: LikeCommentCreate,
     db: AsyncSession = Depends(db_helper.session_getter),
