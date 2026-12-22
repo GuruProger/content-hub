@@ -1,7 +1,8 @@
 from io import BytesIO
 
 from fastapi import HTTPException, UploadFile, status
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -17,14 +18,37 @@ ALLOWED_AVATAR_CONTENT_TYPES = {
 ALLOWED_AVATAR_FORMATS = {"JPEG", "PNG", "WEBP", "GIF"}
 
 
-async def get_user_by_id(session: AsyncSession, user_id: int) -> User:
-    user = await session.get(User, user_id)
+async def get_user_by_id(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    for_update: bool = False,
+) -> User:
+    if for_update:
+        result = await session.execute(
+            select(User).where(User.id == user_id).with_for_update()
+        )
+        user = result.scalar_one_or_none()
+    else:
+        user = await session.get(User, user_id)
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
     return user
+
+
+def _save_avatar(
+    output: Image.Image,
+    target_format: str,
+) -> bytes:
+    buffer = BytesIO()
+    if target_format == "JPEG":
+        output.save(buffer, format="JPEG", quality=85, optimize=True)
+    else:
+        output.save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
 
 
 def _process_avatar_sync(
@@ -77,6 +101,7 @@ def _process_avatar_sync(
                 )
 
             img.load()
+            img = ImageOps.exif_transpose(img)
             has_alpha = img.mode in ("RGBA", "LA") or (
                 img.mode == "P" and "transparency" in img.info
             )
@@ -87,12 +112,20 @@ def _process_avatar_sync(
                 output = img.convert("RGB")
                 target_format = "JPEG" if image_format == "JPEG" else "PNG"
 
-        buffer = BytesIO()
-        if target_format == "JPEG":
-            output.save(buffer, format="JPEG", quality=85, optimize=True)
-        else:
-            output.save(buffer, format="PNG", optimize=True)
-        return buffer.getvalue()
+        encoded = _save_avatar(output, target_format)
+        if len(encoded) > max_size_bytes:
+            if has_alpha:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Avatar file is too large",
+                )
+            encoded = _save_avatar(output, "JPEG")
+            if len(encoded) > max_size_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Avatar file is too large",
+                )
+        return encoded
 
     except HTTPException:
         raise

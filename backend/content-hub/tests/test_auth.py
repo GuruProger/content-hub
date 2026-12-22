@@ -1,6 +1,11 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any, AsyncGenerator
 from uuid import uuid4
 
+import jwt
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -449,6 +454,7 @@ async def test_rename_does_not_transfer_old_tokens(
         data={
             "username": f"renamed_{suffix}",
             "email": f"renamed_{suffix}@example.com",
+            "current_password": "test_password",
         },
         headers=headers,
     )
@@ -571,7 +577,10 @@ async def test_password_change_revokes_existing_tokens(
 
     update_response = await async_client.patch(
         f"/api/v1/users/{setup_test_user.id}",
-        data={"password": "new_test_password"},
+        data={
+            "password": "new_test_password",
+            "current_password": "test_password",
+        },
         headers=headers,
     )
     assert update_response.status_code == 200, update_response.text
@@ -643,3 +652,229 @@ async def test_protected_endpoint_rejects_missing_or_non_bearer_auth(
     response = await async_client.get("/jwt/users/me/", headers=headers)
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "Not authenticated"
+
+
+def _encode_raw_jwt(payload: dict[str, Any]) -> str:
+    from api.auth import auth_utils
+    from core.config import settings
+
+    return jwt.encode(
+        payload,
+        auth_utils._get_private_key(),
+        algorithm=settings.auth_jwt.algorithm,
+    )
+
+
+@pytest.mark.asyncio
+async def test_access_token_missing_iat_or_exp_returns_401(
+    async_client, setup_test_user
+):
+    from datetime import datetime, timedelta, timezone
+
+    base_payload: dict[str, Any] = {
+        "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
+        "username": setup_test_user.username,
+        "email": setup_test_user.email,
+        "type": "access",
+    }
+    now = datetime.now(timezone.utc)
+    missing_iat = {**base_payload, "exp": now + timedelta(minutes=5)}
+    missing_exp = {**base_payload, "iat": now}
+
+    for payload in (missing_iat, missing_exp):
+        token = _encode_raw_jwt(payload)
+        response = await async_client.get(
+            "/jwt/users/me/",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 401, response.text
+        assert response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_refresh_token_missing_iat_or_exp_returns_401(
+    async_client, setup_test_user
+):
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc)
+    base_payload: dict[str, Any] = {
+        "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
+        "type": "refresh",
+    }
+    missing_iat = {**base_payload, "exp": now + timedelta(minutes=5)}
+    missing_exp = {**base_payload, "iat": now}
+
+    for payload in (missing_iat, missing_exp):
+        token = _encode_raw_jwt(payload)
+        response = await async_client.post(
+            "/jwt/refresh/", json={"refresh_token": token}
+        )
+        assert response.status_code == 401, response.text
+        assert response.json()["detail"] == "Invalid refresh token"
+
+
+def test_missing_jwt_private_key_env_path_raises_runtime_error(
+    monkeypatch, tmp_path
+):
+    from api.auth import auth_utils
+
+    missing = tmp_path / "missing-private.pem"
+    monkeypatch.setenv("JWT_PRIVATE_KEY_PATH", str(missing))
+    auth_utils._get_private_key.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="JWT private key") as exc_info:
+            auth_utils.encode_jwt({"sub": "missing-key"})
+        assert str(missing) in str(exc_info.value)
+    finally:
+        auth_utils._get_private_key.cache_clear()
+
+
+def test_missing_jwt_public_key_env_path_raises_runtime_error(
+    monkeypatch, tmp_path
+):
+    from api.auth import auth_utils
+
+    missing = tmp_path / "missing-public.pem"
+    monkeypatch.setenv("JWT_PUBLIC_KEY_PATH", str(missing))
+    auth_utils._get_public_key.cache_clear()
+    try:
+        with pytest.raises(RuntimeError, match="JWT public key") as exc_info:
+            auth_utils.decode_jwt("not-a-jwt")
+        assert str(missing) in str(exc_info.value)
+    finally:
+        auth_utils._get_public_key.cache_clear()
+
+
+def test_auth_utils_import_validates_jwt_keys(tmp_path):
+    project_root = Path(__file__).resolve().parent.parent
+    missing = tmp_path / "missing-private.pem"
+    env = os.environ.copy()
+    env["JWT_PRIVATE_KEY_PATH"] = str(missing)
+    code = (
+        "import importlib.util, sys; "
+        "sys.path.insert(0, '.'); "
+        "spec = importlib.util.spec_from_file_location("
+        "'auth_utils_under_test', 'api/auth/auth_utils.py'); "
+        "module = importlib.util.module_from_spec(spec); "
+        "sys.modules[spec.name] = module; "
+        "spec.loader.exec_module(module)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=project_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "JWT private key" in result.stderr
+    assert str(missing) in result.stderr
+
+
+@pytest.mark.asyncio
+async def test_bcrypt_operations_run_in_threadpool(
+    async_client, setup_test_user, monkeypatch
+):
+    from api.auth import auth_config
+
+    calls: list[str] = []
+    original = auth_config.run_in_threadpool
+
+    async def spy(func, *args, **kwargs):
+        calls.append(getattr(func, "__name__", repr(func)))
+        return await original(func, *args, **kwargs)
+
+    monkeypatch.setattr(auth_config, "run_in_threadpool", spy)
+
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert login_response.status_code == 200, login_response.text
+    assert "validate_password" in calls
+
+    calls.clear()
+    suffix = uuid4().hex[:8]
+    register_response = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": f"ThreadPool_{suffix}",
+            "email": f"threadpool_{suffix}@example.com",
+            "password": "secure_password",
+        },
+    )
+    assert register_response.status_code == 201, register_response.text
+    assert "hash_password" in calls
+
+
+@pytest.mark.asyncio
+async def test_disabled_auth_fails_closed_for_inactive_dev_user(
+    monkeypatch, get_async_session
+):
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import select
+
+    from core.config import settings
+    from core.models.db_helper import db_helper
+    from core.models.user import AccountStatus, User
+    from main import create_app
+
+    from .conftest import override_get_async_session
+
+    dev_id: int | None = None
+    original_status: AccountStatus | None = None
+    async with get_async_session as session:
+        result = await session.execute(
+            select(User).where(User.username == "dev")
+        )
+        dev_user = result.scalar_one_or_none()
+        if dev_user is None:
+            dev_user = User(
+                username="dev",
+                email="dev-user@content-hub.local",
+                password=hash_password("dev_password"),
+                status=AccountStatus.BANNED,
+            )
+            session.add(dev_user)
+            await session.commit()
+            await session.refresh(dev_user)
+        else:
+            original_status = dev_user.status
+            dev_user.status = AccountStatus.BANNED
+            await session.commit()
+        dev_id = dev_user.id
+
+    monkeypatch.setattr(settings, "disable_auth", True)
+    monkeypatch.setattr(settings, "app_env", "test")
+    custom_app = create_app()
+    custom_app.dependency_overrides[db_helper.session_getter] = (
+        override_get_async_session
+    )
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=custom_app), base_url="http://test"
+        ) as client:
+            response = await client.get("/jwt/users/me/")
+            assert response.status_code == 403, response.text
+            assert (
+                response.json()["detail"]
+                == "Disabled-auth dev user is not active"
+            )
+        async with get_async_session as session:
+            stored = await session.get(User, dev_id)
+            assert stored is not None
+            assert stored.status == AccountStatus.BANNED
+    finally:
+        async with get_async_session as session:
+            stored = await session.get(User, dev_id)
+            if stored is not None:
+                if original_status is None:
+                    await session.delete(stored)
+                else:
+                    stored.status = original_status
+                await session.commit()
+

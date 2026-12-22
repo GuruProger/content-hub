@@ -26,6 +26,8 @@ def _long_username(length: int) -> str:
         ({"password": "12345678"}, 201),
         ({"password": "p" * 30}, 201),
         ({"password": "p" * 31}, 422),
+        ({"password": "😀" * 18 + "aaa"}, 422),
+        ({"password": "😀" * 18}, 201),
         ({"email": f"{uuid4().hex}@example.com"}, 201),
         ({"email": f"{uuid4().hex}{'a' * 6}@example.com"}, 201),
         ({"email": f"{uuid4().hex}{'a' * 7}@example.com"}, 422),
@@ -42,6 +44,73 @@ async def test_jwt_register_validation_bounds(
     payload.update(overrides)
     response = await async_client.post("/jwt/register/", json=payload)
     assert response.status_code == expected_status, response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "username",
+    [
+        "dev",
+        "DEV",
+        "deleted_someone",
+        "DELETED_someone",
+        "bad name",
+        "bad@name",
+        "bad/name",
+        "имя",
+    ],
+)
+async def test_register_rejects_reserved_and_invalid_usernames(
+    async_client, username
+):
+    response = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": username,
+            "email": f"{uuid4().hex}@example.com",
+            "password": "secure_password",
+        },
+    )
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.asyncio
+async def test_register_lowercases_username_and_email_and_login_normalizes(
+    async_client,
+):
+    suffix = uuid4().hex[:8]
+    raw_username = f"MixedUser_{suffix}"
+    raw_email = f"Mixed_{suffix}@Example.COM"
+    response = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": raw_username,
+            "email": raw_email,
+            "password": "secure_password",
+        },
+    )
+    assert response.status_code == 201, response.text
+    token = response.json()["access_token"]
+    user_id = int(decode_jwt(token)["sub"])
+
+    me_response = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert me_response.status_code == 200, me_response.text
+    me = me_response.json()
+    assert me["username"] == raw_username.lower()
+    assert me["email"] == raw_email.lower()
+
+    profile = await async_client.get(f"/api/v1/users/{user_id}")
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["username"] == raw_username.lower()
+
+    login = await async_client.post(
+        "/jwt/login/",
+        data={"username": raw_username.upper(), "password": "secure_password"},
+    )
+    assert login.status_code == 200, login.text
 
 
 @pytest.mark.asyncio
@@ -108,10 +177,14 @@ async def test_register_conflict_on_duplicate_username_or_email(
     [
         ("username", "x"),
         ("username", "u" * 51),
+        ("username", "dev"),
+        ("username", "deleted_someone"),
+        ("username", "bad name"),
         ("email", f"{uuid4().hex}{'a' * 7}@example.com"),
         ("bio", "b" * 1001),
         ("password", "1234567"),
         ("password", "p" * 31),
+        ("password", "😀" * 18 + "aaa"),
     ],
 )
 async def test_patch_user_validation_limits(async_client, field, value):

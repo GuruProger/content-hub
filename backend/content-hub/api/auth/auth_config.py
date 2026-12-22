@@ -8,9 +8,10 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2Pas
 from fastapi.security.utils import get_authorization_scheme_param
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from api.auth import auth_utils as auth_utils
 from api.auth.schemas import (
@@ -83,24 +84,36 @@ def _get_dummy_password_hash() -> bytes:
     return auth_utils.hash_password("content-hub-dummy-password")
 
 
+def _require_active_dev_user(user: User) -> User:
+    if user.status != AccountStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Disabled-auth dev user is not active",
+        )
+    return user
+
+
 async def get_disabled_auth_user(
     session: AsyncSession = Depends(session_getter),
 ) -> User:
+    """Resolve the dev user for DISABLE_AUTH mode, failing closed if inactive.
+
+    A persisted ``dev`` row is returned only when ACTIVE; non-ACTIVE rows are
+    never reactivated automatically and produce a 403 response.
+    """
     result = await session.execute(
         select(User).where(User.username == DEV_USER_USERNAME)
     )
     user = result.scalar_one_or_none()
     if user is not None:
-        if user.status != AccountStatus.ACTIVE:
-            user.status = AccountStatus.ACTIVE
-            await session.commit()
-            await session.refresh(user)
-        return user
+        return _require_active_dev_user(user)
 
     user = User(
         username=DEV_USER_USERNAME,
         email=DEV_USER_EMAIL,
-        password=auth_utils.hash_password(token_urlsafe(32)),
+        password=await run_in_threadpool(
+            auth_utils.hash_password, token_urlsafe(32)
+        ),
         status=AccountStatus.ACTIVE,
     )
     session.add(user)
@@ -114,7 +127,7 @@ async def get_disabled_auth_user(
         user = result.scalar_one_or_none()
         if user is None:
             raise
-        return user
+        return _require_active_dev_user(user)
     await session.refresh(user)
     return user
 
@@ -124,23 +137,27 @@ async def validate_auth_user(
     session: AsyncSession = Depends(session_getter),
 ) -> User:
     result = await session.execute(
-        select(User).where(User.username == user_login.username)
+        select(User).where(User.username == user_login.username.lower())
     )
     user = result.scalar_one_or_none()
 
     if user is None:
-        auth_utils.validate_password(
+        dummy_hash = await run_in_threadpool(_get_dummy_password_hash)
+        await run_in_threadpool(
+            auth_utils.validate_password,
             password=user_login.password,
-            hashed_password=_get_dummy_password_hash(),
+            hashed_password=dummy_hash,
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
         )
-    if not auth_utils.validate_password(
+    password_valid = await run_in_threadpool(
+        auth_utils.validate_password,
         password=user_login.password,
         hashed_password=user.password,
-    ):
+    )
+    if not password_valid:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username or password",
@@ -368,7 +385,11 @@ async def logout_endpoint(
     session: AsyncSession = Depends(session_getter),
 ) -> None:
     """Revoke all currently issued access and refresh tokens for the user."""
-    current_user.token_version += 1
+    await session.execute(
+        update(User)
+        .where(User.id == current_user.id)
+        .values(token_version=User.token_version + 1)
+    )
     await session.commit()
     return None
 
@@ -378,19 +399,12 @@ async def auth_user_check_info(
     payload: dict[str, Any] = Depends(get_token_payload),
     user: User = Depends(get_current_auth_user),
 ):
-    iat = payload.get("iat")
-    if not iat:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="token missing 'iat' field",
-        )
-
     return {
         "id": user.id,
         "username": user.username,
         "email": user.email,
         "is_admin": user.is_admin,
-        "logged_in_at": iat,
+        "logged_in_at": payload["iat"],
     }
 
 
@@ -404,10 +418,12 @@ async def register_user(
     session: AsyncSession = Depends(session_getter),
 ) -> Token:
     try:
-        hashed_password = auth_utils.hash_password(user_data.password)
+        hashed_password = await run_in_threadpool(
+            auth_utils.hash_password, user_data.password
+        )
         new_user = User(
-            username=user_data.username,
-            email=user_data.email,
+            username=user_data.username.lower(),
+            email=user_data.email.lower(),
             password=hashed_password,
         )
         session.add(new_user)

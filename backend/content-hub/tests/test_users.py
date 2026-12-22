@@ -8,6 +8,7 @@ from api.auth import auth_utils
 from api.auth.auth_config import get_current_auth_user
 from api.auth.auth_utils import decode_jwt
 from core.models import User
+from core.models.user import AccountStatus
 from main import app
 
 BASE_URL = "/api/v1/users/"
@@ -175,6 +176,7 @@ class TestUserAPI:
             "email": f"updated_{suffix}@example.com",
             "bio": "Updated bio content",
             "password": "new_secure_password1",
+            "current_password": user_data["password"],
         }
 
         response = await async_client.patch(
@@ -319,11 +321,19 @@ class TestUserAPI:
         assert response.status_code == 422, f"Response: {response.text}"
 
     @pytest.mark.asyncio
-    async def test_delete_user(self, async_client, user_data: dict):
-        """Soft delete anonymizes identity, revokes tokens and is idempotent."""
+    async def test_delete_user(self, async_client, user_data: dict, get_async_session):
+        """Soft delete anonymizes identity, clears profile and is idempotent."""
         user_id = await self._create_user(async_client, user_data)
         token = await _login_user(async_client, user_data["username"], user_data["password"])
         headers = {"Authorization": f"Bearer {token}"}
+
+        async with get_async_session as session:
+            stored = await session.get(User, user_id)
+            assert stored is not None
+            stored.bio = "Private bio"
+            stored.avatar = b"avatar-bytes"
+            stored.rating = 42
+            await session.commit()
 
         delete_response = await async_client.delete(
             f"{BASE_URL}{user_id}",
@@ -350,10 +360,19 @@ class TestUserAPI:
         assert login_response.status_code == 401, login_response.text
 
         get_response = await async_client.get(f"{BASE_URL}{user_id}")
-        assert get_response.status_code == 200, get_response.text
-        deleted = get_response.json()
-        assert deleted["username"].startswith("deleted_")
-        assert "status" not in deleted
+        assert get_response.status_code == 404, get_response.text
+        assert get_response.json()["detail"] == "User not found"
+
+        async with get_async_session as session:
+            deleted = await session.get(User, user_id)
+            assert deleted is not None
+            assert deleted.status == AccountStatus.DELETED
+            assert deleted.username == f"deleted_{user_id}"
+            assert deleted.email == f"deleted_{user_id}@deleted.invalid"
+            assert deleted.bio is None
+            assert deleted.avatar is None
+            assert deleted.rating == 0
+            assert deleted.token_version == 1
 
         reregister = await async_client.post(
             "/jwt/register/",
@@ -364,3 +383,164 @@ class TestUserAPI:
             },
         )
         assert reregister.status_code == 201, reregister.text
+
+    @pytest.mark.asyncio
+    async def test_delete_user_username_fallback_when_occupied(
+        self, async_client, user_data: dict, get_async_session
+    ):
+        """Deleting falls back to a token-suffixed username when taken."""
+        user_id = await self._create_user(async_client, user_data)
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
+        headers = {"Authorization": f"Bearer {token}"}
+
+        async with get_async_session as session:
+            legacy = User(
+                username=f"deleted_{user_id}",
+                email=f"legacy_{uuid4().hex[:8]}@example.com",
+                password=auth_utils.hash_password("legacy_password"),
+                status=AccountStatus.ACTIVE,
+            )
+            session.add(legacy)
+            await session.commit()
+            await session.refresh(legacy)
+            legacy_id = legacy.id
+
+        try:
+            delete_response = await async_client.delete(
+                f"{BASE_URL}{user_id}", headers=headers
+            )
+            assert delete_response.status_code == 204, delete_response.text
+
+            async with get_async_session as session:
+                deleted = await session.get(User, user_id)
+                assert deleted is not None
+                assert deleted.status == AccountStatus.DELETED
+                assert deleted.username.startswith(f"deleted_{user_id}_")
+                assert deleted.username != f"deleted_{user_id}"
+
+                legacy_stored = await session.get(User, legacy_id)
+                assert legacy_stored is not None
+                assert legacy_stored.username == f"deleted_{user_id}"
+        finally:
+            async with get_async_session as session:
+                legacy_stored = await session.get(User, legacy_id)
+                if legacy_stored is not None:
+                    await session.delete(legacy_stored)
+                    await session.commit()
+
+    @pytest.mark.asyncio
+    async def test_credential_change_requires_current_password(
+        self, async_client, user_data: dict
+    ):
+        user_id = await self._create_user(async_client, user_data)
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
+        headers = {"Authorization": f"Bearer {token}"}
+        suffix = uuid4().hex[:8]
+
+        missing_password = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={"password": "new_secure_password1"},
+            headers=headers,
+        )
+        assert missing_password.status_code == 403, missing_password.text
+        assert missing_password.json()["detail"] == "Invalid current password"
+
+        missing_email = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={"email": f"changed_{suffix}@example.com"},
+            headers=headers,
+        )
+        assert missing_email.status_code == 403, missing_email.text
+        assert missing_email.json()["detail"] == "Invalid current password"
+
+        wrong_password = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={
+                "password": "new_secure_password1",
+                "current_password": "definitely_wrong",
+            },
+            headers=headers,
+        )
+        assert wrong_password.status_code == 403, wrong_password.text
+        assert wrong_password.json()["detail"] == "Invalid current password"
+
+        wrong_email = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={
+                "email": f"changed_{suffix}@example.com",
+                "current_password": "definitely_wrong",
+            },
+            headers=headers,
+        )
+        assert wrong_email.status_code == 403, wrong_email.text
+        assert wrong_email.json()["detail"] == "Invalid current password"
+
+        bio_response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={"bio": "No credential change"},
+            headers=headers,
+        )
+        assert bio_response.status_code == 200, bio_response.text
+
+        new_email = f"changed_{suffix}@example.com"
+        email_response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={
+                "email": new_email,
+                "current_password": user_data["password"],
+            },
+            headers=headers,
+        )
+        assert email_response.status_code == 200, email_response.text
+
+        me_response = await async_client.get("/jwt/users/me/", headers=headers)
+        assert me_response.status_code == 200, me_response.text
+        assert me_response.json()["email"] == new_email
+
+        password_response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={
+                "password": "brand_new_password",
+                "current_password": user_data["password"],
+            },
+            headers=headers,
+        )
+        assert password_response.status_code == 200, password_response.text
+
+        revoked_me = await async_client.get("/jwt/users/me/", headers=headers)
+        assert revoked_me.status_code == 401, revoked_me.text
+
+        new_login = await async_client.post(
+            "/jwt/login/",
+            data={"username": user_data["username"], "password": "brand_new_password"},
+        )
+        assert new_login.status_code == 200, new_login.text
+
+    @pytest.mark.asyncio
+    async def test_update_user_bcrypt_runs_in_threadpool(
+        self, async_client, user_data: dict, monkeypatch
+    ):
+        from crud import users as users_crud
+
+        calls: list[str] = []
+        original = users_crud.run_in_threadpool
+
+        async def spy(func, *args, **kwargs):
+            calls.append(getattr(func, "__name__", repr(func)))
+            return await original(func, *args, **kwargs)
+
+        monkeypatch.setattr(users_crud, "run_in_threadpool", spy)
+
+        user_id = await self._create_user(async_client, user_data)
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
+        response = await async_client.patch(
+            f"{BASE_URL}{user_id}",
+            data={
+                "password": "another_secure_password",
+                "current_password": user_data["password"],
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200, response.text
+        assert "validate_password" in calls
+        assert "hash_password" in calls

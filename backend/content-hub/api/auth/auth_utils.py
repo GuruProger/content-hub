@@ -1,15 +1,41 @@
+import os
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from pathlib import Path
 
 import bcrypt
 import jwt
 
 from core.config import settings
 
+BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+
+
+def _resolve_key_path(env_var: str, fallback: Path) -> Path:
+    raw_path = os.environ.get(env_var)
+    if raw_path:
+        path = Path(raw_path).expanduser()
+        if not path.is_absolute():
+            path = BACKEND_DIR / path
+        return path
+    return fallback
+
+
+def _get_private_key_path() -> Path:
+    return _resolve_key_path(
+        "JWT_PRIVATE_KEY_PATH", settings.auth_jwt.private_key_path
+    )
+
+
+def _get_public_key_path() -> Path:
+    return _resolve_key_path(
+        "JWT_PUBLIC_KEY_PATH", settings.auth_jwt.public_key_path
+    )
+
 
 @lru_cache
 def _get_private_key() -> str:
-    path = settings.auth_jwt.private_key_path
+    path = _get_private_key_path()
     try:
         return path.read_text()
     except OSError as exc:
@@ -20,13 +46,22 @@ def _get_private_key() -> str:
 
 @lru_cache
 def _get_public_key() -> str:
-    path = settings.auth_jwt.public_key_path
+    path = _get_public_key_path()
     try:
         return path.read_text()
     except OSError as exc:
         raise RuntimeError(
             f"JWT public key could not be read from {path}: {exc}"
         ) from exc
+
+
+def _validate_jwt_keys() -> None:
+    """Fail fast when the configured JWT key files are missing or unreadable."""
+    _get_private_key()
+    _get_public_key()
+
+
+_validate_jwt_keys()
 
 
 def encode_jwt(
@@ -74,7 +109,8 @@ def decode_jwt(
     return jwt.decode(
         token,
         public_key,
-        algorithms=[algorithm]
+        algorithms=[algorithm],
+        options={"require": ["exp", "iat"]},
     )
 
 
@@ -94,4 +130,3 @@ def validate_password(
         password=password.encode(),
         hashed_password=hashed_password,
     )
-

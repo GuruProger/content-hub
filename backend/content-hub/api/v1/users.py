@@ -1,7 +1,8 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
-from pydantic import EmailStr
+from fastapi.exceptions import RequestValidationError
+from pydantic import EmailStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_config import (
@@ -39,6 +40,11 @@ async def get_user_endpoint(
         session=session,
         user_id=user_id,
     )
+    if user.status == AccountStatus.DELETED:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
     return users_crud.serialize_user(user)
 
 
@@ -59,6 +65,7 @@ async def update_user_endpoint(
         max_length=PASSWORD_MAX_LENGTH,
     ),
     avatar: UploadFile | None = None,
+    current_password: str | None = Form(None),
     current_user: User = Depends(get_current_auth_user)
 ) -> UserPublicSchema:
     if current_user.id != user_id:
@@ -72,16 +79,22 @@ async def update_user_endpoint(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access for editing"
         )
-    updated_user = await users_crud.update_user(
-        session=session,
-        user_id=user_id,
-        user_update=UserUpdateSchema(
+    try:
+        user_update = UserUpdateSchema(
             username=username,
             email=email,
             bio=bio,
             password=password,
-        ),
+        )
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+
+    updated_user = await users_crud.update_user(
+        session=session,
+        user_id=user_id,
+        user_update=user_update,
         avatar=avatar,
+        current_password=current_password,
     )
     return users_crud.serialize_user(updated_user, avatar_as_bool=True)
 
