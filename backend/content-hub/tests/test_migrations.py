@@ -173,6 +173,27 @@ async def _insert_user_with_defaults(
         await connection.close()
 
 
+async def _insert_user_without_status(
+    database: MigrationDatabase,
+    username: str,
+) -> str:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        row = await connection.fetchrow(
+            'INSERT INTO "user" '
+            "(username, email, password, rating, is_admin, created_at) "
+            "VALUES ($1, $2, $3, 0, false, now()) "
+            "RETURNING status::text AS status",
+            username,
+            f"{username}@example.com",
+            b"hashed-password",
+        )
+        assert row is not None
+        return str(row["status"])
+    finally:
+        await connection.close()
+
+
 async def _insert_article_with_defaults(
     database: MigrationDatabase,
     user_id: int,
@@ -304,7 +325,10 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
             ("status", "created_at"),
         )
     )
-    assert user_defaults == {"status": None, "created_at": None}
+    assert user_defaults == {
+        "status": "'ACTIVE'::account_status",
+        "created_at": None,
+    }
 
     article_defaults = asyncio.run(
         _fetch_column_defaults(
@@ -320,6 +344,26 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
     assert EXPECTED_INDEXES <= indexes
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+
+def test_downgrade_past_head_restores_status_default_and_reaches_base(
+    migration_database,
+):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    _run_alembic(migration_database, "downgrade", PREVIOUS_HEAD_REVISION)
+
+    defaults = asyncio.run(
+        _fetch_column_defaults(migration_database, "user", ("status",))
+    )
+    assert defaults == {"status": "'ACTIVE'::account_status"}
+
+    status = asyncio.run(
+        _insert_user_without_status(migration_database, "migration_user_no_status")
+    )
+    assert status == "ACTIVE"
+
+    _run_alembic(migration_database, "downgrade", "base")
 
 
 def test_utc_timestamp_defaults_and_downgrade(migration_database):

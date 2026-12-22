@@ -238,5 +238,5 @@ def downgrade() -> None:
         "status",
         existing_type=ACCOUNT_STATUS_ENUM,
         existing_nullable=False,
-        server_default=None,  # pyright: ignore[reportArgumentType]
+        server_default=sa.text("'ACTIVE'::account_status"),
     )

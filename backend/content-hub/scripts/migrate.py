@@ -1,7 +1,9 @@
 """Run Alembic upgrades on startup after waiting for PostgreSQL.
 
 The advisory lock serializes concurrent replicas so only one of them applies
-migrations at a time.
+migrations at a time. A single absolute deadline (``MIGRATE_TIMEOUT_SECONDS``)
+bounds the whole sequence: waiting for PostgreSQL, acquiring the advisory lock
+and running ``alembic upgrade head``.
 """
 
 import asyncio
@@ -9,29 +11,59 @@ import math
 import os
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 import asyncpg
+from sqlalchemy.engine import make_url
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    # Allow ``python scripts/migrate.py`` to import the application package.
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from core.config import settings  # noqa: E402
+
 MIGRATION_LOCK_ID = 0x434F4E48  # "CONH"
 DEFAULT_TIMEOUT_SECONDS = 60.0
 CONNECT_ATTEMPT_TIMEOUT_SECONDS = 5.0
 
 
-async def _connect_with_retry(timeout: float) -> asyncpg.Connection:
-    host = os.environ.get("POSTGRES_HOST", "localhost")
-    port = int(os.environ.get("POSTGRES_PORT", "5432"))
-    user = os.environ.get("POSTGRES_USER", "")
-    password = os.environ.get("POSTGRES_PASSWORD", "")
-    database = os.environ.get("POSTGRES_DB", "")
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
+def _loop_time() -> float:
+    return asyncio.get_running_loop().time()
+
+
+class _ConnectParams(TypedDict):
+    host: str
+    port: int
+    user: str
+    password: str
+    database: str
+
+
+def _connect_kwargs() -> _ConnectParams:
+    """Build asyncpg connection arguments from the shared settings object.
+
+    This mirrors Alembic's configuration so ``backend/.env`` and the process
+    environment resolve the same way (process environment wins).
+    """
+    parsed = make_url(str(settings.db.url))
+    return {
+        "host": parsed.host or "localhost",
+        "port": parsed.port or 5432,
+        "user": parsed.username or "",
+        "password": parsed.password or "",
+        "database": parsed.database or "",
+    }
+
+
+async def _connect_with_retry(deadline: float) -> asyncpg.Connection:
+    kwargs = _connect_kwargs()
     last_error: Exception | None = None
 
     while True:
-        remaining = deadline - loop.time()
+        remaining = deadline - _loop_time()
         if remaining <= 0:
-            message = f"PostgreSQL is not available after {timeout:g}s"
+            message = "PostgreSQL is not available before the migration deadline"
             if last_error is not None:
                 message = f"{message}: {last_error}"
             raise TimeoutError(message)
@@ -41,17 +73,10 @@ async def _connect_with_retry(timeout: float) -> asyncpg.Connection:
             math.ceil(min(CONNECT_ATTEMPT_TIMEOUT_SECONDS, remaining)),
         )
         try:
-            return await asyncpg.connect(
-                host=host,
-                port=port,
-                user=user,
-                password=password,
-                database=database,
-                timeout=attempt_timeout,
-            )
+            return await asyncpg.connect(timeout=attempt_timeout, **kwargs)
         except (OSError, TimeoutError, asyncpg.PostgresError) as exc:
             last_error = exc
-            remaining = deadline - loop.time()
+            remaining = deadline - _loop_time()
             if remaining <= 0:
                 continue
             await asyncio.sleep(min(1.0, remaining))
@@ -59,11 +84,8 @@ async def _connect_with_retry(timeout: float) -> asyncpg.Connection:
 
 async def _acquire_advisory_lock(
     connection: asyncpg.Connection,
-    timeout: float,
+    deadline: float,
 ) -> None:
-    loop = asyncio.get_running_loop()
-    deadline = loop.time() + timeout
-
     while True:
         locked = await connection.fetchval(
             "SELECT pg_try_advisory_lock($1)",
@@ -71,29 +93,47 @@ async def _acquire_advisory_lock(
         )
         if locked:
             return
-        remaining = deadline - loop.time()
+        remaining = deadline - _loop_time()
         if remaining <= 0:
             raise TimeoutError(
-                f"Timed out after {timeout:g}s waiting for the migration advisory lock"
+                "Timed out before the migration deadline waiting for the "
+                "migration advisory lock"
             )
         await asyncio.sleep(min(0.5, remaining))
 
 
+async def _run_alembic_upgrade(deadline: float) -> int:
+    remaining = deadline - _loop_time()
+    if remaining <= 0:
+        raise TimeoutError("No time left to run alembic upgrade before the deadline")
+
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "alembic",
+        "upgrade",
+        "head",
+        cwd=PROJECT_ROOT,
+    )
+    try:
+        return await asyncio.wait_for(process.wait(), timeout=remaining)
+    except TimeoutError:
+        process.kill()
+        await process.wait()
+        raise TimeoutError(
+            "alembic upgrade head did not finish before the migration deadline; "
+            "the process was killed"
+        ) from None
+
+
 async def _migrate(timeout: float) -> int:
-    connection = await _connect_with_retry(timeout)
+    deadline = _loop_time() + timeout
+    connection = await _connect_with_retry(deadline)
     locked = False
     try:
-        await _acquire_advisory_lock(connection, timeout)
+        await _acquire_advisory_lock(connection, deadline)
         locked = True
-        process = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "alembic",
-            "upgrade",
-            "head",
-            cwd=PROJECT_ROOT,
-        )
-        return await process.wait()
+        return await _run_alembic_upgrade(deadline)
     finally:
         if locked:
             try:
