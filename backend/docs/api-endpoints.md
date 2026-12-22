@@ -26,29 +26,40 @@ Protected endpoints expect an access token:
 Authorization: Bearer <access_token>
 ```
 
-- A missing (or non-Bearer) `Authorization` header on a protected endpoint returns `403 {"detail": "Not authenticated"}`.
-- An invalid, expired, wrong-type, or untyped token returns `401 {"detail": "Invalid token"}`.
-- A token for a non-`active` user (deleted/banned) returns `401 {"detail": "Inactive user"}`.
+- A missing `Authorization` header, a non-Bearer scheme, or an empty Bearer value on a protected endpoint returns `403 {"detail": "Not authenticated"}`.
+- A malformed, invalid, expired, wrong-type, or untyped Bearer token returns `401 {"detail": "Invalid token"}`.
+- Access tokens embed `sub = str(user.id)` and `ver = user.token_version`. A token whose `ver` no longer matches the user returns `401 {"detail": "Invalid token"}`.
+- A token for a non-`active` user (`deleted`/`banned`) returns `401 {"detail": "Inactive user"}`.
 - A token whose user no longer exists returns `401 {"detail": "Invalid token"}`.
-- The admin endpoint `PATCH /api/v1/users/{user_id}/status` uses optional-token parsing so that a missing `Authorization` header returns `401 {"detail": "Not authenticated"}`; an invalid/expired/inactive token still returns the `401` errors above, and an active non-admin user receives `403 {"detail": "Admin access required"}`.
+- The admin endpoint `PATCH /api/v1/users/{user_id}/status` uses optional-token parsing followed by an admin check: a missing `Authorization` header returns `401 {"detail": "Not authenticated"}`, a non-Bearer/malformed header or invalid/inactive token returns the `401` errors above, and an active non-admin user receives `403 {"detail": "Admin access required"}`.
 - When `DISABLE_AUTH=true` is enabled in `development`/`test`, requests run as the persisted `dev` user (created on first use if missing); in any other `APP_ENV` the application refuses to start.
 
-Some public read endpoints use **optional authentication**:
+Some read endpoints use **optional authentication**:
 
 - Articles: `GET /api/v1/articles/suggested/`, `GET /api/v1/articles/user/{user_id}`, `GET /api/v1/articles/{article_id}`
 - Comments: `GET /api/v1/comments/article/{article_id}`, `GET /api/v1/comments/user/{user_id}`, `GET /api/v1/comments/{comment_id}`
+- Article likes: `GET /api/v1/like_articles/{article_id}/{user_id}`, `GET /api/v1/like_articles/article/{article_id}`, `GET /api/v1/like_articles/user/{user_id}`
+- Comment likes: `GET /api/v1/like_comments/{comment_id}/{user_id}`, `GET /api/v1/like_comments/comment/{comment_id}`, `GET /api/v1/like_comments/user/{user_id}`
 
 On these endpoints:
 
 | Request | Behavior |
 |---------|----------|
-| No `Authorization` header | Anonymous request (`is_liked` is `false`, draft visibility is non-owner) |
-| Valid access token | Request is evaluated as that user (`is_liked`, own drafts) |
-| Invalid/expired/wrong-type/untyped Bearer token, or a non-Bearer `Authorization` header | `401 {"detail": "Invalid token"}` |
+| No `Authorization` header | Anonymous request (`is_liked` is `false`; drafts are hidden) |
+| Valid active access token | Request is evaluated as that user (`is_liked`, own drafts visible) |
+| Any other `Authorization` header (invalid/expired/wrong-type/untyped/non-Bearer token, or a malformed/empty Bearer value) | `401 {"detail": "Invalid token"}` |
 | Token for inactive user | `401 {"detail": "Inactive user"}` |
-| Token for missing user | `401 {"detail": "Invalid token"}` |
+| Token for missing user, or mismatched `ver` | `401 {"detail": "Invalid token"}` |
 
-Like read endpoints (`GET /api/v1/like_articles/...`, `GET /api/v1/like_comments/...`) are public and do not inspect `Authorization`.
+### Draft visibility
+
+An article is visible when it is published **or** when the authenticated viewer is its author. A comment or like is visible only when its article is visible. This rule applies to:
+
+- `GET /api/v1/articles/{article_id}` and article previews;
+- comment lists, comment reads, and comment mutations (including creating a comment);
+- article-like and comment-like reads, lists, creates, and deletes.
+
+Hidden drafts and their comments/likes return the endpoint's normal `404` (`Article not found`, `Comment not found`, or `Like not found`) rather than revealing that they exist. The owner can see and act on their own drafts. See each endpoint for details.
 
 ### Pagination and sorting
 
@@ -74,26 +85,31 @@ All list endpoints return a page envelope:
 - An `offset` beyond the last row returns `"items": []` with the correct `total`.
 - Ties on the sort column are broken deterministically by primary key in the same direction (article `id`, comment `id`, or the like composite key).
 
+### Timestamps
+
+- All timestamps are stored as naive UTC timestamps and returned as ISO 8601 strings without an offset (for example `2026-01-15T10:30:00.123456`).
+- New rows use UTC defaults in both the ORM and database (`timezone('UTC', now())`), so timestamps do not depend on the database server timezone.
+
 ### Errors
 
 | Status | Meaning / examples |
 |--------|--------------------|
-| `400` | Duplicate like (`Like already exists`), self-ban (`Cannot ban yourself`), invalid tag list (`Validation error`), invalid avatar type/dimensions |
+| `400` | Duplicate like (`Like already exists`), self-ban (`Cannot ban yourself`), invalid tags (`Validation error`), invalid avatar content type/dimensions/decompression bomb, article DB integrity error (`Database integrity error`) |
 | `401` | Bad credentials, `Invalid token`, `Invalid refresh token`, `Inactive user`, missing token on the admin status endpoint (`Not authenticated`) |
-| `403` | Missing auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`), non-admin on the admin status endpoint (`Admin access required`) |
-| `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), missing related object on create (`Related object not found`), hidden draft (`Article not found`), unmatched route (`Not Found`) |
-| `409` | Duplicate username/email on `POST /jwt/register/` (`Username or email already exists.`) and `POST /api/v1/users/` (detail includes `loc` and `msg`); status change for a deleted user (`Cannot change status of deleted user`) |
+| `403` | Missing/non-Bearer auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`), non-admin on the admin status endpoint (`Admin access required`) |
+| `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), hidden draft (`Article not found`/`Comment not found`/`Like not found`), missing related object on create (`Related object not found`), unmatched route (`Not Found`) |
+| `409` | Duplicate username/email on `POST /jwt/register/` (`Username or email already exists.`) or `PATCH /api/v1/users/{user_id}` (`{"loc": "username" \| "email", "msg": "..."}`); status change for a deleted user (`Cannot change status of deleted user`) |
 | `413` | Avatar file exceeds 5 MB |
-| `415` | Avatar is not a valid image |
-| `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; invalid date format) |
-| `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}` (some CRUD paths use `{"detail": "Database error"}`); internal exception details are never returned |
+| `415` | Avatar has an unsupported/corrupt image format or cannot be decoded as an image |
+| `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; explicit `null` in article `PATCH`; out-of-range lengths; invalid date format) |
+| `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}`; article CRUD maps database failures to `{"detail": "Database error"}` and unhandled failures to `{"detail": "Internal server error"}`. Internal exception details are never returned. |
 
 Standard validation errors use FastAPI's `{"detail": [...]}` format. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
 
 ### Logging and unhandled errors
 
-- Every HTTP request is logged with method, path, status, and duration; authorization headers, tokens, passwords, and request bodies are not logged.
-- Unhandled exceptions are logged with a traceback and returned as `500 {"detail": "Internal server error"}` without exposing internal details.
+- Every HTTP request is logged once with method, path, status, and duration; authorization headers, tokens, passwords, and request bodies are not logged.
+- An unhandled exception is logged once with a single traceback for the root cause and returned as `500 {"detail": "Internal server error"}` without exposing internal details.
 - Logging verbosity is controlled by `LOG_LEVEL`; configurable via environment variables described in [CORS and Environment Configuration](#cors-and-environment-configuration).
 
 ---
@@ -141,14 +157,16 @@ Prefix: `/jwt`
 
 | Token | Claims | Default lifetime |
 |-------|--------|------------------|
-| Access | `sub` (username), `username`, `email`, `type: "access"`, `iat`, `exp` | `ACCESS_TOKEN_EXPIRE_MINUTES=10` |
-| Refresh | `sub` (username), `type: "refresh"`, `iat`, `exp` | `REFRESH_TOKEN_EXPIRE_DAYS=7` |
+| Access | `sub` (`str(user.id)`), `ver` (`user.token_version`), `username`, `email`, `type: "access"`, `iat`, `exp` | `ACCESS_TOKEN_EXPIRE_MINUTES=10` |
+| Refresh | `sub` (`str(user.id)`), `ver` (`user.token_version`), `type: "refresh"`, `iat`, `exp` | `REFRESH_TOKEN_EXPIRE_DAYS=7` |
 
 - Tokens without a `type` claim are rejected.
 - Access tokens must have `type: "access"`; refresh tokens must have `type: "refresh"`.
 - A refresh token cannot be used on protected endpoints, and an access token cannot be used on `/jwt/refresh/`.
-- Refresh tokens are **stateless**: there is no token table, revocation, or rotation. A refresh token remains valid until it expires, even after being exchanged for a new pair.
-- Non-`active` users (`deleted`, `banned`) cannot log in, refresh, or use existing tokens.
+- Tokens are bound to the immutable internal user ID in `sub` (not the username), so renaming a user does not invalidate or redirect tokens. Tokens issued before this change with a username in `sub` are rejected (`401 Invalid token`).
+- Access and refresh tokens carry `ver = user.token_version`; every authenticated check requires `ver` to equal the current `user.token_version`.
+- `POST /jwt/logout/`, password changes via `PATCH /api/v1/users/{user_id}`, admin status changes, and soft deletion increment `token_version`, invalidating **all** existing access and refresh tokens for that user. There are no per-device sessions, refresh-token rotation, or reuse detection yet: exchanging one refresh token does not revoke it, provided its `ver` is still current.
+- Non-`active` users (`deleted`, `banned`) cannot log in, refresh, or use existing access tokens.
 
 ### POST `/jwt/login/`
 
@@ -165,10 +183,12 @@ Authenticates a user and issues a token pair.
 
 | Code | Description |
 |------|-------------|
-| `200` | Token pair |
-| `401` | `Incorrect username or password` (wrong credentials or credentials failing length validation) |
-| `401` | `Inactive user` (account status is not `active`) |
+| `200` | Token pair (`Token`) |
+| `401` | `Incorrect username or password` — wrong credentials, unknown username, or credentials failing username/password length validation |
+| `401` | `Inactive user` — account status is `deleted` or `banned` (checked after password verification) |
 | `422` | Missing required form fields |
+
+Unknown usernames still run a bcrypt verification against a dummy hash so response timing does not reveal whether the account exists.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/jwt/login/ \
@@ -178,7 +198,7 @@ curl -X POST http://127.0.0.1:8000/jwt/login/ \
 
 ### POST `/jwt/register/`
 
-Registers a new active user and returns a token pair.
+Registers a new active user and returns a token pair. This is the only public user-creation endpoint; `POST /api/v1/users/` was removed.
 
 **Request body (`application/json`, strict types):**
 
@@ -210,9 +230,24 @@ Exchanges a refresh token for a new access/refresh pair.
 
 | Code | Description |
 |------|-------------|
-| `200` | New token pair (`Token`) |
-| `401` | `Invalid refresh token` — returned for malformed/expired/wrong-type/untyped tokens, tokens without a usable subject, and missing or inactive users |
+| `200` | New token pair (`Token`) bound to the user's current `token_version` |
+| `401` | `Invalid refresh token` — returned for malformed/expired/wrong-type/untyped tokens, tokens without a usable `sub`, missing users, deleted/banned users, or a stale `ver` (revoked by logout, password/status change, or deletion) |
 | `422` | Missing or invalid request body |
+
+### POST `/jwt/logout/`
+
+Revokes all access and refresh tokens for the authenticated user.
+
+**Authentication:** required (`access_token`).
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `204` | `user.token_version` incremented; no body. All previously issued access/refresh tokens for this user now fail with `401 Invalid token` / `401 Invalid refresh token`, including the token used for this request. |
+| `401` | `Invalid token` / `Inactive user` for an invalid/inactive token |
+| `403` | `Not authenticated` for a missing or non-Bearer `Authorization` header |
+| `422` | Validation errors |
 
 ### GET `/jwt/users/me/`
 
@@ -227,6 +262,7 @@ Returns the authenticated user's account information.
 | `id` | integer | User ID |
 | `username` | string | Username |
 | `email` | string | Account email |
+| `is_admin` | boolean | Whether the user is an administrator (owner-only field; never present in public profiles) |
 | `logged_in_at` | integer | Token `iat` value (UNIX timestamp in seconds) |
 
 ```json
@@ -234,6 +270,7 @@ Returns the authenticated user's account information.
   "id": 1,
   "username": "johndoe",
   "email": "john@example.com",
+  "is_admin": false,
   "logged_in_at": 1766395800
 }
 ```
@@ -246,54 +283,34 @@ Returns the authenticated user's account information.
 
 Prefix: `/api/v1/users`
 
-There is no user-list endpoint. The available endpoints are create, get, update, delete, and admin status management.
+There is no user-list endpoint and no unauthenticated user-creation endpoint (`POST /api/v1/users/` was removed; register via `POST /jwt/register/`). The available endpoints are get, update, delete, and admin status management.
 
 ### User response (`UserPublicSchema`)
 
-All user endpoints return the public schema. It never includes `email` or `password`.
+All user profile endpoints return the public schema. It never includes `email`, `password`, `is_admin`, or `status`.
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | integer | User ID |
 | `username` | string | Username |
 | `bio` | string \| null | Biography |
-| `created_at` | string | ISO 8601 timestamp |
+| `created_at` | string | ISO 8601 UTC timestamp |
 | `rating` | integer | User rating (starts at `0`) |
-| `is_admin` | boolean | Admin flag (new users are `false`) |
 | `avatar` | string \| boolean \| null | See avatar behavior below |
-| `status` | string | `active`, `deleted`, or `banned` |
+
+`is_admin` is returned only to the authenticated owner in `GET /jwt/users/me/`. Account `status` is exposed only to admins in the status-change response.
 
 **Avatar behavior:**
 
 - `GET /api/v1/users/{user_id}` returns the avatar as a base64 string, or `null` if none.
-- `POST /api/v1/users/` and `PATCH /api/v1/users/{user_id}` return a boolean (`true` when an avatar is stored) or `null` when there is no avatar.
-
-### POST `/api/v1/users/`
-
-Creates a user profile without authentication.
-
-**Content-Type:** `multipart/form-data`
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `username` | string | yes | 2–50 characters |
-| `email` | string | yes | Valid email, max 50 characters |
-| `password` | string | yes | 8–30 characters |
-| `bio` | string | no | Max 1000 characters |
-| `avatar` | file | no | Optional image upload |
-
-Avatar uploads must be an `image/*` content type, at most 5 MB, with dimensions at most 2000×2000.
-
-**Responses**
-
-| Code | Description |
-|------|-------------|
-| `201` | Created; returns `UserPublicSchema` |
-| `400` | Invalid avatar content type or dimensions |
-| `409` | Username or email already exists (detail contains `loc` and `msg`) |
-| `413` | Avatar larger than 5 MB |
-| `415` | Avatar is not a valid image |
-| `422` | Validation or image-processing error |
+- `PATCH /api/v1/users/{user_id}` returns a boolean (`true` when an avatar is stored) or `null` when there is no avatar. A text-only `PATCH` preserves the stored avatar.
+- Supported avatar uploads: content types `image/jpeg`, `image/jpg`, `image/png`, `image/webp`, or `image/gif`, at most 5 MB, decoded dimensions at most 2000×2000.
+- Processing runs in a threadpool and closes the upload file. Uploaded bytes must decode with Pillow to JPEG, PNG, WEBP, or GIF; the server re-encodes them: images with alpha become PNG, opaque JPEG stays JPEG, and other opaque images become PNG. The stored avatar is always one of those safe re-encodings.
+- Avatar errors return a `detail` object `{"loc": "avatar", "msg": "..."}`:
+  - `400` — non-image content type (for example `text/plain`), dimensions above 2000×2000, or decompression-bomb protection;
+  - `413` — file larger than 5 MB;
+  - `415` — unsupported image content type/format (for example BMP) or bytes that are not a valid image;
+  - `422` — other validation errors.
 
 ### GET `/api/v1/users/{user_id}`
 
@@ -312,9 +329,7 @@ Returns a public user profile. No authentication required.
   "bio": "Backend developer",
   "created_at": "2026-01-15T10:30:00.123456",
   "rating": 0,
-  "is_admin": false,
-  "avatar": "iVBORw0KGgoAAAANSUhEUg...",
-  "status": "active"
+  "avatar": "iVBORw0KGgoAAAANSUhEUg..."
 }
 ```
 
@@ -331,28 +346,33 @@ Partially updates the authenticated user's profile. Only the user with `id == us
 | `username` | string | New username (2–50) |
 | `email` | string | New email (max 50) |
 | `bio` | string | New bio (max 1000) |
-| `password` | string | New password (8–30) |
-| `avatar` | file | Replacement avatar (same rules as create) |
+| `password` | string | New password (8–30); changing it increments `token_version` and revokes all existing tokens |
+| `avatar` | file | Replacement avatar (allowlist, 5 MB / 2000×2000 limit, re-encoded as described above) |
 
-Returns `UserPublicSchema` with `avatar` as a boolean or `null`. A text-only PATCH preserves the stored avatar.
+Returns `UserPublicSchema` with `avatar` as a boolean or `null`.
 
-**Responses:** `200`, `403 No access.`, `404 User not found` (if the target user is missing), `409` duplicate username/email, `400`/`413`/`415`/`422` for invalid fields or avatar.
+**Responses:** `200`; `400`/`413`/`415`/`422` for invalid fields or avatar; `401`/`403` authentication errors; `409` duplicate username/email with `{"detail": {"loc": "username" | "email", "msg": "..."}}`.
 
 ### DELETE `/api/v1/users/{user_id}`
 
-Soft-deletes the authenticated user's account. Only the user with `id == user_id` may delete it.
+Soft-deletes the authenticated user's account and frees its username/email. Only the user with `id == user_id` may delete it.
 
-**Authentication:** required. Non-owner: `403 {"detail": "No access."}`.
+**Authentication:** required. A token for another user returns `403 {"detail": "No access."}`.
 
 **Responses**
 
 | Code | Description |
 |------|-------------|
-| `204` | User status set to `deleted`; no body |
-| `403` | `No access.` |
-| `404` | `User not found` (if the target user is missing) |
+| `204` | Account soft-deleted; no body |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` (non-owner or missing auth scheme handled per authentication rules) |
 
-The row is preserved: `GET /api/v1/users/{user_id}` still returns the profile with `"status": "deleted"`. Deleted users cannot log in, refresh tokens, or use existing tokens.
+On first deletion the row is kept with `status = deleted`, `token_version` is incremented, and identity fields are anonymized:
+
+- `username` → `deleted_{user_id}`
+- `email` → `deleted_{user_id}@deleted.invalid`
+
+The original username/email are immediately available for new registration. Deletion is idempotent: repeating `DELETE` with the same access token that performed the deletion returns `204` (the endpoint recognizes the deleted user at exactly one version behind); no profile is returned, and other stale tokens are rejected. `GET /api/v1/users/{user_id}` still returns the anonymized public profile. Deleted users cannot log in, refresh tokens, use existing tokens, or have their status changed by an admin (`409`).
 
 ### PATCH `/api/v1/users/{user_id}/status`
 
@@ -363,8 +383,10 @@ Administrator-only account status change (ban/unban). Requires an active admin a
 | Request state | Result |
 |---------------|--------|
 | No `Authorization` header | `401 {"detail": "Not authenticated"}` |
-| Invalid/expired/untyped token | `401 {"detail": "Invalid token"}` |
-| Inactive or missing user | `401 {"detail": "Inactive user"}` / `401 {"detail": "Invalid token"}` |
+| Non-Bearer or malformed `Authorization` header | `401 {"detail": "Invalid token"}` |
+| Invalid/expired/revoked/untyped token | `401 {"detail": "Invalid token"}` |
+| Inactive user token | `401 {"detail": "Inactive user"}` |
+| Token for missing user | `401 {"detail": "Invalid token"}` |
 | Active non-admin user | `403 {"detail": "Admin access required"}` |
 
 **Request body (`application/json`):**
@@ -395,7 +417,7 @@ Administrator-only account status change (ban/unban). Requires an active admin a
 | `409` | Target user is soft-deleted (`Cannot change status of deleted user`) |
 | `422` | Status is missing or not one of `"active"`/`"banned"` |
 
-Banning immediately blocks login, access-token use, and refresh-token exchange for the target user; setting the status back to `active` restores access.
+Any actual status change increments the target user's `token_version`, immediately invalidating their existing access and refresh tokens. Banning blocks login, token use, and refresh until unbanned; after unbanning the user can log in again to obtain fresh tokens (old tokens remain revoked).
 
 ---
 
@@ -414,12 +436,12 @@ Prefix: `/api/v1/articles`
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | integer | Article ID |
-| `title` | string | Title |
-| `content` | string | Full content |
+| `title` | string | Title (1–255 characters) |
+| `content` | string | Full content (1–100000 characters) |
 | `user_id` | integer | Author user ID |
 | `author` | object | `{id, username}` |
-| `created_at` | string | ISO 8601 |
-| `updated_at` | string | ISO 8601 |
+| `created_at` | string | ISO 8601 UTC timestamp |
+| `updated_at` | string | ISO 8601 UTC timestamp |
 | `is_published` | boolean | Publication flag |
 | `rating` | number | Article rating (separate from likes) |
 | `like_count` | integer | Number of article likes |
@@ -428,15 +450,17 @@ Prefix: `/api/v1/articles`
 
 **`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/` and `GET /user/{user_id}`:
 
-Same fields as `ArticleReadSchema` except `content` is omitted unless `include_content=true` is requested on `GET /suggested/`. User-article lists never include content.
+Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`response_model_exclude_none=True`) unless `include_content=true` is requested on `GET /suggested/`. `GET /user/{user_id}` never includes content. Previews omit the `content` key entirely rather than returning `"content": null`.
 
 **Behavior notes:**
 
-- `author`, `like_count`, and `is_liked` are present on every article response, including create and update.
+- `author`, `like_count`, and `is_liked` are present on every article response, including create and update. Tag and author loading and like counts are batched/eager-loaded rather than lazy-loaded per article.
 - `rating` is independent of article likes and `like_count`; it is not computed from likes.
 - Client-supplied `rating` is ignored on create/update via the request schemas.
-- Tag names in create/update are stripped, lowercased, and limited to 20 per article; empty tag names are rejected with `400 Validation error`.
-- `PATCH` with `tags` replaces the article's tag links (new tags are created as needed). Deleting an article removes tag records that are no longer attached to any article; `PATCH` itself only detaches removed tags from the article.
+- Tag rules on create/update: each tag is stripped and lowercased; empty/whitespace-only tags are rejected (`400 Validation error`); names longer than 50 characters are rejected (`400 Validation error`); duplicates are removed preserving first-occurrence order; at most 20 unique tags are allowed.
+- `POST` creates any missing tag rows. `PATCH` with `tags` replaces the article's tag links, preserving normalized order for newly attached tags, and deletes tag rows that become unused. `DELETE` also deletes unused tag rows.
+- `PATCH` rejects explicit `null` for `title`, `content`, `is_published`, and `tags` with `422`; omitted fields are unchanged.
+- Article CRUD maps `ValueError` to `400 Validation error`, `IntegrityError` to `400 Database integrity error`, other `SQLAlchemyError` to `500 Database error`, and unexpected exceptions to `500 Internal server error`.
 
 ### POST `/api/v1/articles/`
 
@@ -448,25 +472,26 @@ Creates an article as the authenticated user.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `title` | string | yes | Max 255 characters |
-| `content` | string | yes | Article text |
+| `title` | string | yes | 1–255 characters |
+| `content` | string | yes | 1–100000 characters |
 | `user_id` | integer | yes | Author ID (must be the authenticated user) |
 | `is_published` | boolean | no | Default `false` |
-| `tags` | string[] | no | Default `[]`; max 20 names |
+| `tags` | string[] | no | Default `[]`; normalized, deduplicated, max 20 unique names, each non-empty and ≤50 characters |
 
 **Responses**
 
 | Code | Description |
 |------|-------------|
 | `201` | `ArticleReadSchema` with `author`, `like_count: 0`, `is_liked: false` |
-| `400` | Tag validation error (`Validation error`) |
-| `403` | `No access.` |
-| `422` | Validation error |
-| `401`/`403` | Authentication errors |
+| `400` | Tag validation error (`Validation error`) or database integrity error |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` (authentication errors) |
+| `422` | Validation error (title/content/tags bounds or types) |
+| `500` | `Database error` / `Internal server error` |
 
 ### GET `/api/v1/articles/suggested/`
 
-Returns a page of **published** articles only (`is_published = true`). Optional authentication.
+Returns a page of **published** articles only (`is_published = true`). Optional authentication affects `is_liked`.
 
 > Breaking change: the old `count` parameter was removed. Use `limit` and `offset`.
 
@@ -490,7 +515,7 @@ Tag names are matched as stored (stored lowercase). Invalid dates return `422` w
 
 | Code | Description |
 |------|-------------|
-| `200` | `Page[ArticlePreviewSchema]` |
+| `200` | `Page[ArticlePreviewSchema]` with `content` key omitted unless `include_content=true` |
 | `401` | Invalid/expired/inactive optional-auth token |
 | `422` | Invalid pagination, sort, filter, or date parameter |
 
@@ -524,7 +549,7 @@ The canonical path includes the trailing slash. `GET /api/v1/articles/suggested`
 
 ### GET `/api/v1/articles/user/{user_id}`
 
-Returns a page of a user's articles. Optional authentication.
+Returns a page of a user's articles. Optional authentication. Each item is an `ArticlePreviewSchema` **without** the `content` key. Unknown `user_id` values return an empty page (`total: 0`).
 
 **Visibility rules (`published` query parameter):**
 
@@ -539,7 +564,7 @@ Returns a page of a user's articles. Optional authentication.
 
 | Code | Description |
 |------|-------------|
-| `200` | `Page[ArticlePreviewSchema]` (no `content`) |
+| `200` | `Page[ArticlePreviewSchema]` (no `content` key) |
 | `401` | Invalid/expired/inactive optional-auth token |
 | `403` | `No access.` (non-owner/anonymous requests `published=false`) |
 | `422` | Invalid query parameters |
@@ -583,26 +608,28 @@ Partially updates an article. Only the author may update it.
 
 **Authentication:** required.
 
-**Request body (`application/json`), all fields optional:**
+**Request body (`application/json`), all fields optional; omitted fields are unchanged:**
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `title` | string | Max 255 characters |
-| `content` | string | New content |
+| `title` | string | 1–255 characters |
+| `content` | string | 1–100000 characters |
 | `is_published` | boolean | New publication status |
-| `tags` | string[] | Replacement tag list (max 20) |
+| `tags` | string[] | Replacement tag list (normalized, deduplicated, max 20; `[]` clears tags) |
 
-`rating` is not an accepted schema field and client-supplied values are ignored.
+Explicit `null` for `title`, `content`, `is_published`, or `tags` returns `422` (`Field cannot be null`). `rating` and `user_id` are not accepted schema fields and client-supplied values are ignored.
 
 **Responses**
 
 | Code | Description |
 |------|-------------|
 | `200` | Updated `ArticleReadSchema` (with author and like stats) |
-| `400` | Tag validation error (`Validation error`) |
-| `403` | `No access.` |
+| `400` | Tag validation error (`Validation error`) or database integrity error |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` |
 | `404` | `Article not found` |
-| `422` | Validation error |
+| `422` | Validation error (including explicit `null`, bounds, or wrong types) |
+| `500` | `Database error` / `Internal server error` |
 
 ### DELETE `/api/v1/articles/{article_id}`
 
@@ -613,7 +640,8 @@ Deletes an article and removes any tags that become unused. Only the author may 
 | Code | Description |
 |------|-------------|
 | `204` | Deleted; no body |
-| `403` | `No access.` |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` / `Not authenticated` |
 | `404` | `Article not found` |
 
 ---
@@ -629,11 +657,11 @@ Every comment-returning endpoint returns this shape:
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | integer | Comment ID |
-| `content` | string | Comment text |
+| `content` | string | Comment text (1–10000 characters) |
 | `article_id` | integer | Commented article ID |
 | `user_id` | integer | Author user ID |
 | `author` | object | `{id, username}` |
-| `created_at` | string | ISO 8601 |
+| `created_at` | string | ISO 8601 UTC timestamp |
 | `like_count` | integer | Number of comment likes |
 | `is_liked` | boolean | Whether the authenticated viewer liked it; `false` for anonymous |
 
@@ -661,79 +689,92 @@ Every comment-returning endpoint returns this shape:
 | `sort_by` | string | `created_at` | Only `created_at` is accepted |
 | `order` | string | `asc` | `asc` or `desc` |
 
-Both return `Page[CommentOut]`. Invalid params return `422`; invalid/expired optional-auth tokens return `401 Invalid token`. Lists do not check whether the article/user exists: unknown IDs return an empty page with `total: 0`.
+Both return `Page[CommentOut]`. Invalid params return `422`; invalid/expired/non-Bearer optional-auth tokens return `401 Invalid token`.
+
+Draft visibility for comments:
+
+- Comments on a draft are visible only to the draft's author.
+- `GET /article/{article_id}` returns `404 {"detail": "Article not found"}` if the article is missing or is a draft hidden from the viewer (including anonymous viewers).
+- `GET /user/{user_id}` returns only comments attached to visible articles (published, or the viewer's own drafts) and returns an empty page (`total: 0`) for unknown user IDs.
 
 ### GET `/api/v1/comments/article/{article_id}`
 
-Lists comments for an article, oldest first by default. Optional authentication.
+Lists comments for a visible article, oldest first by default. Optional authentication.
 
-**Responses:** `200 Page[CommentOut]`, `401 Invalid token` (bad optional token), `422` invalid query/path values.
+**Responses:** `200 Page[CommentOut]`, `401 Invalid token` (bad optional token), `404 Article not found` (missing or hidden draft), `422` invalid query/path values.
 
 ### GET `/api/v1/comments/user/{user_id}`
 
-Lists comments authored by a user, oldest first by default. Optional authentication.
+Lists comments authored by a user on visible articles, oldest first by default. Optional authentication; comments on hidden drafts are filtered out.
 
 **Responses:** `200 Page[CommentOut]`, `401 Invalid token`, `422`.
 
 ### GET `/api/v1/comments/{comment_id}`
 
-Returns one comment. Optional authentication.
+Returns one comment on a visible article. Optional authentication.
 
 | Code | Description |
 |------|-------------|
 | `200` | `CommentOut` |
 | `401` | Invalid optional-auth token |
-| `404` | `Comment not found` |
+| `404` | `Comment not found` (missing comment or hidden draft) |
+| `422` | `comment_id` is not an integer |
 
 ### POST `/api/v1/comments/`
 
 Creates a comment as the authenticated user.
 
-**Authentication:** required. `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`.
+**Authentication:** required. Ownership is checked first: if `user_id` does not equal the authenticated user's ID, the response is `403 {"detail": "No access."}`.
 
 **Request body (`application/json`, strict types):**
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `content` | string | yes | Comment text |
+| `content` | string | yes | 1–10000 characters |
 | `article_id` | integer | yes | Target article ID |
 | `user_id` | integer | yes | Author ID (must be the authenticated user) |
+
+The target article must be visible to the author: published articles and the author's own drafts are allowed; another user's draft or a missing article returns `404 {"detail": "Article not found"}`.
 
 **Responses**
 
 | Code | Description |
 |------|-------------|
 | `201` | `CommentOut` |
-| `403` | `No access.` |
-| `404` | `Related object not found` (unknown `article_id` or `user_id`) |
-| `422` | Validation error (including strict type violations) |
+| `400` | Database integrity error (rare race) |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` |
+| `404` | `Article not found` (missing or hidden draft); `Related object not found` for a foreign-key race |
+| `422` | Validation error (including content bounds and strict type violations) |
 
 ### PUT `/api/v1/comments/{comment_id}`
 
 Updates a comment's text. Only the comment author may update it.
 
-**Authentication:** required. Existence is checked before ownership.
+**Authentication:** required. Visibility/existence is checked first (a missing comment, or one on a hidden draft, returns `404 Comment not found`), then ownership (`403 No access.`).
 
-**Request body (`application/json`):** `{"content": "string"}` (required).
+**Request body (`application/json`):** `{"content": "string"}` (required, 1–10000 characters).
 
 | Code | Description |
 |------|-------------|
 | `200` | Updated `CommentOut` |
-| `403` | `No access.` (existing comment owned by another user) |
-| `404` | `Comment not found` |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` |
+| `404` | `Comment not found` (missing or hidden draft) |
 | `422` | Validation error |
 
 ### DELETE `/api/v1/comments/{comment_id}`
 
-Deletes a comment. Only the comment author may delete it. Existence is checked before ownership.
+Deletes a comment. Only the comment author may delete it. Visibility/existence is checked before ownership: a missing comment or hidden draft returns `404 Comment not found`, and a visible comment owned by another user returns `403 No access.`.
 
 **Authentication:** required.
 
 | Code | Description |
 |------|-------------|
 | `204` | Deleted; no body |
-| `403` | `No access.` |
-| `404` | `Comment not found` |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` / `Not authenticated` |
+| `404` | `Comment not found` (missing or hidden draft) |
 
 ---
 
@@ -746,6 +787,8 @@ Prefixes:
 
 A like is uniquely identified by its composite primary key: `(article_id, user_id)` for article likes and `(comment_id, user_id)` for comment likes. Each user can like a target at most once.
 
+Draft visibility applies to likes: likes and like counts on a draft are visible only to the draft author, and creating a like requires the target to be visible to the current user. This also hides comments and comment likes attached to drafts from other viewers.
+
 ### Schemas
 
 **`LikeOut` (article like responses):**
@@ -754,17 +797,17 @@ A like is uniquely identified by its composite primary key: `(article_id, user_i
 |-------|------|-------------|
 | `article_id` | integer | Liked article ID |
 | `user_id` | integer | User who liked it |
-| `created_at` | string | ISO 8601 timestamp |
+| `created_at` | string | ISO 8601 UTC timestamp |
 
-**`LikeCommentOut` (comment like responses):**
+**`LikeCommentOut` (all comment-like responses, including `POST /api/v1/like_comments/`):**
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `comment_id` | integer | Liked comment ID |
 | `user_id` | integer | User who liked it |
-| `created_at` | string | ISO 8601 timestamp |
+| `created_at` | string | ISO 8601 UTC timestamp |
 
-**Note:** `POST /api/v1/like_comments/` responds with `LikeCommentBase` (`comment_id`, `user_id` only — no `created_at`); all other comment-like endpoints return `LikeCommentOut`.
+Like creation maps database integrity errors via PostgreSQL SQLSTATE: duplicate primary key (`23505`) → `400 {"detail": "Like already exists"}`, foreign-key failure (`23503`) → `404 {"detail": "Related object not found"}`, and other integrity failures → `400 {"detail": "Database integrity error"}`. Endpoints also pre-check duplicates and target visibility.
 
 ### Like list parameters
 
@@ -777,99 +820,103 @@ All four list endpoints return `Page[...]` and accept:
 | `sort_by` | string | `created_at` | Only `created_at` is accepted |
 | `order` | string | `desc` | `asc` or `desc` |
 
-Tie-breaking uses the like composite key in the same direction (`article_id`, `user_id` or `comment_id`, `user_id`). Lists are public and do not verify that the target or user exists; unknown IDs return an empty page with `total: 0`. Invalid params return `422`.
+Tie-breaking uses the like composite key in the same direction (`article_id`, `user_id` or `comment_id`, `user_id`). All like read/list endpoints use **optional authentication** (see [Authentication](#authentication)): bad/malformed optional tokens return `401 Invalid token`, and a valid token exposes the viewer's own draft targets. Invalid params return `422`.
 
 ### Article likes
 
 #### GET `/api/v1/like_articles/{article_id}/{user_id}`
 
-Public. Returns `200 LikeOut` or `404 {"detail": "Like not found"}`.
+Optional authentication. Returns `200 LikeOut`. A missing article/draft hidden from the viewer returns `404 {"detail": "Like not found"}`, as does a missing like.
 
 #### POST `/api/v1/like_articles/`
 
 Creates a like for the authenticated user.
 
-**Authentication:** required. `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`.
+**Authentication:** required. Ownership is checked first: `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`. Then the target article must be visible to the current user: a missing article or another user's draft returns `404 {"detail": "Article not found"}` (the author may like their own draft).
 
 **Request body (`application/json`, strict types):** `{"article_id": int, "user_id": int}`
 
 | Code | Description |
 |------|-------------|
 | `201` | `LikeOut` |
-| `400` | `Like already exists` |
-| `403` | `No access.` |
-| `404` | `Related object not found` (unknown article or user) |
+| `400` | `Like already exists` (pre-check or SQLSTATE `23505`); `Database integrity error` for other integrity failures |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` |
+| `404` | `Article not found` (missing or hidden draft); `Related object not found` (FK race / SQLSTATE `23503`) |
 | `422` | Validation error |
 
 #### DELETE `/api/v1/like_articles/{article_id}/{user_id}`
 
 Deletes a like. Requires authentication; `user_id` must equal the authenticated user's ID.
 
-Ownership (`user_id == current_user.id`) is checked first, then existence.
+Ownership (`user_id == current_user.id`) is checked first (`403 No access.`), then target visibility/like existence (missing/hidden target or missing like → `404 Like not found`).
 
 | Code | Description |
 |------|-------------|
 | `204` | Deleted; no body |
-| `403` | `No access.` |
-| `404` | `Like not found` |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` / `Not authenticated` |
+| `404` | `Like not found` (missing like or hidden/missing article) |
 
 #### GET `/api/v1/like_articles/article/{article_id}`
 
-Public. Lists likes for an article, newest first by default.
+Optional authentication. Lists likes for a visible article, newest first by default.
 
-**Responses:** `200 Page[LikeOut]`, `422` invalid query/path values.
+**Responses:** `200 Page[LikeOut]`; `401 Invalid token` (bad optional token); `404 Article not found` (missing or hidden draft); `422` invalid query/path values.
 
 #### GET `/api/v1/like_articles/user/{user_id}`
 
-Public. Lists likes created by a user, newest first by default.
+Optional authentication. Lists likes created by a user on articles visible to the viewer (hidden drafts are filtered out). Unknown `user_id` returns an empty page with `total: 0`.
 
-**Responses:** `200 Page[LikeOut]`, `422` invalid query/path values.
+**Responses:** `200 Page[LikeOut]`; `401 Invalid token`; `422` invalid query/path values.
 
 ### Comment likes
 
 #### GET `/api/v1/like_comments/{comment_id}/{user_id}`
 
-Public. Returns `200 LikeCommentOut` or `404 {"detail": "Like not found"}`.
+Optional authentication. Returns `200 LikeCommentOut`. A missing comment, a comment on a hidden draft, or a missing like returns `404 {"detail": "Like not found"}`.
 
 #### POST `/api/v1/like_comments/`
 
 Creates a like on a comment for the authenticated user.
 
-**Authentication:** required. `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`.
+**Authentication:** required. Ownership is checked first: `user_id` must equal the authenticated user's ID, otherwise `403 {"detail": "No access."}`. Then the target comment must be visible to the current user: a missing comment or one on a hidden draft returns `404 {"detail": "Comment not found"}` (the draft author may like comments on their own draft).
 
 **Request body (`application/json`, strict types):** `{"comment_id": int, "user_id": int}`
 
 | Code | Description |
 |------|-------------|
-| `201` | `{"comment_id": int, "user_id": int}` |
-| `400` | `Like already exists` |
-| `403` | `No access.` |
-| `404` | `Related object not found` (unknown comment or user) |
+| `201` | `LikeCommentOut` (includes `created_at`) |
+| `400` | `Like already exists` (pre-check or SQLSTATE `23505`); `Database integrity error` for other integrity failures |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` |
+| `404` | `Comment not found` (missing or hidden draft); `Related object not found` (FK race / SQLSTATE `23503`) |
 | `422` | Validation error |
 
 #### DELETE `/api/v1/like_comments/{comment_id}/{user_id}`
 
 Deletes a like. Requires authentication; `user_id` must equal the authenticated user's ID.
 
-Unlike article-like deletion, **existence is checked before ownership**: a missing like returns `404 Like not found`; an existing like belonging to another user returns `403 No access.`.
+Ownership (`user_id == current_user.id`) is checked first (`403 No access.`), then target visibility and existence (missing/hidden target or missing like → `404 Like not found`).
 
 | Code | Description |
 |------|-------------|
 | `204` | Deleted; no body |
-| `403` | `No access.` |
-| `404` | `Like not found` |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` / `Not authenticated` |
+| `404` | `Like not found` (missing like or hidden/missing comment) |
 
 #### GET `/api/v1/like_comments/comment/{comment_id}`
 
-Public. Lists likes for a comment, newest first by default.
+Optional authentication. Lists likes for a visible comment, newest first by default.
 
-**Responses:** `200 Page[LikeCommentOut]`, `422` invalid query/path values.
+**Responses:** `200 Page[LikeCommentOut]`; `401 Invalid token` (bad optional token); `404 Comment not found` (missing comment or hidden draft); `422` invalid query/path values.
 
 #### GET `/api/v1/like_comments/user/{user_id}`
 
-Public. Lists likes created by a user, newest first by default.
+Optional authentication. Lists likes created by a user on comments attached to visible articles (likes on hidden drafts are filtered out). Unknown `user_id` returns an empty page with `total: 0`.
 
-**Responses:** `200 Page[LikeCommentOut]`, `422` invalid query/path values.
+**Responses:** `200 Page[LikeCommentOut]`; `401 Invalid token`; `422` invalid query/path values.
 
 ```json
 {
@@ -898,10 +945,16 @@ Public. Lists likes created by a user, newest first by default.
 | `LOG_LEVEL` | `INFO` | Logging level (for example `DEBUG`, `INFO`, `WARNING`) |
 | `DISABLE_AUTH` | `false` | Development/test auth bypass; **startup fails** when `true` and `APP_ENV` is not `development`/`test` |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins |
+| `BACKEND_PORT` | `8000` | Host port published by Docker Compose (`${BACKEND_PORT:-8000}:8000`). The container always listens on internal port `8000` and its healthcheck uses `8000`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
+| `MIGRATE_TIMEOUT_SECONDS` | `60` | Timeout for `scripts/migrate.py`/the Docker entrypoint while waiting for PostgreSQL and the migration advisory lock; failure exits non-zero |
 
 All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. Database URLs are built with proper URL escaping for credentials containing special characters.
+
+Docker startup: `backend/entrypoint.sh` runs `python scripts/migrate.py` before uvicorn. The script waits for PostgreSQL, acquires a PostgreSQL advisory lock (serializing concurrent replicas), runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure. Uvicorn always binds container port `8000`; `BACKEND_PORT` only changes the host-published port. The Compose backend service uses `restart: always`.
+
+Admin CLI: `scripts/create_admin.py` never accepts a password in argv. It reads the password from `--password-stdin` (first line of stdin, highest precedence), then `ADMIN_PASSWORD`, then an interactive TTY prompt; otherwise it exits non-zero. `ADMIN_PASSWORD` is a CLI-only variable, not an application setting.
 
 `CORS_ORIGINS` parsing rules:
 
@@ -912,8 +965,9 @@ All settings can be provided entirely through environment variables — `backend
 
 Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTIONS` preflight requests); disallowed origins receive no CORS allow header. See `backend/.env.example` for the full environment template (database, test database, port, auth toggle, and the variables above).
 
-### Authentication TTL notes
+### Authentication and revocation notes
 
 - `expires_in` in `Token` equals `ACCESS_TOKEN_EXPIRE_MINUTES * 60`.
-- Refresh tokens are signed with RS256 and verified against the public key; no database state is stored for them.
-- Because refresh tokens are stateless, logging out or revoking a refresh token is not supported until it expires.
+- Access and refresh tokens are signed with RS256 and verified against the public key.
+- Each token includes `sub = str(user.id)` and `ver = user.token_version`; authenticated access and refresh checks require `ver` to equal the user's current `token_version`.
+- `POST /jwt/logout/`, password changes, admin status changes, and soft deletion increment `token_version`, revoking all existing access and refresh tokens for the user. There is no per-device session table, refresh-token rotation, or reuse detection yet.

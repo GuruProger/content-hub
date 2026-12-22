@@ -4,12 +4,12 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 
 ## Features
 
-- **Users** — profile creation with optional avatar, public profile lookup (no email), owner-only profile update, soft delete, and admin-only account status management (ban/unban).
-- **Auth** — JWT (RS256) login and registration returning an `access_token` + `refresh_token` pair (`token_type`, `expires_in`), stateless `POST /jwt/refresh/`, current-user lookup via `GET /jwt/users/me/` (includes `id` and `email`), inactive-account rejection, and ownership checks on private endpoints.
+- **Users** — creation via `POST /jwt/register/`, public profile lookup (`id`, `username`, `bio`, `created_at`, `rating`, `avatar` — no `email`, `is_admin`, or `status`), owner-only profile update with hardened avatar uploads (allowlist, 5 MB / 2000×2000 limits, threadpool re-encoding), idempotent soft delete that anonymizes and frees username/email, and admin-only account status management (ban/unban).
+- **Auth** — JWT (RS256) login and registration returning an `access_token` + `refresh_token` pair (`token_type`, `expires_in`), refresh via `POST /jwt/refresh/`, token revocation via per-user `token_version` and `POST /jwt/logout/`, current-user lookup via `GET /jwt/users/me/` (includes `id`, `email`, and `is_admin`), inactive-account rejection, and ownership checks on private endpoints. Tokens are bound to the immutable user `id` in `sub` plus the current `ver`.
 - **Articles** — CRUD, tags, paginated lists (`limit`/`offset` with `total`) and sorting (`created_at`, `updated_at`, `rating`; `asc`/`desc`), published/draft visibility (drafts are 404 to non-owners; owners can filter their user list by `published`), and `GET /api/v1/articles/suggested/` with `tags`, `start_date`, `end_date`, `user_id`, and `include_content` filters. Article responses include `author {id, username}`, `like_count`, and `is_liked`; `rating` remains a separate field.
-- **Comments** — CRUD with ownership checks, paginated and sortable lists by article and by user, plus `author` and like aggregates (`like_count`, `is_liked`) on every comment response.
-- **Likes** — likes for articles and for comments, with paginated/sortable lists by target and by user.
-- **Operations** — `GET /health` liveness/readiness check, structured request logging, and generic `500 Internal server error` responses with server-side tracebacks.
+- **Comments** — CRUD with draft visibility, ownership checks, 1–10000 character content, paginated/sortable lists by article and by user, and `author` plus like aggregates (`like_count`, `is_liked`) on every comment response.
+- **Likes** — likes for articles and for comments with draft visibility, SQLSTATE-based duplicate/FK error mapping, `created_at` on all like responses, and paginated/sortable lists by target and by user.
+- **Operations** — `GET /health` liveness/readiness check, wait-and-advisory-lock migrations before uvicorn, fixed container port `8000` with Compose `BACKEND_PORT` host mapping, structured request logging with one traceback per unhandled error, and generic `500 Internal server error` responses.
 - **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable.
 - **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases.
 - **Quality gates** — Ruff lint/import checks and Pyright type checking, run in CI alongside the test suite.
@@ -23,7 +23,7 @@ Frontend scaffold: Nuxt 3, Vue 3, PrimeVue.
 
 ```
 backend/
-  Dockerfile, entrypoint.sh       # non-root image; entrypoint runs alembic then uvicorn
+  Dockerfile, entrypoint.sh       # non-root image; entrypoint runs migrate.py then uvicorn on :8000
   requirements.txt, requirements-dev.txt
   .env.example
   docs/api-endpoints.md           # full API reference
@@ -153,9 +153,9 @@ All backend settings come from environment variables, optionally loaded from `ba
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes (`expires_in` in token responses is this value in seconds) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
 
-The template also contains the PostgreSQL and test-database variables (`POSTGRES_*`, `TEST_POSTGRES_*`).
+The template also contains the PostgreSQL and test-database variables (`POSTGRES_*`, `TEST_POSTGRES_*`). `MIGRATE_TIMEOUT_SECONDS` (default `60`) controls how long `scripts/migrate.py`/the container entrypoint waits for PostgreSQL and the migration advisory lock. `ADMIN_PASSWORD` is read only by `scripts/create_admin.py` (prefer `--password-stdin` or an interactive prompt outside Docker).
 
-> **Security:** `DISABLE_AUTH=true` is accepted only when `APP_ENV` is `development` or `test`. With any other `APP_ENV` (including the default `production`), `create_app()` raises `RuntimeError` and the app refuses to start. Refresh tokens are stateless (no logout/revocation); see the API reference for details.
+> **Security:** `DISABLE_AUTH=true` is accepted only when `APP_ENV` is `development` or `test`. With any other `APP_ENV` (including the default `production`), `create_app()` raises `RuntimeError` and the app refuses to start. Both access and refresh tokens embed the user's `token_version` (`ver`) and are revoked together by `POST /jwt/logout/`, password changes, status changes, and account deletion. See the API reference for details.
 
 ## Quality checks
 
@@ -178,7 +178,7 @@ cd backend/content-hub
 TEST_POSTGRES_PORT=5432 POSTGRES_PORT=5432 python -m pytest -q
 ```
 
-If PostgreSQL listens on a custom port, adjust `TEST_POSTGRES_PORT`/`POSTGRES_PORT`. The main test suite creates and drops its tables itself (`tests/conftest.py`); creating tests use unique usernames/emails so a second run against a non-empty database stays green. `tests/test_migrations.py` verifies upgrade/downgrade on a clean database and on a database populated at revision `2cea66e32356`, checks schema defaults/indexes/cascading foreign keys, and runs `alembic check`.
+If PostgreSQL listens on a custom port, adjust `TEST_POSTGRES_PORT`/`POSTGRES_PORT`. The main test suite creates and drops its tables itself (`tests/conftest.py`); creating tests use unique usernames/emails so a second run against a non-empty database stays green. `tests/test_migrations.py` verifies upgrade/downgrade on a clean database and on a database populated at revision `2cea66e32356`, checks schema defaults/indexes/cascading foreign keys, UTC timestamp defaults, runs `alembic check`, and exercises `scripts/migrate.py` (temporary database, advisory-lock contention, and unreachable-database timeout). Additional hardening coverage includes draft visibility, refresh/logout revocation, avatar hardening, previews/validation/limits, likes error mapping, and the admin CLI (all tests use real PostgreSQL).
 
 ## API documentation
 
