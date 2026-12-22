@@ -4,14 +4,15 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 
 ## Features
 
-- **Users** — profile creation with optional avatar, public profile lookup (no email), owner-only profile update, soft delete.
+- **Users** — profile creation with optional avatar, public profile lookup (no email), owner-only profile update, soft delete, and admin-only account status management (ban/unban).
 - **Auth** — JWT (RS256) login and registration returning an `access_token` + `refresh_token` pair (`token_type`, `expires_in`), stateless `POST /jwt/refresh/`, current-user lookup via `GET /jwt/users/me/` (includes `id` and `email`), inactive-account rejection, and ownership checks on private endpoints.
 - **Articles** — CRUD, tags, paginated lists (`limit`/`offset` with `total`) and sorting (`created_at`, `updated_at`, `rating`; `asc`/`desc`), published/draft visibility (drafts are 404 to non-owners; owners can filter their user list by `published`), and `GET /api/v1/articles/suggested/` with `tags`, `start_date`, `end_date`, `user_id`, and `include_content` filters. Article responses include `author {id, username}`, `like_count`, and `is_liked`; `rating` remains a separate field.
 - **Comments** — CRUD with ownership checks, paginated and sortable lists by article and by user, plus `author` and like aggregates (`like_count`, `is_liked`) on every comment response.
 - **Likes** — likes for articles and for comments, with paginated/sortable lists by target and by user.
+- **Operations** — `GET /health` liveness/readiness check, structured request logging, and generic `500 Internal server error` responses with server-side tracebacks.
 - **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable.
-- **Test suite** — pytest + httpx against a real PostgreSQL database.
-- **CI** — GitHub Actions runs the test suite on pushes to `main` and on pull requests.
+- **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases.
+- **Quality gates** — Ruff lint/import checks and Pyright type checking, run in CI alongside the test suite.
 
 ## Tech stack
 
@@ -22,27 +23,29 @@ Frontend scaffold: Nuxt 3, Vue 3, PrimeVue.
 
 ```
 backend/
-  Dockerfile
+  Dockerfile, entrypoint.sh       # non-root image; entrypoint runs alembic then uvicorn
   requirements.txt, requirements-dev.txt
   .env.example
-  docs/api-endpoints.md          # full API reference
+  docs/api-endpoints.md           # full API reference
   content-hub/
-    main.py                      # FastAPI app entry point
-    alembic.ini, alembic/        # database migrations
-    api/                         # auth + v1 routers (users, articles, comments, likes)
-    core/                        # config, models, schemas
-    crud/                        # database access layer
+    main.py                       # FastAPI app entry point / create_app()
+    pyproject.toml, pyrightconfig.json
+    alembic.ini, alembic/         # database migrations
+    api/                          # auth, health + v1 routers (users, articles, comments, likes)
+    core/                         # config, logging, models, schemas
+    crud/                         # database access layer
+    scripts/create_admin.py       # admin CLI
     utils/
-    keys/                        # JWT keys (gitignored, generate locally)
-    tests/
-    fake_data.py                 # Faker-based data generator
-frontend/                        # Nuxt 3 scaffold (no pages/components yet)
+    keys/                         # JWT keys (gitignored, generate locally)
+    tests/                        # pytest suite + migration tests (temp databases)
+    fake_data.py                  # Faker-based data generator (idempotent tags/users)
+frontend/                         # Nuxt 3 scaffold (no pages/components yet)
 docker-compose.yml
 ```
 
 ## Quick start (Docker)
 
-1. Copy the env template and fill it in:
+1. Copy the env template and fill it in (`APP_ENV=development` is set in the template):
 
    ```bash
    cp backend/.env.example backend/.env
@@ -59,10 +62,39 @@ docker-compose.yml
 3. Start the stack:
 
    ```bash
-   docker compose --env-file ./backend/.env up
+   docker compose --env-file ./backend/.env up --build
    ```
 
-   Backend is available at `http://localhost:${BACKEND_PORT}` (default `8000`).
+   Backend is available at `http://localhost:${BACKEND_PORT:-8000}`. Compose overrides `POSTGRES_HOST=postgres_db` and `POSTGRES_PORT=5432` inside the backend container; the PostgreSQL and backend ports are published on the host using `POSTGRES_PORT` and `BACKEND_PORT` (defaults `5432` and `8000`).
+
+Docker notes:
+
+- The backend image runs as non-root UID/GID `1000` (matching the default Linux host user so read-only key mounts remain readable).
+- `backend/.env` and JWT keys are **not** copied into the image (`.dockerignore` excludes them). Secrets arrive via env vars, and keys are mounted read-only at `/app/content-hub/keys`.
+- The Compose PostgreSQL service (`postgres:17`) has a `pg_isready` healthcheck; the backend starts only after it is healthy.
+- `backend/entrypoint.sh` applies `alembic upgrade head` before starting uvicorn (no reload in the container).
+- The backend image defines a `HEALTHCHECK` against `GET /health`; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
+
+## Admin CLI
+
+There is no public endpoint for the admin flag. Create an active administrator from the command line (uses the same username/email/password validation rules as registration):
+
+```bash
+cd backend/content-hub
+python scripts/create_admin.py \
+  --username admin \
+  --email admin@example.com \
+  --password 'change-me-8-to-30-chars'
+```
+
+In Docker:
+
+```bash
+docker compose --env-file ./backend/.env exec backend \
+  python scripts/create_admin.py --username admin --email admin@example.com --password 'change-me-8-to-30-chars'
+```
+
+The command exits non-zero with an error on invalid data or if the username/email is already taken. The admin can then ban/unban users via `PATCH /api/v1/users/{user_id}/status`.
 
 ## Local development
 
@@ -72,7 +104,7 @@ source backend/content-hub/.venv/bin/activate
 pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 ```
 
-Create `backend/.env` (see `backend/.env.example`), generate the JWT keys as shown above, then apply migrations:
+Configuration is **env-only friendly**: `backend/.env` is optional and loaded only when present. Create it from `backend/.env.example` or export the variables directly, generate the JWT keys as shown above, then apply migrations:
 
 ```bash
 cd backend/content-hub
@@ -87,32 +119,63 @@ python main.py
 
 Or with uvicorn: `uvicorn main:app --reload`.
 
+Environment-only example (no `.env` file):
+
+```bash
+export POSTGRES_DB=content_hub POSTGRES_USER=content_hub POSTGRES_PASSWORD='p@ss:word'
+export POSTGRES_HOST=localhost POSTGRES_PORT=5432
+export APP_ENV=development
+cd backend/content-hub
+alembic upgrade head
+python main.py
+```
+
+Database URLs are built with proper escaping, so special characters in passwords (`@`, `:`, `/`, etc.) are supported. `TEST_POSTGRES_*` variables are only required when running the test suite; accessing the test URL without them raises a validation error instead of failing at import time.
+
 ## Environment variables
 
-All backend settings live in `backend/.env` (copy `backend/.env.example`). In addition to the PostgreSQL and test-database variables, the key application settings are:
+All backend settings come from environment variables, optionally loaded from `backend/.env` (copy `backend/.env.example`). Environment variables take precedence over the file. Key application settings:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `APP_ENV` | `production` | `development`, `test`, or `production`; required guard for `DISABLE_AUTH` |
+| `LOG_LEVEL` | `INFO` | Logging level (for example `DEBUG`, `INFO`, `WARNING`) |
+| `DISABLE_AUTH` | `false` | Development/test auth bypass; requests run as the persisted `dev` user |
+| `BACKEND_PORT` | `8000` | HTTP port for local/Docker runs (Compose publishes `${BACKEND_PORT:-8000}`) |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins; whitespace/empty entries are ignored, and an empty value disables cross-origin access |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes (`expires_in` in token responses is this value in seconds) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
 
-The template also contains `BACKEND_PORT`, `DISABLE_AUTH`, and the database variables. Refresh tokens are stateless (no logout/revocation); see the API reference for details.
+The template also contains the PostgreSQL and test-database variables (`POSTGRES_*`, `TEST_POSTGRES_*`).
 
-## Tests
+> **Security:** `DISABLE_AUTH=true` is accepted only when `APP_ENV` is `development` or `test`. With any other `APP_ENV` (including the default `production`), `create_app()` raises `RuntimeError` and the app refuses to start. Refresh tokens are stateless (no logout/revocation); see the API reference for details.
 
-Tests require a running PostgreSQL database configured via the `TEST_POSTGRES_*` variables in `backend/.env`.
+## Quality checks
+
+Ruff and Pyright are pinned in `backend/requirements-dev.txt` and run in CI:
 
 ```bash
 cd backend/content-hub
-pytest -q
+ruff check .
+pyright
 ```
 
-The test suite creates and drops its tables itself (`tests/conftest.py`).
+Ruff configuration lives in `backend/content-hub/pyproject.toml` (target Python 3.12, line length 99, rules `E4,E7,E9,F,I`; generated Alembic revisions are excluded). Pyright includes application modules, tests, scripts, and migrations via `pyrightconfig.json` with zero errors enforced.
+
+## Tests
+
+Tests require a running PostgreSQL 17 database configured via the `TEST_POSTGRES_*` variables in `backend/.env` (or the environment). The migration tests additionally connect to the `postgres` maintenance database to create and drop temporary databases; no temporary databases remain afterward.
+
+```bash
+cd backend/content-hub
+TEST_POSTGRES_PORT=5432 POSTGRES_PORT=5432 python -m pytest -q
+```
+
+If PostgreSQL listens on a custom port, adjust `TEST_POSTGRES_PORT`/`POSTGRES_PORT`. The main test suite creates and drops its tables itself (`tests/conftest.py`); creating tests use unique usernames/emails so a second run against a non-empty database stays green. `tests/test_migrations.py` verifies upgrade/downgrade on a clean database and on a database populated at revision `2cea66e32356`, checks schema defaults/indexes/cascading foreign keys, and runs `alembic check`.
 
 ## API documentation
 
-Full endpoint reference: [`backend/docs/api-endpoints.md`](backend/docs/api-endpoints.md).
+Full endpoint reference: [`backend/docs/api-endpoints.md`](backend/docs/api-endpoints.md) (includes `/health`, admin status management, registration validation/`409`, logging/error behavior, and environment variables).
 
 ## Frontend
 
@@ -126,4 +189,7 @@ yarn dev
 
 ## CI
 
-GitHub Actions workflow `.github/workflows/ci.yml` starts a PostgreSQL service, generates JWT keys, and runs `pytest` for the backend.
+GitHub Actions workflow `.github/workflows/ci.yml` runs two jobs on pushes to `main`, pull requests, and manual dispatch:
+
+- **quality** — installs dependencies and runs `ruff check .` and `pyright` in `backend/content-hub`.
+- **tests** — starts a PostgreSQL 17 service, generates JWT keys, creates `backend/.env`, and runs `pytest -q` (including migration tests).

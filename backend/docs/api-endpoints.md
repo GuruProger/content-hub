@@ -4,6 +4,7 @@ Base URL for local development: `http://127.0.0.1:8000`
 
 | Area | Prefix |
 |------|--------|
+| Health | `/health` |
 | JWT authentication | `/jwt` |
 | Users | `/api/v1/users` |
 | Articles | `/api/v1/articles` |
@@ -29,6 +30,8 @@ Authorization: Bearer <access_token>
 - An invalid, expired, wrong-type, or untyped token returns `401 {"detail": "Invalid token"}`.
 - A token for a non-`active` user (deleted/banned) returns `401 {"detail": "Inactive user"}`.
 - A token whose user no longer exists returns `401 {"detail": "Invalid token"}`.
+- The admin endpoint `PATCH /api/v1/users/{user_id}/status` uses optional-token parsing so that a missing `Authorization` header returns `401 {"detail": "Not authenticated"}`; an invalid/expired/inactive token still returns the `401` errors above, and an active non-admin user receives `403 {"detail": "Admin access required"}`.
+- When `DISABLE_AUTH=true` is enabled in `development`/`test`, requests run as the persisted `dev` user (created on first use if missing); in any other `APP_ENV` the application refuses to start.
 
 Some public read endpoints use **optional authentication**:
 
@@ -75,17 +78,38 @@ All list endpoints return a page envelope:
 
 | Status | Meaning / examples |
 |--------|--------------------|
-| `400` | Duplicate like (`Like already exists`), duplicate registration (`Username or email already exists.`), invalid tag list (`Validation error`), invalid avatar type/dimensions |
-| `401` | Bad credentials, `Invalid token`, `Invalid refresh token`, `Inactive user` |
-| `403` | Missing auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`) |
+| `400` | Duplicate like (`Like already exists`), self-ban (`Cannot ban yourself`), invalid tag list (`Validation error`), invalid avatar type/dimensions |
+| `401` | Bad credentials, `Invalid token`, `Invalid refresh token`, `Inactive user`, missing token on the admin status endpoint (`Not authenticated`) |
+| `403` | Missing auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`), non-admin on the admin status endpoint (`Admin access required`) |
 | `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), missing related object on create (`Related object not found`), hidden draft (`Article not found`), unmatched route (`Not Found`) |
-| `409` | Duplicate username/email on `POST /api/v1/users/` (detail includes `loc` and `msg`) |
+| `409` | Duplicate username/email on `POST /jwt/register/` (`Username or email already exists.`) and `POST /api/v1/users/` (detail includes `loc` and `msg`); status change for a deleted user (`Cannot change status of deleted user`) |
 | `413` | Avatar file exceeds 5 MB |
 | `415` | Avatar is not a valid image |
 | `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; invalid date format) |
-| `500` | Unexpected server/database failures with generic messages; internal exception details are not returned |
+| `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}` (some CRUD paths use `{"detail": "Database error"}`); internal exception details are never returned |
 
 Standard validation errors use FastAPI's `{"detail": [...]}` format. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
+
+### Logging and unhandled errors
+
+- Every HTTP request is logged with method, path, status, and duration; authorization headers, tokens, passwords, and request bodies are not logged.
+- Unhandled exceptions are logged with a traceback and returned as `500 {"detail": "Internal server error"}` without exposing internal details.
+- Logging verbosity is controlled by `LOG_LEVEL`; configurable via environment variables described in [CORS and Environment Configuration](#cors-and-environment-configuration).
+
+---
+
+## Health API
+
+### GET `/health`
+
+Public liveness/readiness check. Does not require authentication and does not inspect the `Authorization` header.
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | `{"status": "ok"}` — database query succeeded |
+| `503` | `{"status": "unavailable"}` — database check failed (failure is logged) |
 
 ---
 
@@ -161,7 +185,7 @@ Registers a new active user and returns a token pair.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `username` | string | yes | 2–50 characters |
-| `email` | string | yes | Valid email address |
+| `email` | string | yes | Valid email address, max 50 characters |
 | `password` | string | yes | 8–30 characters |
 
 **Responses**
@@ -169,8 +193,8 @@ Registers a new active user and returns a token pair.
 | Code | Description |
 |------|-------------|
 | `201` | User created; returns `Token` |
-| `400` | `Username or email already exists.` |
-| `422` | Validation error |
+| `409` | `Username or email already exists.` |
+| `422` | Validation error, including username/email/password length bounds |
 
 ### POST `/jwt/refresh/`
 
@@ -222,7 +246,7 @@ Returns the authenticated user's account information.
 
 Prefix: `/api/v1/users`
 
-There is no user-list endpoint. The available endpoints are create, get, update, and delete.
+There is no user-list endpoint. The available endpoints are create, get, update, delete, and admin status management.
 
 ### User response (`UserPublicSchema`)
 
@@ -252,8 +276,8 @@ Creates a user profile without authentication.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `username` | string | yes | Max 50 characters |
-| `email` | string | yes | Valid email |
+| `username` | string | yes | 2–50 characters |
+| `email` | string | yes | Valid email, max 50 characters |
 | `password` | string | yes | 8–30 characters |
 | `bio` | string | no | Max 1000 characters |
 | `avatar` | file | no | Optional image upload |
@@ -304,15 +328,15 @@ Partially updates the authenticated user's profile. Only the user with `id == us
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `username` | string | New username (max 50) |
-| `email` | string | New email |
+| `username` | string | New username (2–50) |
+| `email` | string | New email (max 50) |
 | `bio` | string | New bio (max 1000) |
 | `password` | string | New password (8–30) |
 | `avatar` | file | Replacement avatar (same rules as create) |
 
 Returns `UserPublicSchema` with `avatar` as a boolean or `null`. A text-only PATCH preserves the stored avatar.
 
-**Responses:** `200`, `403 No access.`, `404 User not found` (if the target user is missing), `400`/`413`/`415`/`422` for invalid fields or avatar.
+**Responses:** `200`, `403 No access.`, `404 User not found` (if the target user is missing), `409` duplicate username/email, `400`/`413`/`415`/`422` for invalid fields or avatar.
 
 ### DELETE `/api/v1/users/{user_id}`
 
@@ -329,6 +353,49 @@ Soft-deletes the authenticated user's account. Only the user with `id == user_id
 | `404` | `User not found` (if the target user is missing) |
 
 The row is preserved: `GET /api/v1/users/{user_id}` still returns the profile with `"status": "deleted"`. Deleted users cannot log in, refresh tokens, or use existing tokens.
+
+### PATCH `/api/v1/users/{user_id}/status`
+
+Administrator-only account status change (ban/unban). Requires an active admin access token.
+
+**Authentication:** required admin. Errors:
+
+| Request state | Result |
+|---------------|--------|
+| No `Authorization` header | `401 {"detail": "Not authenticated"}` |
+| Invalid/expired/untyped token | `401 {"detail": "Invalid token"}` |
+| Inactive or missing user | `401 {"detail": "Inactive user"}` / `401 {"detail": "Invalid token"}` |
+| Active non-admin user | `403 {"detail": "Admin access required"}` |
+
+**Request body (`application/json`):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `status` | string | yes | `"active"` or `"banned"` |
+
+**Response `200`:**
+
+```json
+{
+  "id": 2,
+  "username": "johndoe",
+  "status": "banned"
+}
+```
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | Updated status (`{"id": int, "username": str, "status": "active" \| "banned"}`) |
+| `400` | Admin attempts to ban themselves (`Cannot ban yourself`) |
+| `401` | Missing/invalid/inactive authentication (see table above) |
+| `403` | Authenticated user is not an admin (`Admin access required`) |
+| `404` | Target user does not exist (`User not found`) |
+| `409` | Target user is soft-deleted (`Cannot change status of deleted user`) |
+| `422` | Status is missing or not one of `"active"`/`"banned"` |
+
+Banning immediately blocks login, access-token use, and refresh-token exchange for the target user; setting the status back to `active` restores access.
 
 ---
 
@@ -827,9 +894,14 @@ Public. Lists likes created by a user, newest first by default.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `APP_ENV` | `production` | `development`, `test`, or `production`; controls the `DISABLE_AUTH` safety guard and affects startup behavior |
+| `LOG_LEVEL` | `INFO` | Logging level (for example `DEBUG`, `INFO`, `WARNING`) |
+| `DISABLE_AUTH` | `false` | Development/test auth bypass; **startup fails** when `true` and `APP_ENV` is not `development`/`test` |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
+
+All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. Database URLs are built with proper URL escaping for credentials containing special characters.
 
 `CORS_ORIGINS` parsing rules:
 
