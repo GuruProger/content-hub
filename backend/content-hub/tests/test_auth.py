@@ -149,9 +149,10 @@ async def test_inactive_user_cannot_login_or_use_token(async_client, get_async_s
 
         token = encode_jwt(
             {
-                "sub": username,
+                "sub": str(user_id),
                 "username": username,
                 "email": f"{username}@example.com",
+                "ver": 0,
             }
         )
         me_response = await async_client.get(
@@ -161,7 +162,7 @@ async def test_inactive_user_cannot_login_or_use_token(async_client, get_async_s
         assert me_response.status_code == 401, me_response.text
 
         refresh_token = encode_jwt(
-            {"sub": username},
+            {"sub": str(user_id), "ver": 0},
             token_type="refresh",
         )
         refresh_response = await async_client.post(
@@ -242,7 +243,8 @@ async def test_token_without_type_is_rejected(async_client, setup_test_user):
 
     token = encode_jwt(
         {
-            "sub": setup_test_user.username,
+            "sub": str(setup_test_user.id),
+            "ver": setup_test_user.token_version,
             "username": setup_test_user.username,
             "email": setup_test_user.email,
         },
@@ -262,7 +264,8 @@ async def test_expired_access_token_is_rejected(async_client, setup_test_user):
 
     token = encode_jwt(
         {
-            "sub": setup_test_user.username,
+            "sub": str(setup_test_user.id),
+            "ver": setup_test_user.token_version,
             "username": setup_test_user.username,
             "email": setup_test_user.email,
         },
@@ -285,7 +288,10 @@ async def test_expired_and_untyped_refresh_tokens_are_rejected(
     from api.auth.auth_utils import encode_jwt
 
     expired = encode_jwt(
-        {"sub": setup_test_user.username},
+        {
+            "sub": str(setup_test_user.id),
+            "ver": setup_test_user.token_version,
+        },
         expire_timedelta=timedelta(seconds=-1),
         token_type="refresh",
     )
@@ -296,7 +302,10 @@ async def test_expired_and_untyped_refresh_tokens_are_rejected(
     assert expired_response.json()["detail"] == "Invalid refresh token"
 
     untyped = encode_jwt(
-        {"sub": setup_test_user.username},
+        {
+            "sub": str(setup_test_user.id),
+            "ver": setup_test_user.token_version,
+        },
         expire_timedelta=timedelta(days=1),
         token_type=None,
     )
@@ -398,3 +407,221 @@ async def test_disabled_auth_uses_persisted_dev_user(monkeypatch):
         second_me = await client.get("/jwt/users/me/")
         assert second_me.status_code == 200, second_me.text
         assert second_me.json()["id"] == dev_id
+
+
+@pytest.mark.asyncio
+async def test_tokens_bind_to_user_id_and_version(async_client, setup_test_user):
+    from api.auth.auth_utils import decode_jwt
+
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert login_response.status_code == 200, login_response.text
+    tokens = login_response.json()
+
+    access_payload = decode_jwt(tokens["access_token"])
+    refresh_payload = decode_jwt(tokens["refresh_token"])
+    for payload in (access_payload, refresh_payload):
+        assert payload["sub"] == str(setup_test_user.id)
+        assert payload["ver"] == setup_test_user.token_version
+
+
+@pytest.mark.asyncio
+async def test_rename_does_not_transfer_old_tokens(
+    async_client, setup_test_user, get_async_session
+):
+    from api.auth.auth_utils import decode_jwt, encode_jwt
+
+    old_username = setup_test_user.username
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={"username": old_username, "password": "test_password"},
+    )
+    assert login_response.status_code == 200, login_response.text
+    tokens = login_response.json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    suffix = uuid4().hex[:8]
+    rename_response = await async_client.patch(
+        f"/api/v1/users/{setup_test_user.id}",
+        data={
+            "username": f"renamed_{suffix}",
+            "email": f"renamed_{suffix}@example.com",
+        },
+        headers=headers,
+    )
+    assert rename_response.status_code == 200, rename_response.text
+
+    register_response = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": old_username,
+            "email": f"reused_{suffix}@example.com",
+            "password": "test_password",
+        },
+    )
+    assert register_response.status_code == 201, register_response.text
+    new_owner_id = decode_jwt(register_response.json()["access_token"])["sub"]
+    assert new_owner_id != str(setup_test_user.id)
+
+    me_response = await async_client.get("/jwt/users/me/", headers=headers)
+    assert me_response.status_code == 200, me_response.text
+    assert me_response.json()["id"] == setup_test_user.id
+
+    refresh_response = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert refresh_response.status_code == 200, refresh_response.text
+    refreshed_sub = decode_jwt(refresh_response.json()["access_token"])["sub"]
+    assert refreshed_sub == str(setup_test_user.id)
+
+    forged = encode_jwt({"sub": old_username, "ver": 0})
+    forged_response = await async_client.get(
+        "/jwt/users/me/", headers={"Authorization": f"Bearer {forged}"}
+    )
+    assert forged_response.status_code == 401
+    assert forged_response.json()["detail"] == "Invalid token"
+
+
+@pytest.mark.asyncio
+async def test_token_version_mismatch_is_rejected(
+    async_client, setup_test_user, get_async_session
+):
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert login_response.status_code == 200, login_response.text
+    tokens = login_response.json()
+
+    async with get_async_session as session:
+        user = await session.get(User, setup_test_user.id)
+        user.token_version += 1
+        await session.commit()
+
+    me_response = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert me_response.status_code == 401
+    assert me_response.json()["detail"] == "Invalid token"
+
+    refresh_response = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert refresh_response.status_code == 401
+    assert refresh_response.json()["detail"] == "Invalid refresh token"
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_access_and_refresh_tokens(
+    async_client, setup_test_user
+):
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert login_response.status_code == 200, login_response.text
+    tokens = login_response.json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    logout_response = await async_client.post("/jwt/logout/", headers=headers)
+    assert logout_response.status_code == 204, logout_response.text
+
+    me_response = await async_client.get("/jwt/users/me/", headers=headers)
+    assert me_response.status_code == 401
+    assert me_response.json()["detail"] == "Invalid token"
+
+    refresh_response = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert refresh_response.status_code == 401
+    assert refresh_response.json()["detail"] == "Invalid refresh token"
+
+    relogin = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert relogin.status_code == 200, relogin.text
+    new_tokens = relogin.json()
+    new_me = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {new_tokens['access_token']}"},
+    )
+    assert new_me.status_code == 200, new_me.text
+    new_refresh = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": new_tokens["refresh_token"]}
+    )
+    assert new_refresh.status_code == 200, new_refresh.text
+
+
+@pytest.mark.asyncio
+async def test_password_change_revokes_existing_tokens(
+    async_client, setup_test_user
+):
+    login_response = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert login_response.status_code == 200, login_response.text
+    tokens = login_response.json()
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    update_response = await async_client.patch(
+        f"/api/v1/users/{setup_test_user.id}",
+        data={"password": "new_test_password"},
+        headers=headers,
+    )
+    assert update_response.status_code == 200, update_response.text
+
+    me_response = await async_client.get("/jwt/users/me/", headers=headers)
+    assert me_response.status_code == 401
+    assert me_response.json()["detail"] == "Invalid token"
+
+    refresh_response = await async_client.post(
+        "/jwt/refresh/", json={"refresh_token": tokens["refresh_token"]}
+    )
+    assert refresh_response.status_code == 401
+    assert refresh_response.json()["detail"] == "Invalid refresh token"
+
+    old_password_login = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "test_password"},
+    )
+    assert old_password_login.status_code == 401
+
+    new_password_login = await async_client.post(
+        "/jwt/login/",
+        data={"username": setup_test_user.username, "password": "new_test_password"},
+    )
+    assert new_password_login.status_code == 200, new_password_login.text
+
+
+@pytest.mark.asyncio
+async def test_login_unknown_user_performs_dummy_password_check(
+    async_client, monkeypatch
+):
+    from api.auth import auth_config
+
+    calls = []
+    original_validate = auth_config.auth_utils.validate_password
+
+    def spy_validate(password: str, hashed_password: bytes) -> bool:
+        calls.append((password, hashed_password))
+        return original_validate(password, hashed_password)
+
+    monkeypatch.setattr(auth_config.auth_utils, "validate_password", spy_validate)
+
+    response = await async_client.post(
+        "/jwt/login/",
+        data={
+            "username": f"missing_user_{uuid4().hex[:8]}",
+            "password": "test_password",
+        },
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Incorrect username or password"
+    assert len(calls) == 1
+    assert calls[0][0] == "test_password"
+    assert calls[0][1] == auth_config._get_dummy_password_hash()

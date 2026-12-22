@@ -71,7 +71,8 @@ async def setup_test_article(get_async_session: AsyncSession, setup_test_user: U
 @pytest_asyncio.fixture()
 async def authorized_client(async_client, setup_test_user):
     jwt_payload = {
-        "sub": setup_test_user.username,
+        "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
         "username": setup_test_user.username,
         "email": setup_test_user.email,
     }
@@ -146,7 +147,8 @@ async def test_delete_like_not_found(authorized_client, setup_test_user):
 @pytest.mark.asyncio
 async def test_list_likes_by_article(authorized_client, setup_test_article, setup_test_user, setup_second_user):
     second_jwt_payload = {
-        "sub": setup_second_user.username,
+        "sub": str(setup_second_user.id),
+        "ver": setup_second_user.token_version,
         "username": setup_second_user.username,
         "email": setup_second_user.email,
     }
@@ -223,14 +225,16 @@ async def test_like_article_list_pagination_sorting_and_validation(
 ):
     token1 = encode_jwt(
         {
-            "sub": setup_test_user.username,
+            "sub": str(setup_test_user.id),
+            "ver": setup_test_user.token_version,
             "username": setup_test_user.username,
             "email": setup_test_user.email,
         }
     )
     token2 = encode_jwt(
         {
-            "sub": setup_second_user.username,
+            "sub": str(setup_second_user.id),
+            "ver": setup_second_user.token_version,
             "username": setup_second_user.username,
             "email": setup_second_user.email,
         }

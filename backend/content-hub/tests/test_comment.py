@@ -49,7 +49,8 @@ async def setup_test_article(get_async_session: AsyncSession, setup_test_user: U
 @pytest_asyncio.fixture()
 async def authorized_client(async_client, setup_test_user):
     jwt_payload = {
-        "sub": setup_test_user.username,
+        "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
         "username": setup_test_user.username,
         "email": setup_test_user.email,
     }
@@ -191,7 +192,8 @@ async def test_update_and_delete_foreign_comment_returns_403(
         "Authorization": "Bearer "
         + encode_jwt(
             {
-                "sub": setup_test_user.username,
+                "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
                 "username": setup_test_user.username,
                 "email": setup_test_user.email,
             }
@@ -257,7 +259,8 @@ async def test_comment_includes_author_and_like_stats(
         "Authorization": "Bearer "
         + encode_jwt(
             {
-                "sub": setup_test_user.username,
+                "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
                 "username": setup_test_user.username,
                 "email": setup_test_user.email,
             }
@@ -341,7 +344,8 @@ async def test_comment_pagination_sorting_and_validation(
         "Authorization": "Bearer "
         + encode_jwt(
             {
-                "sub": setup_test_user.username,
+                "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
                 "username": setup_test_user.username,
                 "email": setup_test_user.email,
             }

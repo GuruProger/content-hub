@@ -135,6 +135,20 @@ async def test_admin_can_ban_and_unban_user(
     )
     assert login_after_unban.status_code == 200
 
+    stale_access = await async_client.get(
+        "/jwt/users/me/",
+        headers={"Authorization": f"Bearer {user_tokens['access_token']}"},
+    )
+    assert stale_access.status_code == 401
+    assert stale_access.json()["detail"] == "Invalid token"
+
+    stale_refresh = await async_client.post(
+        "/jwt/refresh/",
+        json={"refresh_token": user_tokens["refresh_token"]},
+    )
+    assert stale_refresh.status_code == 401
+    assert stale_refresh.json()["detail"] == "Invalid refresh token"
+
 
 @pytest.mark.asyncio
 async def test_admin_status_endpoint_authorization(

@@ -113,9 +113,11 @@ async def update_user(
     """
     user = await get_user_by_id(session, user_id)
     update_data = user_update.model_dump(exclude_unset=True)
+    password_changed = False
 
     if "password" in update_data and update_data["password"]:
         update_data["password"] = hash_password(update_data["password"])
+        password_changed = True
 
     if avatar:
         update_data["avatar"] = await process_avatar(avatar)
@@ -123,6 +125,9 @@ async def update_user(
     for field, value in update_data.items():
         if value is not None:
             setattr(user, field, value)
+
+    if password_changed:
+        user.token_version += 1
 
     await session.commit()
     await session.refresh(user)
@@ -134,6 +139,7 @@ async def delete_user(session: AsyncSession, user_id: int) -> None:
     """Mark a user as deleted (soft delete)."""
     user = await get_user_by_id(session, user_id)
     user.status = AccountStatus.DELETED
+    user.token_version += 1
     await session.commit()
 
 
@@ -156,7 +162,10 @@ async def update_user_status(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot ban yourself",
         )
+    previous_status = user.status
     user.status = new_status
+    if new_status != previous_status:
+        user.token_version += 1
     await session.commit()
     await session.refresh(user)
     return user

@@ -74,6 +74,12 @@ class User(IDMixin, TimestampMixin, Base):
         server_default=text("'ACTIVE'::account_status"),
         nullable=False,
     )
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
 
     articles: Mapped[List["Article"]] = relationship(
         "Article", back_populates="author", cascade="all, delete-orphan"

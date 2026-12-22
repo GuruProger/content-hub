@@ -1,4 +1,5 @@
 from datetime import timedelta
+from functools import lru_cache
 from secrets import token_urlsafe
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -29,6 +30,12 @@ router = APIRouter(prefix="/jwt", tags=["JWT"])
 
 DEV_USER_USERNAME = "dev"
 DEV_USER_EMAIL = "dev-user@content-hub.local"
+
+
+@lru_cache
+def _get_dummy_password_hash() -> bytes:
+    """Hash used to keep login timing uniform for unknown usernames."""
+    return auth_utils.hash_password("content-hub-dummy-password")
 
 
 async def get_disabled_auth_user(
@@ -76,7 +83,16 @@ async def validate_auth_user(
     )
     user = result.scalar_one_or_none()
 
-    if not user or not auth_utils.validate_password(
+    if user is None:
+        auth_utils.validate_password(
+            password=user_login.password,
+            hashed_password=_get_dummy_password_hash(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+        )
+    if not auth_utils.validate_password(
         password=user_login.password,
         hashed_password=user.password,
     ):
@@ -134,14 +150,16 @@ async def _get_active_user_from_payload(
     payload: dict,
     session: AsyncSession,
 ) -> User:
-    username: str | None = payload.get("sub")
-    if not username:
+    raw_user_id = payload.get("sub")
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token",
         )
 
-    result = await session.execute(select(User).where(User.username == username))
+    result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
 
     if not user:
@@ -153,6 +171,11 @@ async def _get_active_user_from_payload(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Inactive user",
+        )
+    if payload.get("ver") != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
         )
     return user
 
@@ -192,15 +215,16 @@ async def get_current_admin_user(
 def create_token_pair(user: User) -> Token:
     access_token = auth_utils.encode_jwt(
         {
-            "sub": user.username,
+            "sub": str(user.id),
             "username": user.username,
             "email": user.email,
+            "ver": user.token_version,
         },
         expire_minutes=settings.access_token_expire_minutes,
         token_type="access",
     )
     refresh_token = auth_utils.encode_jwt(
-        {"sub": user.username},
+        {"sub": str(user.id), "ver": user.token_version},
         expire_timedelta=timedelta(days=settings.refresh_token_expire_days),
         token_type="refresh",
     )
@@ -248,20 +272,38 @@ async def refresh_token_endpoint(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
-    username = payload.get("sub")
-    if not username:
+    raw_user_id = payload.get("sub")
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
-    result = await session.execute(select(User).where(User.username == username))
+    result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user or user.status != AccountStatus.ACTIVE:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
+    if payload.get("ver") != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        )
     return create_token_pair(user)
+
+
+@router.post("/logout/", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_endpoint(
+    current_user: User = Depends(get_current_auth_user),
+    session: AsyncSession = Depends(session_getter),
+) -> None:
+    """Revoke all currently issued access and refresh tokens for the user."""
+    current_user.token_version += 1
+    await session.commit()
+    return None
 
 
 @router.get("/users/me/")

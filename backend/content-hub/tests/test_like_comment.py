@@ -82,7 +82,8 @@ async def setup_test_comment(
 @pytest_asyncio.fixture()
 async def authorized_client(async_client, setup_test_user):
     jwt_payload = {
-        "sub": setup_test_user.username,
+        "sub": str(setup_test_user.id),
+        "ver": setup_test_user.token_version,
         "username": setup_test_user.username,
         "email": setup_test_user.email,
     }
@@ -155,7 +156,8 @@ async def test_list_likes_by_comment(
     await authorized_client.post("/api/v1/like_comments/", json=payload1)
 
     token2 = encode_jwt({
-        "sub": setup_second_user.username,
+        "sub": str(setup_second_user.id),
+        "ver": setup_second_user.token_version,
         "username": setup_second_user.username,
         "email": setup_second_user.email,
     })
@@ -216,14 +218,16 @@ async def test_like_comment_list_pagination_sorting_and_validation(
 ):
     token1 = encode_jwt(
         {
-            "sub": setup_test_user.username,
+            "sub": str(setup_test_user.id),
+            "ver": setup_test_user.token_version,
             "username": setup_test_user.username,
             "email": setup_test_user.email,
         }
     )
     token2 = encode_jwt(
         {
-            "sub": setup_second_user.username,
+            "sub": str(setup_second_user.id),
+            "ver": setup_second_user.token_version,
             "username": setup_second_user.username,
             "email": setup_second_user.email,
         }

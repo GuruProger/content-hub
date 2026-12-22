@@ -310,7 +310,8 @@ class TestUserAPI:
         original = {}
         original["decode_jwt"] = auth_utils.decode_jwt
         auth_utils.decode_jwt = lambda token: {
-            "sub": "ghost_user",
+            "sub": str(nonexistent_id),
+            "ver": 0,
             "username": "ghost_user",
             "email": "ghost@example.com"
         }

@@ -7,7 +7,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from api import router as api_router
 from api.auth import auth_router
 from api.auth.auth_config import (
-    DEV_USER_USERNAME,
     get_current_auth_user,
     get_current_auth_user_optional,
     get_disabled_auth_user,
@@ -49,7 +48,7 @@ def create_app() -> FastAPI:
 
         async def override_get_token_payload():
             return {
-                "sub": DEV_USER_USERNAME,
+                "sub": "0",
                 "iat": 1234567890,
                 "type": "access",
             }
@@ -61,7 +60,7 @@ def create_app() -> FastAPI:
 
         async def override_get_token_payload_optional():
             return {
-                "sub": DEV_USER_USERNAME,
+                "sub": "0",
                 "iat": 1234567890,
                 "type": "access",
             }
