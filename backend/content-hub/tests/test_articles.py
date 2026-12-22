@@ -1077,3 +1077,189 @@ async def test_patch_article_tags_order_and_orphan_cleanup(
             select(Tag).where(Tag.name == new_name)
         )
         assert result.scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_shared_tag_lives_until_last_article_is_deleted(
+    async_client, test_user_id, article_data, auth_token, get_async_session
+):
+    from sqlalchemy import select
+
+    from core.models import Tag
+
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    shared_tag = f"shared-{uuid4().hex[:8]}"
+
+    first_id = await TestArticleAPI._create_article(
+        async_client,
+        test_user_id,
+        {**article_data, "title": f"Shared A {uuid4().hex[:8]}", "tags": [shared_tag]},
+        auth_token,
+    )
+    second_id = await TestArticleAPI._create_article(
+        async_client,
+        test_user_id,
+        {**article_data, "title": f"Shared B {uuid4().hex[:8]}", "tags": [shared_tag]},
+        auth_token,
+    )
+
+    delete_first = await async_client.delete(
+        f"{BASE_URL}{first_id}", headers=headers
+    )
+    assert delete_first.status_code == 204
+    result = await get_async_session.execute(select(Tag).where(Tag.name == shared_tag))
+    assert result.scalar_one_or_none() is not None
+
+    delete_second = await async_client.delete(
+        f"{BASE_URL}{second_id}", headers=headers
+    )
+    assert delete_second.status_code == 204
+    result = await get_async_session.execute(select(Tag).where(Tag.name == shared_tag))
+    assert result.scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_article_tag_order_persisted_on_create_and_patch(
+    async_client, test_user_id, article_data, auth_token
+):
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    suffix = uuid4().hex[:8]
+    tag_a = f"a-order-{suffix}"
+    tag_b = f"b-order-{suffix}"
+
+    created = await async_client.post(
+        BASE_URL,
+        json={**article_data, "user_id": test_user_id, "tags": [tag_b, tag_a]},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    created_data = created.json()
+    assert [tag["name"] for tag in created_data["tags"]] == [tag_b, tag_a]
+    article_id = created_data["id"]
+
+    reordered = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"tags": [tag_a, tag_b]},
+        headers=headers,
+    )
+    assert reordered.status_code == 200, reordered.text
+    assert [tag["name"] for tag in reordered.json()["tags"]] == [tag_a, tag_b]
+
+    # The new order is persisted, not only echoed by the PATCH response.
+    fetched = await async_client.get(f"{BASE_URL}{article_id}")
+    assert fetched.status_code == 200, fetched.text
+    assert [tag["name"] for tag in fetched.json()["tags"]] == [tag_a, tag_b]
+
+
+@pytest.mark.asyncio
+async def test_suggested_end_date_includes_sub_second_last_row(
+    async_client, test_user_id, get_async_session
+):
+    from core.models import Article
+
+    unique = uuid4().hex[:8]
+    late_evening = datetime(2024, 3, 15, 23, 59, 59, 500000)
+    article = Article(
+        title=f"Boundary article {unique}",
+        content=f"Boundary content {unique}",
+        user_id=test_user_id,
+        is_published=True,
+        created_at=late_evening,
+        updated_at=late_evening,
+    )
+    get_async_session.add(article)
+    await get_async_session.commit()
+    article_id = article.id
+
+    included = await async_client.get(
+        f"{BASE_URL}suggested/?user_id={test_user_id}&end_date=2024-03-15&limit=100"
+    )
+    assert included.status_code == 200, included.text
+    assert article_id in {item["id"] for item in included.json()["items"]}
+
+    excluded = await async_client.get(
+        f"{BASE_URL}suggested/?user_id={test_user_id}&end_date=2024-03-14&limit=100"
+    )
+    assert excluded.status_code == 200, excluded.text
+    assert article_id not in {item["id"] for item in excluded.json()["items"]}
+
+
+@pytest.mark.asyncio
+async def test_pagination_offset_upper_bound(async_client, test_user_id):
+    endpoints = [
+        f"{BASE_URL}user/{test_user_id}",
+        f"{BASE_URL}suggested/",
+    ]
+    for endpoint in endpoints:
+        too_large = await async_client.get(f"{endpoint}?offset=1000001")
+        assert too_large.status_code == 422, (
+            f"{endpoint} returned {too_large.status_code}: {too_large.text}"
+        )
+
+        at_bound = await async_client.get(f"{endpoint}?offset=1000000")
+        assert at_bound.status_code == 200, at_bound.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["title", "content"])
+async def test_whitespace_only_title_and_content_rejected(
+    async_client, test_user_id, article_data, auth_token, field
+):
+    headers = {"Authorization": f"Bearer {auth_token}"}
+
+    for blank in ("   ", "\t\n "):
+        create = await async_client.post(
+            BASE_URL,
+            json={**article_data, "user_id": test_user_id, field: blank},
+            headers=headers,
+        )
+        assert create.status_code == 422, f"{field}={blank!r}: {create.text}"
+
+    article_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, article_data, auth_token
+    )
+    for blank in ("   ", "\t\n "):
+        patch = await async_client.patch(
+            f"{BASE_URL}{article_id}",
+            json={field: blank},
+            headers=headers,
+        )
+        assert patch.status_code == 422, f"{field}={blank!r}: {patch.text}"
+
+
+@pytest.mark.asyncio
+async def test_existing_tag_row_reused_on_create(
+    async_client, test_user_id, article_data, auth_token, get_async_session
+):
+    from sqlalchemy import func, select
+
+    from core.models import Tag
+
+    tag_name = f"reuse-{uuid4().hex[:8]}"
+    first_id = await TestArticleAPI._create_article(
+        async_client,
+        test_user_id,
+        {**article_data, "tags": [tag_name]},
+        auth_token,
+    )
+    second_id = await TestArticleAPI._create_article(
+        async_client,
+        test_user_id,
+        {**article_data, "title": f"Reuse second {uuid4().hex[:8]}", "tags": [tag_name]},
+        auth_token,
+    )
+
+    tag_count = (
+        await get_async_session.execute(
+            select(func.count()).select_from(Tag).where(Tag.name == tag_name)
+        )
+    ).scalar_one()
+    assert tag_count == 1
+
+    tag_id = (
+        await get_async_session.execute(select(Tag.id).where(Tag.name == tag_name))
+    ).scalar_one()
+    for article_id in (first_id, second_id):
+        fetched = await async_client.get(f"{BASE_URL}{article_id}")
+        assert fetched.status_code == 200, fetched.text
+        assert [tag["id"] for tag in fetched.json()["tags"]] == [tag_id]

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Sequence
 
 from fastapi import HTTPException, status
@@ -47,10 +47,12 @@ async def create_article(
             article_create.tags, settings.article.max_tags
         )
 
-        # Get or create tags and associate with article
+        # Get or create tags and associate with article, persisting the order
         tags = await process_tags(session, normalized_tags)
-        for tag in tags:
-            session.add(ArticleTag(article_id=article.id, tag_id=tag.id))
+        for position, tag in enumerate(tags):
+            session.add(
+                ArticleTag(article_id=article.id, tag_id=tag.id, position=position)
+            )
 
     # Commit transaction
     await session.commit()
@@ -139,11 +141,11 @@ async def update_article(
             article_update.tags, settings.article.max_tags
         )
 
-        # Synchronize tags (add new, remove unused)
-        await sync_article_tags(
+        # Synchronize tags (add new, reorder, remove detached)
+        removed_tag_ids = await sync_article_tags(
             session=session, article=article, new_tag_names=normalized_tags
         )
-        await delete_unused_tags(session)
+        await delete_unused_tags(session, removed_tag_ids)
 
     # Update the article in the database before commit
     await session.flush()
@@ -168,22 +170,28 @@ async def delete_article(
 
     :param session: AsyncSession for database interaction
     :param article_id: ID of the article to delete
-    :param cleanup_unused_tags: If True, removes tags not used in other articles
+    :param cleanup_unused_tags: If True, removes tags that this article
+        detached and that no other article uses
     """
-    # Get article (simple load without relationships)
-    article = await session.get(Article, article_id)
+    stmt = (
+        select(Article)
+        .where(Article.id == article_id)
+        .options(selectinload(Article.article_tags))
+    )
+    article = (await session.execute(stmt)).scalar_one_or_none()
     if not article:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
         )
+    detached_tag_ids = [article_tag.tag_id for article_tag in article.article_tags]
 
     await session.delete(article)
     await session.flush()
 
-    # Clean up unused tags if requested before committing so both changes
-    # are persisted atomically.
+    # Clean up tags detached by this delete if requested before committing so
+    # both changes are persisted atomically.
     if cleanup_unused_tags:
-        await delete_unused_tags(session)
+        await delete_unused_tags(session, detached_tag_ids)
 
     await session.commit()
 
@@ -267,13 +275,19 @@ async def get_suggested_articles_page(
     limit: int = 20,
     offset: int = 0,
 ) -> tuple[Sequence[Article], int]:
-    """Retrieve a page of published articles with optional filters."""
+    """
+    Retrieve a page of published articles with optional filters.
+
+    ``end_date`` is an inclusive day boundary: rows are matched with a
+    half-open range ``created_at < end_date + 1 day`` so sub-second timestamps
+    on that day are not dropped.
+    """
     base_query = select(Article).where(Article.is_published.is_(True))
 
     if start_date:
         base_query = base_query.where(Article.created_at >= start_date)
     if end_date:
-        base_query = base_query.where(Article.created_at <= end_date)
+        base_query = base_query.where(Article.created_at < end_date + timedelta(days=1))
 
     if tags:
         tag_conditions = []

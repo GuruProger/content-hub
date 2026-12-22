@@ -47,12 +47,31 @@ class ArticleBaseSchema(BaseModel, ConfigMixin):
     )
 
 
+def _reject_blank_text(value: str) -> str:
+    """
+    Reject values that are empty or whitespace-only.
+
+    The value itself is returned unchanged: write payloads are never
+    stripped, so a title like "  My title  " is stored verbatim while "   "
+    fails validation with a 422.
+    """
+    if not value.strip():
+        raise ValueError("Field must not be blank or whitespace-only")
+    return value
+
+
 class ArticleCreateSchema(ArticleBaseSchema):
     """Model for creating a new article"""
 
     user_id: int
     is_published: bool = False
     tags: List[str] = []
+
+    @field_validator("title", "content")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        """Reject title/content that are empty after ``strip()``."""
+        return _reject_blank_text(value)
 
 
 class ArticleUpdateSchema(BaseModel, ConfigMixin):
@@ -77,6 +96,12 @@ class ArticleUpdateSchema(BaseModel, ConfigMixin):
         if value is None:
             raise ValueError("Field cannot be null")
         return value
+
+    @field_validator("title", "content")
+    @classmethod
+    def reject_blank_text(cls, value: str) -> str:
+        """Reject title/content that are empty after ``strip()``."""
+        return _reject_blank_text(value)
 
 
 class ArticleReadSchema(ArticleBaseSchema):

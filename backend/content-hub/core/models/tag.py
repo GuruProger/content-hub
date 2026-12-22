@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -35,6 +35,7 @@ class ArticleTag(Base):
     Attributes:
             article_id (int): Foreign key to article.id.
             tag_id (int): Foreign key to tag.id.
+            position (int): Zero-based position of the tag in the article.
     """
 
     article_id: Mapped[int] = mapped_column(
@@ -42,6 +43,9 @@ class ArticleTag(Base):
     )
     tag_id: Mapped[int] = mapped_column(
         ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
     )
 
     article: Mapped["Article"] = relationship("Article", back_populates="article_tags")

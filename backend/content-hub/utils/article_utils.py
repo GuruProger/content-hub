@@ -1,6 +1,7 @@
-from typing import List
+from typing import Iterable, List
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import Article, ArticleTag, Tag
@@ -30,66 +31,86 @@ def validate_tags(tags: List[str], max_tags: int) -> list[str]:
 
 
 async def process_tags(session: AsyncSession, tag_names: List[str]) -> List[Tag]:
-    """Get or create tags by name in a single batch query, preserving order."""
+    """
+    Get or create tags by name, preserving input order.
+
+    Missing names are inserted with ``INSERT ... ON CONFLICT (name) DO NOTHING``
+    so two concurrent requests creating the same new tag cannot fail on the
+    unique constraint: one inserts the row, the other reuses it. The full
+    requested name set is then re-selected in a single query, so every returned
+    ``Tag`` is a persisted row.
+    """
     names = list(dict.fromkeys(tag_names))
     if not names:
         return []
 
+    upsert_stmt = pg_insert(Tag).values([{"name": name} for name in names])
+    await session.execute(upsert_stmt.on_conflict_do_nothing(index_elements=["name"]))
+
     result = await session.execute(select(Tag).where(Tag.name.in_(names)))
     existing = {tag.name: tag for tag in result.scalars().all()}
-
-    new_tags = [Tag(name=name) for name in names if name not in existing]
-    if new_tags:
-        session.add_all(new_tags)
-        await session.flush()
-        for tag in new_tags:
-            existing[tag.name] = tag
-
     return [existing[name] for name in names]
 
 
 async def sync_article_tags(
     session: AsyncSession, article: Article, new_tag_names: List[str]
-) -> None:
+) -> list[int]:
     """
-    Synchronize article tags with the provided list.
-    Adds new tags and removes unused ones, preserving desired order.
+    Synchronize article tags with the provided list, persisting tag order.
+
+    Tags that stay keep their association (with ``position`` rewritten to the
+    index in ``new_tag_names``); associations for tags that are no longer
+    requested are deleted. Returns the ids of the detached tags so the caller
+    can run the scoped orphan cleanup on them.
     """
     normalized_names = list(dict.fromkeys(new_tag_names))
     new_tags = await process_tags(session, normalized_names)
+    desired_ids = {tag.id for tag in new_tags}
 
-    existing_by_name = {at.tag.name: at for at in article.article_tags}
-    desired_names = {tag.name for tag in new_tags}
+    existing_by_tag_id = {at.tag_id: at for at in article.article_tags}
+    removed_tag_ids = [
+        at.tag_id for at in article.article_tags if at.tag_id not in desired_ids
+    ]
+    for tag_id in removed_tag_ids:
+        await session.delete(existing_by_tag_id[tag_id])
 
-    for name, article_tag in existing_by_name.items():
-        if name not in desired_names:
-            await session.delete(article_tag)
-
-    for tag in new_tags:
-        if tag.name not in existing_by_name:
-            session.add(ArticleTag(article_id=article.id, tag_id=tag.id))
+    for position, tag in enumerate(new_tags):
+        article_tag = existing_by_tag_id.get(tag.id)
+        if article_tag is None:
+            session.add(
+                ArticleTag(
+                    article_id=article.id, tag_id=tag.id, position=position
+                )
+            )
+        else:
+            article_tag.position = position
 
     await session.flush()
+    return removed_tag_ids
 
 
-async def delete_unused_tags(session: AsyncSession) -> int:
+async def delete_unused_tags(
+    session: AsyncSession, tag_ids: Iterable[int]
+) -> int:
     """
-    Delete tags that aren't associated with any articles.
-    Returns the number of tags deleted.
+    Delete the given tags if no article references them anymore.
+
+    Only the tag ids detached by the current operation are considered, and the
+    "still referenced" check runs atomically inside a single ``DELETE ... WHERE
+    NOT EXISTS`` statement, so a tag another transaction is attaching is never
+    removed. Returns the number of tags deleted.
     """
-    # Находим неиспользуемые теги (без связанных статей)
-    stmt = select(Tag).where(~Tag.article_tags.any())
+    ids = list(dict.fromkeys(tag_ids))
+    if not ids:
+        return 0
+
+    stmt = (
+        delete(Tag)
+        .where(
+            Tag.id.in_(ids),
+            ~select(ArticleTag.tag_id).where(ArticleTag.tag_id == Tag.id).exists(),
+        )
+        .execution_options(synchronize_session=False)
+    )
     result = await session.execute(stmt)
-    unused_tags = result.scalars().all()
-
-    # Удаляем неиспользуемые теги
-    count = 0
-    for tag in unused_tags:
-        await session.delete(tag)
-        count += 1
-
-    # Если были удаления, применяем изменения
-    if count > 0:
-        await session.flush()
-
-    return count
+    return result.rowcount or 0

@@ -54,7 +54,9 @@ async def get_suggested_articles_endpoint(
     limit: int = Query(
         description="Maximum number of articles", default=20, ge=1, le=100
     ),
-    offset: int = Query(description="Pagination offset", default=0, ge=0),
+    offset: int = Query(
+        description="Pagination offset", default=0, ge=0, le=1_000_000
+    ),
     sort_by: ArticleSortBy = Query(
         description="Sort field", default="created_at"
     ),
@@ -67,7 +69,9 @@ async def get_suggested_articles_endpoint(
     ),
     end_date: Optional[str] = Query(
         default=None,
-        description="Filter articles created before this date (format: yyyy-mm-dd)",
+        description=(
+            "Filter articles created on or before this date (format: yyyy-mm-dd)"
+        ),
         example=date.today().isoformat(),
     ),
     user_id: Optional[int] = Query(
@@ -96,9 +100,7 @@ async def get_suggested_articles_endpoint(
 
     if end_date:
         try:
-            parsed_end_date = datetime.strptime(
-                end_date + " 23:59:59", "%Y-%m-%d %H:%M:%S"
-            )
+            parsed_end_date = datetime.strptime(end_date, "%Y-%m-%d")
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -145,7 +147,7 @@ async def get_user_articles_endpoint(
         description="Filter by publication status (owner only for drafts)",
     ),
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
     sort_by: ArticleSortBy = Query(default="created_at"),
     order: SortOrder = Query(default="desc"),
     session: AsyncSession = Depends(db_helper.session_getter),

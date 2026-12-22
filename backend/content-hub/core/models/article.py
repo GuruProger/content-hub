@@ -68,7 +68,10 @@ class Article(IDMixin, TimestampMixin, Base):
         "LikeArticle", back_populates="article", cascade="all, delete-orphan"
     )
     article_tags: Mapped[List["ArticleTag"]] = relationship(
-        "ArticleTag", back_populates="article", cascade="all, delete-orphan"
+        "ArticleTag",
+        back_populates="article",
+        cascade="all, delete-orphan",
+        order_by="ArticleTag.position",
     )
     comments: Mapped[List["Comment"]] = relationship(
         "Comment", back_populates="article", cascade="all, delete-orphan"
