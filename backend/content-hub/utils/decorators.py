@@ -152,19 +152,10 @@ def article_error_handler(func):
                 status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
             )
 
-        except IntegrityError as e:
+        except IntegrityError:
             if session:
                 await session.rollback()
 
-            # Check for uniqueness violation
-            error_msg = str(e).lower()
-            if "unique" in error_msg:  # Currently not in use
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Article with these properties already exists",
-                )
-
-            # Otherwise general data integrity error
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Database integrity error",
@@ -190,13 +181,13 @@ def article_error_handler(func):
             )
 
         except Exception:
-            logger.exception("Unexpected error in %s", func.__qualname__)
+            logger.exception("Unhandled error in %s", func.__qualname__)
             if session:
                 await session.rollback()
 
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Unexpected error",
+                detail="Internal server error",
             )
 
     return wrapper

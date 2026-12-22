@@ -27,7 +27,7 @@ async def request_logging_middleware(
         response = await call_next(request)
     except Exception:
         duration_ms = (time.perf_counter() - started_at) * 1000
-        request_logger.exception(
+        request_logger.error(
             "request method=%s path=%s status=%d duration_ms=%.2f",
             request.method,
             request.url.path,
@@ -48,11 +48,19 @@ async def request_logging_middleware(
 
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    root: BaseException = exc
+    while isinstance(root, BaseExceptionGroup) and root.exceptions:
+        root = root.exceptions[0]
+    # Starlette may wrap middleware exceptions in an ExceptionGroup and attach
+    # it as context; log only the root cause to avoid duplicate tracebacks.
+    root.__context__ = None
+    root.__cause__ = None
+    root.__suppress_context__ = True
     error_logger.error(
         "Unhandled exception on %s %s",
         request.method,
         request.url.path,
-        exc_info=(type(exc), exc, exc.__traceback__),
+        exc_info=(type(root), root, root.__traceback__),
     )
     return JSONResponse(
         status_code=500,
