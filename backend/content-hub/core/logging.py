@@ -1,12 +1,39 @@
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from uuid import uuid4
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
 request_logger = logging.getLogger("content_hub.requests")
 error_logger = logging.getLogger("content_hub.errors")
+
+REQUEST_ID_HEADER = "X-Request-ID"
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+request_id_contextvar: ContextVar[str | None] = ContextVar(
+    "request_id", default=None
+)
+
+
+def sanitize_request_id(raw: str | None) -> str:
+    """Return a valid request id, generating a new one when absent or unsafe."""
+    if raw is not None and _REQUEST_ID_PATTERN.fullmatch(raw):
+        return raw
+    return uuid4().hex
+
+
+def get_request_id(request: Request | None = None) -> str | None:
+    request_id = request_id_contextvar.get()
+    if request_id:
+        return request_id
+    if request is not None:
+        state_request_id = getattr(request.state, "request_id", None)
+        if isinstance(state_request_id, str):
+            return state_request_id
+    return None
 
 
 def configure_logging(level: str) -> None:
@@ -18,31 +45,49 @@ def configure_logging(level: str) -> None:
     logging.getLogger().setLevel(numeric_level)
 
 
+async def request_id_middleware(
+    request: Request,
+    call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    request_id = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER))
+    request.state.request_id = request_id
+    token = request_id_contextvar.set(request_id)
+    try:
+        response = await call_next(request)
+    finally:
+        request_id_contextvar.reset(token)
+    response.headers[REQUEST_ID_HEADER] = request_id
+    return response
+
+
 async def request_logging_middleware(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
     started_at = time.perf_counter()
+    request_id = get_request_id(request) or "-"
     try:
         response = await call_next(request)
     except Exception:
         duration_ms = (time.perf_counter() - started_at) * 1000
         request_logger.error(
-            "request method=%s path=%s status=%d duration_ms=%.2f",
+            "request method=%s path=%s status=%d duration_ms=%.2f request_id=%s",
             request.method,
             request.url.path,
             500,
             duration_ms,
+            request_id,
         )
         raise
 
     duration_ms = (time.perf_counter() - started_at) * 1000
     request_logger.info(
-        "request method=%s path=%s status=%d duration_ms=%.2f",
+        "request method=%s path=%s status=%d duration_ms=%.2f request_id=%s",
         request.method,
         request.url.path,
         response.status_code,
         duration_ms,
+        request_id,
     )
     return response
 
@@ -56,13 +101,17 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     root.__context__ = None
     root.__cause__ = None
     root.__suppress_context__ = True
+    request_id = get_request_id(request)
     error_logger.error(
-        "Unhandled exception on %s %s",
+        "Unhandled exception on %s %s request_id=%s",
         request.method,
         request.url.path,
+        request_id or "-",
         exc_info=(type(root), root, root.__traceback__),
     )
+    headers = {REQUEST_ID_HEADER: request_id} if request_id else None
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error"},
+        headers=headers,
     )

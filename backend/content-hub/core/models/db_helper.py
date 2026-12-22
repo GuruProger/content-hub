@@ -9,6 +9,8 @@ from sqlalchemy.ext.asyncio import (
 
 from core.config import settings
 
+CONNECT_TIMEOUT_SECONDS = 10
+
 
 class DatabaseHelper:
     def __init__(
@@ -16,8 +18,8 @@ class DatabaseHelper:
         url: str,
         echo: bool = False,
         echo_pool: bool = False,
-        max_overflow: int = 10,
-        pool_size: int = 20,
+        max_overflow: int = 20,
+        pool_size: int = 10,
     ) -> None:
         """
         Initialize a new instance of DatabaseHelper with the provided database URL,
@@ -37,6 +39,9 @@ class DatabaseHelper:
             echo_pool=echo_pool,
             max_overflow=max_overflow,
             pool_size=pool_size,
+            hide_parameters=True,
+            pool_pre_ping=True,
+            connect_args={"timeout": CONNECT_TIMEOUT_SECONDS},
         )
         self.session_factory = async_sessionmaker(
             bind=self.engine,

@@ -5,6 +5,7 @@ from sqlalchemy.engine import make_url
 
 from core.config import (
     DEFAULT_CORS_ORIGINS,
+    DatabaseConfig,
     Settings,
     parse_cors_origins,
     settings,
@@ -111,6 +112,141 @@ def test_backend_port_validated(monkeypatch):
 
     monkeypatch.setenv("BACKEND_PORT", "9000")
     assert Settings(_env_file=None).run.port == 9000  # pyright: ignore[reportCallIssue]
+
+
+def _base_settings_kwargs() -> dict[str, object]:
+    return {
+        "postgres_db": "db",
+        "postgres_user": "user",
+        "postgres_password": "password",
+        "postgres_host": "localhost",
+        "postgres_port": 5432,
+    }
+
+
+@pytest.mark.parametrize(
+    "field", ["backend_port", "postgres_port", "test_postgres_port"]
+)
+@pytest.mark.parametrize("value", [0, -1, 65536])
+def test_ports_reject_out_of_range_values(field, value):
+    values = _base_settings_kwargs()
+    values[field] = value
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert field in {error["loc"][0] for error in exc_info.value.errors()}
+
+
+def test_ports_accept_boundaries():
+    values = _base_settings_kwargs()
+    values.update(
+        backend_port=1,
+        postgres_port=65535,
+        test_postgres_port=65535,
+    )
+    custom = Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert custom.backend_port == 1
+    assert custom.postgres_port == 65535
+    assert custom.test_postgres_port == 65535
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("access_token_expire_minutes", 0),
+        ("access_token_expire_minutes", -5),
+        ("access_token_expire_minutes", 10**6),
+        ("refresh_token_expire_days", 0),
+        ("refresh_token_expire_days", -1),
+        ("refresh_token_expire_days", 10**6),
+    ],
+)
+def test_token_ttl_rejects_out_of_range_values(field, value):
+    values = _base_settings_kwargs()
+    values[field] = value
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert field in {error["loc"][0] for error in exc_info.value.errors()}
+
+
+@pytest.mark.parametrize("level", ["debug", " Info ", "WARNING", "error", "critical"])
+def test_log_level_is_case_insensitive(level):
+    values = _base_settings_kwargs()
+    values["log_level"] = level
+    custom = Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert custom.log_level == level.strip().upper()
+
+
+@pytest.mark.parametrize("level", ["verbose", "NOTSET", "TRACE", ""])
+def test_invalid_log_level_rejected(level):
+    values = _base_settings_kwargs()
+    values["log_level"] = level
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert "log_level" in {error["loc"][0] for error in exc_info.value.errors()}
+
+
+@pytest.mark.parametrize(
+    "origins",
+    ["*", "http://localhost:3000, *", " https://app.example.com ,* "],
+)
+def test_cors_wildcard_is_rejected(origins):
+    values = _base_settings_kwargs()
+    values["cors_origins"] = origins
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert "wildcard" in str(exc_info.value).lower()
+
+
+def test_database_pool_settings_are_non_negative():
+    assert DatabaseConfig.model_fields["pool_size"].default == 10
+    assert DatabaseConfig.model_fields["max_overflow"].default == 20
+    url = PostgresDsn("postgresql://user:password@localhost:5432/db")
+    for field in ("pool_size", "max_overflow"):
+        with pytest.raises(ValidationError):
+            DatabaseConfig.model_validate({"url": url, field: -1})
+        zero_config = DatabaseConfig.model_validate({"url": url, field: 0})
+        assert getattr(zero_config, field) == 0
+
+
+@pytest.mark.asyncio
+async def test_database_helper_engine_hardening(monkeypatch):
+    import importlib
+
+    db_helper_module = importlib.import_module("core.models.db_helper")
+
+    captured: dict[str, object] = {}
+    real_create_async_engine = db_helper_module.create_async_engine
+
+    def spy(*args, **kwargs):
+        captured.update(kwargs)
+        return real_create_async_engine(*args, **kwargs)
+
+    monkeypatch.setattr(db_helper_module, "create_async_engine", spy)
+    helper = db_helper_module.DatabaseHelper(
+        "postgresql+asyncpg://user:password@localhost:5432/db"
+    )
+    try:
+        assert captured["hide_parameters"] is True
+        assert captured["pool_pre_ping"] is True
+        connect_args = captured["connect_args"]
+        assert isinstance(connect_args, dict)
+        assert 0 < connect_args["timeout"] <= 60
+        assert captured["pool_size"] == 10
+        assert captured["max_overflow"] == 20
+        assert getattr(helper.engine.sync_engine, "hide_parameters") is True
+        assert getattr(helper.engine.pool, "_pre_ping") is True
+    finally:
+        await helper.dispose()
+
+
+def test_reload_enabled_only_in_development(monkeypatch):
+    import main as main_module
+
+    monkeypatch.setattr(main_module.settings, "app_env", "development")
+    assert main_module.reload_enabled() is True
+    for env in ("test", "production"):
+        monkeypatch.setattr(main_module.settings, "app_env", env)
+        assert main_module.reload_enabled() is False
 
 
 def test_db_url_escapes_special_characters():

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, PostgresDsn
+from pydantic import BaseModel, Field, PostgresDsn, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -13,6 +13,13 @@ backend_path = Path(__file__).resolve().parent.parent.parent
 env_path = backend_path / ".env"
 
 DEFAULT_CORS_ORIGINS = "http://localhost:3000,http://127.0.0.1:3000"
+
+MIN_PORT = 1
+MAX_PORT = 65535
+MAX_ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 30  # 30 days
+MAX_REFRESH_TOKEN_EXPIRE_DAYS = 3650  # 10 years
+
+LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 
 
 def parse_cors_origins(raw: str | None) -> list[str]:
@@ -74,8 +81,8 @@ class DatabaseConfig(BaseModel):
     test_url_configured: PostgresDsn | None = Field(default=None, exclude=True)
     echo: bool = False
     echo_pool: bool = False
-    max_overflow: int = 20
-    pool_size: int = 10
+    max_overflow: int = Field(default=20, ge=0)
+    pool_size: int = Field(default=10, ge=0)
     naming_convention: dict[str, str] = {
         "ix": "ix_%(column_0_label)s",
         "uq": "uq_%(table_name)s_%(column_0_N_name)s",
@@ -137,27 +144,50 @@ class Settings(BaseSettings):
     postgres_user: str
     postgres_password: str
     postgres_host: str = "localhost"
-    postgres_port: int = 5432
+    postgres_port: int = Field(default=5432, ge=MIN_PORT, le=MAX_PORT)
 
     test_postgres_db: str | None = None
     test_postgres_user: str | None = None
     test_postgres_password: str | None = None
     test_postgres_host: str | None = None
-    test_postgres_port: int | None = None
+    test_postgres_port: int | None = Field(
+        default=None, ge=MIN_PORT, le=MAX_PORT
+    )
 
     backend_host: str = "0.0.0.0"
-    backend_port: int = 8000
+    backend_port: int = Field(default=8000, ge=MIN_PORT, le=MAX_PORT)
 
     app_env: Literal["development", "test", "production"] = "production"
-    log_level: str = "INFO"
+    log_level: LogLevel = "INFO"
     disable_auth: bool = False
     cors_origins: str = DEFAULT_CORS_ORIGINS
-    access_token_expire_minutes: int = 10
-    refresh_token_expire_days: int = 7
+    access_token_expire_minutes: int = Field(
+        default=10, gt=0, le=MAX_ACCESS_TOKEN_EXPIRE_MINUTES
+    )
+    refresh_token_expire_days: int = Field(
+        default=7, gt=0, le=MAX_REFRESH_TOKEN_EXPIRE_DAYS
+    )
 
     api: ApiPrefix = ApiPrefix()
     auth_jwt: AuthJWT = AuthJWT()
     article: ArticleConfig = ArticleConfig()
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def _normalise_log_level(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().upper()
+        return value
+
+    @field_validator("cors_origins")
+    @classmethod
+    def _reject_wildcard_cors_origins(cls, value: str) -> str:
+        if "*" in parse_cors_origins(value):
+            raise ValueError(
+                "CORS_ORIGINS must not contain the wildcard '*' entry because "
+                "credentials are allowed; list explicit origins instead"
+            )
+        return value
 
     @property
     def cors_origins_list(self) -> list[str]:

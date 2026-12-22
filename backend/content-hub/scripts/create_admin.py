@@ -35,6 +35,15 @@ class PasswordInputError(ValueError):
     """Raised when the administrator password cannot be read safely."""
 
 
+def format_validation_error(exc: ValidationError) -> str:
+    """Render only field locations and messages, never submitted input values."""
+    parts = []
+    for error in exc.errors(include_input=False, include_url=False):
+        location = ".".join(str(part) for part in error["loc"]) or "data"
+        parts.append(f"{location}: {error['msg']}")
+    return "; ".join(parts) or "Invalid administrator data"
+
+
 async def create_admin_user(
     session: AsyncSession,
     username: str,
@@ -48,7 +57,7 @@ async def create_admin_user(
             password=password,
         )
     except ValidationError as exc:
-        raise InvalidAdminDataError(str(exc)) from exc
+        raise InvalidAdminDataError(format_validation_error(exc)) from None
 
     user = User(
         username=validated.username,

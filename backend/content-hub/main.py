@@ -19,6 +19,7 @@ from api.health import router as health_router
 from core.config import settings
 from core.logging import (
     configure_logging,
+    request_id_middleware,
     request_logging_middleware,
     unhandled_exception_handler,
 )
@@ -42,6 +43,7 @@ def create_app() -> FastAPI:
     app = FastAPI(lifespan=lifespan)
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.middleware("http")(request_logging_middleware)
+    app.middleware("http")(request_id_middleware)
     if settings.disable_auth:
         async def override_security():
             return None
@@ -93,10 +95,14 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
+def reload_enabled() -> bool:
+    return settings.app_env == "development"
+
+
 if __name__ == "__main__":
     uvicorn.run(
         "main:app",
         host=settings.run.host,
         port=settings.run.port,
-        reload=True,
+        reload=reload_enabled(),
     )
