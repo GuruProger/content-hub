@@ -350,7 +350,7 @@ class TestArticleAPI:
             assert "title" in article
             assert "user_id" in article
             assert "tags" in article
-            assert "content" not in article or article["content"] is None
+            assert "content" not in article
 
         # Test include_content=True
         response = await async_client.get(
@@ -384,12 +384,10 @@ class TestArticleAPI:
             "email": f"user2_{uuid4().hex[:8]}@example.com",
             "password": "test_password123",
         }
-        user2_resp = await async_client.post("/api/v1/users/", data=user2_data)
-        assert user2_resp.status_code == 201
-        user2_id = user2_resp.json()["id"]
-        user2_token = await _login_user(
-            async_client, user2_data["username"], user2_data["password"]
-        )
+        user2_resp = await async_client.post("/jwt/register/", json=user2_data)
+        assert user2_resp.status_code == 201, user2_resp.text
+        user2_token = user2_resp.json()["access_token"]
+        user2_id = int(decode_jwt(user2_token)["sub"])
 
         for i in range(2):
             data = article_data.copy()
@@ -891,3 +889,191 @@ async def test_article_pagination_sorting_and_validation(
     for url in invalid_urls:
         resp = await async_client.get(url)
         assert resp.status_code == 422, f"{url} returned {resp.status_code}: {resp.text}"
+
+
+@pytest.mark.asyncio
+async def test_preview_omits_content_key_unless_requested(
+    async_client, test_user_id, article_data, auth_token
+):
+    created = await async_client.post(
+        BASE_URL,
+        json={**article_data, "user_id": test_user_id},
+        headers={"Authorization": f"Bearer {auth_token}"},
+    )
+    assert created.status_code == 201, created.text
+    article_id = created.json()["id"]
+
+    for url in (
+        f"{BASE_URL}suggested/?user_id={test_user_id}&limit=100",
+        f"{BASE_URL}user/{test_user_id}?limit=100",
+    ):
+        response = await async_client.get(url)
+        assert response.status_code == 200, response.text
+        item = next(i for i in response.json()["items"] if i["id"] == article_id)
+        assert "content" not in item
+
+    with_content = await async_client.get(
+        f"{BASE_URL}suggested/?user_id={test_user_id}&limit=100&include_content=true"
+    )
+    assert with_content.status_code == 200, with_content.text
+    item = next(i for i in with_content.json()["items"] if i["id"] == article_id)
+    assert item["content"] == article_data["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["title", "content", "is_published", "tags"])
+async def test_patch_article_rejects_explicit_null(
+    async_client, test_user_id, article_data, auth_token, field
+):
+    article_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, article_data, auth_token
+    )
+    response = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={field: None},
+        headers={"Authorization": f"Bearer {auth_token}"},
+    )
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.asyncio
+async def test_article_content_and_title_length_limits(
+    async_client, test_user_id, auth_token
+):
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    base = {
+        "title": f"Limits {uuid4().hex[:8]}",
+        "content": "valid content",
+        "user_id": test_user_id,
+        "is_published": True,
+    }
+    for overrides in (
+        {"title": ""},
+        {"title": "x" * 256},
+        {"content": ""},
+        {"content": "x" * 100001},
+    ):
+        response = await async_client.post(
+            BASE_URL, json={**base, **overrides}, headers=headers
+        )
+        assert response.status_code == 422, f"{overrides.keys()} {response.text}"
+
+    created = await async_client.post(
+        BASE_URL,
+        json={**base, "title": "x" * 255, "content": "y" * 100000},
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    article_id = created.json()["id"]
+
+    for overrides in (
+        {"title": ""},
+        {"title": "x" * 256},
+        {"content": ""},
+        {"content": "x" * 100001},
+    ):
+        response = await async_client.patch(
+            f"{BASE_URL}{article_id}", json=overrides, headers=headers
+        )
+        assert response.status_code == 422, f"{overrides.keys()} {response.text}"
+
+
+@pytest.mark.asyncio
+async def test_article_tags_normalized_and_deduplicated(
+    async_client, test_user_id, article_data, auth_token
+):
+    suffix = uuid4().hex[:8]
+    mixed = f"MixedCase{suffix}"
+    data = {
+        **article_data,
+        "tags": [f"  {mixed}  ", mixed.lower(), "  PYTHON  ", "python"],
+    }
+    response = await async_client.post(
+        BASE_URL,
+        json={**data, "user_id": test_user_id},
+        headers={"Authorization": f"Bearer {auth_token}"},
+    )
+    assert response.status_code == 201, response.text
+    names = [tag["name"] for tag in response.json()["tags"]]
+    assert set(names) == {mixed.lower(), "python"}
+    assert len(names) == 2
+    assert len(set(names)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tags",
+    [
+        ["x" * 51],
+        ["   "],
+        [""],
+        [f"tag{i}" for i in range(21)],
+    ],
+)
+async def test_article_tags_validation_errors(
+    async_client, test_user_id, article_data, auth_token, tags
+):
+    response = await async_client.post(
+        BASE_URL,
+        json={**article_data, "user_id": test_user_id, "tags": tags},
+        headers={"Authorization": f"Bearer {auth_token}"},
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Validation error"
+
+
+@pytest.mark.asyncio
+async def test_patch_article_tags_order_and_orphan_cleanup(
+    async_client,
+    test_user_id,
+    article_data,
+    auth_token,
+    get_async_session,
+):
+    from sqlalchemy import select
+
+    from core.models import Tag
+
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    suffix = uuid4().hex[:8]
+    first = f"z{uuid4().hex[:8]}"
+    second = f"a{uuid4().hex[:8]}"
+    article_id = await TestArticleAPI._create_article(
+        async_client,
+        test_user_id,
+        {**article_data, "tags": [first, second]},
+        auth_token,
+    )
+
+    third = f"m{suffix}"
+    fourth = f"b{suffix}"
+    patch = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"tags": [f"  {third} ", fourth.upper(), third]},
+        headers=headers,
+    )
+    assert patch.status_code == 200, patch.text
+    names = [tag["name"] for tag in patch.json()["tags"]]
+    assert names == [third, fourth]
+
+    for old_name in (first, second):
+        result = await get_async_session.execute(
+            select(Tag).where(Tag.name == old_name)
+        )
+        assert result.scalar_one_or_none() is None
+    for new_name in (third, fourth):
+        result = await get_async_session.execute(
+            select(Tag).where(Tag.name == new_name)
+        )
+        assert result.scalar_one_or_none() is not None
+
+    cleared = await async_client.patch(
+        f"{BASE_URL}{article_id}", json={"tags": []}, headers=headers
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["tags"] == []
+    for new_name in (third, fourth):
+        result = await get_async_session.execute(
+            select(Tag).where(Tag.name == new_name)
+        )
+        assert result.scalar_one_or_none() is None

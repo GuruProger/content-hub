@@ -434,3 +434,52 @@ async def test_comment_manager_maps_fk_and_integrity_errors(
         await manager.create_comment("Orphan", 999999, setup_test_user.id)
     assert unknown.value.status_code == 404
     assert unknown.value.detail == "Related object not found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["", "x" * 10001])
+async def test_comment_content_length_limits(
+    authorized_client, setup_test_user, setup_test_article, content
+):
+    response = await authorized_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": content,
+            "article_id": setup_test_article.id,
+            "user_id": setup_test_user.id,
+        },
+    )
+    assert response.status_code == 422, response.text
+
+    created = await authorized_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": "valid comment",
+            "article_id": setup_test_article.id,
+            "user_id": setup_test_user.id,
+        },
+    )
+    assert created.status_code == 201, created.text
+    comment_id = created.json()["id"]
+
+    update = await authorized_client.put(
+        f"/api/v1/comments/{comment_id}", json={"content": content}
+    )
+    assert update.status_code == 422, update.text
+
+
+@pytest.mark.asyncio
+async def test_comment_max_content_length_accepted(
+    authorized_client, setup_test_user, setup_test_article
+):
+    content = "x" * 10000
+    response = await authorized_client.post(
+        "/api/v1/comments/",
+        json={
+            "content": content,
+            "article_id": setup_test_article.id,
+            "user_id": setup_test_user.id,
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["content"] == content
