@@ -1,6 +1,7 @@
 from datetime import timedelta
 from functools import lru_cache
 from secrets import token_urlsafe
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2PasswordRequestForm
@@ -23,6 +24,22 @@ from core.models.db_helper import db_helper
 from core.models.user import AccountStatus, User
 
 session_getter = db_helper.session_getter
+
+
+def _get_user_id_from_payload(payload: dict[str, Any], detail: str) -> int:
+    raw_user_id = payload.get("sub")
+    if not isinstance(raw_user_id, (str, int)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=detail,
+        )
+    try:
+        return int(raw_user_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=detail,
+        )
 
 class _BearerAuth(HTTPBearer):
     """Bearer auth that reports a uniform 403 for missing or non-Bearer headers."""
@@ -175,17 +192,10 @@ async def get_token_payload_optional(
 
 
 async def _get_active_user_from_payload(
-    payload: dict,
+    payload: dict[str, Any],
     session: AsyncSession,
 ) -> User:
-    raw_user_id = payload.get("sub")
-    try:
-        user_id = int(raw_user_id)
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
-        )
+    user_id = _get_user_id_from_payload(payload, "Invalid token")
 
     result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
@@ -209,26 +219,19 @@ async def _get_active_user_from_payload(
 
 
 async def get_current_auth_user(
-    payload: dict = Depends(get_token_payload),
+    payload: dict[str, Any] = Depends(get_token_payload),
     session: AsyncSession = Depends(session_getter),
 ) -> User:
     return await _get_active_user_from_payload(payload, session)
 
 
 async def get_current_auth_user_for_delete(
-    payload: dict = Depends(get_token_payload),
+    payload: dict[str, Any] = Depends(get_token_payload),
     session: AsyncSession = Depends(session_getter),
 ) -> User:
     """Resolve the owning user for DELETE, allowing an already revoked token
     whose user is soft-deleted so repeated deletion stays idempotent."""
-    raw_user_id = payload.get("sub")
-    try:
-        user_id = int(raw_user_id)
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token",
-        )
+    user_id = _get_user_id_from_payload(payload, "Invalid token")
 
     result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
@@ -259,7 +262,7 @@ async def get_current_auth_user_for_delete(
 
 
 async def get_current_auth_user_optional(
-    payload: dict | None = Depends(get_token_payload_optional),
+    payload: dict[str, Any] | None = Depends(get_token_payload_optional),
     session: AsyncSession = Depends(session_getter),
 ) -> User | None:
     if payload is None:
@@ -343,14 +346,7 @@ async def refresh_token_endpoint(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
         )
-    raw_user_id = payload.get("sub")
-    try:
-        user_id = int(raw_user_id)
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token",
-        )
+    user_id = _get_user_id_from_payload(payload, "Invalid refresh token")
     result = await session.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user or user.status != AccountStatus.ACTIVE:
@@ -379,7 +375,7 @@ async def logout_endpoint(
 
 @router.get("/users/me/")
 async def auth_user_check_info(
-    payload: dict = Depends(get_token_payload),
+    payload: dict[str, Any] = Depends(get_token_payload),
     user: User = Depends(get_current_auth_user),
 ):
     iat = payload.get("iat")
