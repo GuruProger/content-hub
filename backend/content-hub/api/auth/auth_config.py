@@ -4,6 +4,7 @@ from secrets import token_urlsafe
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer, OAuth2PasswordRequestForm
+from fastapi.security.utils import get_authorization_scheme_param
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -23,8 +24,35 @@ from core.models.user import AccountStatus, User
 
 session_getter = db_helper.session_getter
 
-security = HTTPBearer(auto_error=True)
-security_optional = HTTPBearer(auto_error=False)
+class _BearerAuth(HTTPBearer):
+    """Bearer auth that reports a uniform 403 for missing or non-Bearer headers."""
+
+    async def __call__(
+        self, request: Request
+    ) -> HTTPAuthorizationCredentials | None:
+        authorization = request.headers.get("Authorization")
+        scheme, credentials = get_authorization_scheme_param(authorization)
+        if not (authorization and scheme and credentials):
+            if self.auto_error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Not authenticated",
+                )
+            return None
+        if scheme.lower() != "bearer":
+            if self.auto_error:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Not authenticated",
+                )
+            return None
+        return HTTPAuthorizationCredentials(
+            scheme=scheme, credentials=credentials
+        )
+
+
+security = _BearerAuth(auto_error=True)
+security_optional = _BearerAuth(auto_error=False)
 
 router = APIRouter(prefix="/jwt", tags=["JWT"])
 

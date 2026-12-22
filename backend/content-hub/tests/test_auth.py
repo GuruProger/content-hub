@@ -626,3 +626,20 @@ async def test_login_unknown_user_performs_dummy_password_check(
     assert len(calls) == 1
     assert calls[0][0] == "test_password"
     assert calls[0][1] == auth_config._get_dummy_password_hash()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {"Authorization": "Basic dXNlcjpwYXNz"},
+        {"Authorization": "Bearer"},
+    ],
+)
+async def test_protected_endpoint_rejects_missing_or_non_bearer_auth(
+    async_client, headers
+):
+    response = await async_client.get("/jwt/users/me/", headers=headers)
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == "Not authenticated"
