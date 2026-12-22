@@ -68,6 +68,7 @@ async def test_users_me(async_client, setup_test_user: User):
     assert response_data["id"] == setup_test_user.id
     assert response_data["username"] == setup_test_user.username
     assert "email" in response_data
+    assert response_data["is_admin"] is False
     assert "logged_in_at" in response_data
 
 

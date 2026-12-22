@@ -2,6 +2,8 @@ from uuid import uuid4
 
 import pytest
 
+from api.auth.auth_utils import decode_jwt
+
 
 def _unique(prefix: str, length: int = 8) -> str:
     return f"{prefix}_{uuid4().hex[:length]}"
@@ -43,46 +45,27 @@ async def test_jwt_register_validation_bounds(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "overrides,expected_status",
-    [
-        ({"username": "x"}, 422),
-        ({"username": _long_username(2)}, 201),
-        ({"username": _long_username(50)}, 201),
-        ({"username": _long_username(51)}, 422),
-        ({"password": "1234567"}, 422),
-        ({"password": "12345678"}, 201),
-        ({"password": "p" * 30}, 201),
-        ({"password": "p" * 31}, 422),
-        ({"email": f"{uuid4().hex}@example.com"}, 201),
-        ({"email": f"{uuid4().hex}{'a' * 6}@example.com"}, 201),
-        ({"email": f"{uuid4().hex}{'a' * 7}@example.com"}, 422),
-        ({"bio": "b" * 1000}, 201),
-        ({"bio": "b" * 1001}, 422),
-    ],
-)
-async def test_users_create_validation_bounds(
-    async_client, overrides, expected_status
-):
-    data = {
-        "username": _unique("usr"),
-        "email": f"{uuid4().hex}@example.com",
-        "password": "secure_password",
-    }
-    data.update(overrides)
-    response = await async_client.post("/api/v1/users/", data=data)
-    assert response.status_code == expected_status, response.text
+async def test_duplicate_registration_endpoint_removed(async_client):
+    response = await async_client.post(
+        "/api/v1/users/",
+        data={
+            "username": _unique("reg"),
+            "email": f"{uuid4().hex}@example.com",
+            "password": "secure_password",
+        },
+    )
+    assert response.status_code in (404, 405), response.text
 
 
 @pytest.mark.asyncio
-async def test_register_and_users_conflict_on_duplicate_username_or_email(
+async def test_register_conflict_on_duplicate_username_or_email(
     async_client,
 ):
     username = _unique("dup")
     email = f"{uuid4().hex}@example.com"
     created = await async_client.post(
-        "/api/v1/users/",
-        data={
+        "/jwt/register/",
+        json={
             "username": username,
             "email": email,
             "password": "secure_password",
@@ -90,7 +73,7 @@ async def test_register_and_users_conflict_on_duplicate_username_or_email(
     )
     assert created.status_code == 201, created.text
 
-    duplicate_username_jwt = await async_client.post(
+    duplicate_username = await async_client.post(
         "/jwt/register/",
         json={
             "username": username,
@@ -98,23 +81,13 @@ async def test_register_and_users_conflict_on_duplicate_username_or_email(
             "password": "secure_password",
         },
     )
-    assert duplicate_username_jwt.status_code == 409
+    assert duplicate_username.status_code == 409
     assert (
-        duplicate_username_jwt.json()["detail"]
+        duplicate_username.json()["detail"]
         == "Username or email already exists."
     )
 
-    duplicate_username_users = await async_client.post(
-        "/api/v1/users/",
-        data={
-            "username": username,
-            "email": f"{uuid4().hex}@example.com",
-            "password": "secure_password",
-        },
-    )
-    assert duplicate_username_users.status_code == 409
-
-    duplicate_email_jwt = await async_client.post(
+    duplicate_email = await async_client.post(
         "/jwt/register/",
         json={
             "username": _unique("dup"),
@@ -122,21 +95,11 @@ async def test_register_and_users_conflict_on_duplicate_username_or_email(
             "password": "secure_password",
         },
     )
-    assert duplicate_email_jwt.status_code == 409
+    assert duplicate_email.status_code == 409
     assert (
-        duplicate_email_jwt.json()["detail"]
+        duplicate_email.json()["detail"]
         == "Username or email already exists."
     )
-
-    duplicate_email_users = await async_client.post(
-        "/api/v1/users/",
-        data={
-            "username": _unique("dup"),
-            "email": email,
-            "password": "secure_password",
-        },
-    )
-    assert duplicate_email_users.status_code == 409
 
 
 @pytest.mark.asyncio
@@ -156,11 +119,11 @@ async def test_patch_user_validation_limits(async_client, field, value):
     email = f"{uuid4().hex}@example.com"
     password = "secure_password"
     created = await async_client.post(
-        "/api/v1/users/",
-        data={"username": username, "email": email, "password": password},
+        "/jwt/register/",
+        json={"username": username, "email": email, "password": password},
     )
     assert created.status_code == 201, created.text
-    user_id = created.json()["id"]
+    user_id = int(decode_jwt(created.json()["access_token"])["sub"])
 
     login = await async_client.post(
         "/jwt/login/",

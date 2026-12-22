@@ -4,6 +4,8 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 
+from api.auth.auth_utils import decode_jwt
+
 BASE_URL = "/api/v1/articles/"  # Base URL for article API endpoints
 
 
@@ -20,11 +22,11 @@ async def _login_user(async_client, username: str, password: str) -> str:
 async def test_user_id(async_client, test_user_data):
     """Create a test user and return the user ID."""
     response = await async_client.post(
-        "/api/v1/users/",
-        data=test_user_data,
+        "/jwt/register/",
+        json=test_user_data,
     )
-    assert response.status_code == 201
-    return response.json()["id"]
+    assert response.status_code == 201, response.text
+    return int(decode_jwt(response.json()["access_token"])["sub"])
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -634,11 +636,11 @@ async def _create_user_with_token(async_client, prefix: str = "second") -> tuple
         "email": f"{prefix}_{uuid4().hex[:8]}@example.com",
         "password": "test_password123",
     }
-    resp = await async_client.post("/api/v1/users/", data=data)
+    resp = await async_client.post("/jwt/register/", json=data)
     assert resp.status_code == 201, resp.text
-    payload = resp.json()
-    token = await _login_user(async_client, data["username"], data["password"])
-    return payload["id"], payload["username"], token
+    token = resp.json()["access_token"]
+    user_id = int(decode_jwt(token)["sub"])
+    return user_id, data["username"], token
 
 
 @pytest.mark.asyncio

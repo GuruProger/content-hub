@@ -6,8 +6,8 @@ import pytest_asyncio
 
 from api.auth import auth_utils
 from api.auth.auth_config import get_current_auth_user
+from api.auth.auth_utils import decode_jwt
 from core.models import User
-from core.schemas.user import UserPublicSchema
 from main import app
 
 BASE_URL = "/api/v1/users/"
@@ -50,104 +50,82 @@ class TestUserAPI:
 
     @staticmethod
     async def _create_user(async_client, user_data):
-        """Get id of the newly created user (for further tests)"""
+        """Register a user and return its id."""
         response = await async_client.post(
-            BASE_URL,
-            data={
+            "/jwt/register/",
+            json={
                 "username": user_data["username"],
                 "email": user_data["email"],
                 "password": user_data["password"],
             },
         )
-        return response.json()["id"]
+        assert response.status_code == 201, response.text
+        token = response.json()["access_token"]
+        return int(decode_jwt(token)["sub"])
 
     @pytest.mark.asyncio
-    async def test_create_user_with_avatar(self, async_client, user_data, avatar_file):
-        """
-        Test creating a user with an avatar file.
-        Verifies that the user is created successfully with all fields including avatar.
-        """
-        # Open the avatar file in binary mode
-        with open(avatar_file, "rb") as avatar:
-            # Send POST request with user data and avatar file
-            response = await async_client.post(
-                BASE_URL,
-                files=[
-                    ("username", (None, user_data["username"])),
-                    ("email", (None, user_data["email"])),
-                    ("bio", (None, user_data["bio"])),
-                    ("password", (None, user_data["password"])),
-                    ("avatar", (avatar_file.name, avatar, "image/jpg")),
-                ],
-            )
-        assert response.status_code == 201
-
-        response_data = response.json()
-        user_schema = UserPublicSchema(**response_data)
-
-        # Assert all fields match expected values
-        assert user_schema.username == user_data["username"]
-        assert "email" not in response_data
-        assert user_schema.bio == user_data["bio"]
-        assert user_schema.rating == 0  # Default rating should be 0
-        assert user_schema.is_admin is False  # New user shouldn't be admin
-        assert user_schema.avatar is True  # Avatar should be present
-
-        return response_data["id"]  # Return the created user ID for use in other tests
-
-    @pytest.mark.asyncio
-    async def test_create_duplicate_user(self, async_client, user_data):
-        """
-        Attempt to create two users with the same username and email.
-        The first user should be created successfully, and the second should trigger a validation error.
-        """
-
-        # First, create the initial user
-        response = await async_client.post(
-            BASE_URL,
-            files=[
-                ("username", (None, user_data["username"])),
-                ("email", (None, user_data["email"])),
-                ("password", (None, user_data["password"])),
-            ],
-        )
-        assert response.status_code == 201
-
-        # Then, try to create a second user with the same data
-        duplicate_response = await async_client.post(
-            BASE_URL,
-            files=[
-                ("username", (None, user_data["username"])),
-                ("email", (None, user_data["email"])),
-                ("password", (None, user_data["password"])),
-            ],
-        )
-
-        assert duplicate_response.status_code == 409
-        assert "detail" in duplicate_response.json()
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("missing_field", ["username", "email", "password"])
-    async def test_create_user_missing_required_field(
-        self, async_client, user_data, missing_field
+    async def test_register_and_public_profile_schema(
+        self, async_client, user_data
     ):
-        """
-        Test creating a user with missing required fields.
-        Uses parametrize to test each required field separately.
-        Verifies that the API returns a 422 error for missing required fields.
-        """
-        # Create copy of user data and remove the field being tested
-        test_data = user_data.copy()
-        del test_data[missing_field]
+        """Registration exposes only public fields and /me includes privileges."""
+        user_id = await self._create_user(async_client, user_data)
 
-        # Send POST request with incomplete data
+        response = await async_client.get(f"{BASE_URL}{user_id}")
+        assert response.status_code == 200, response.text
+        response_data = response.json()
+        assert response_data["id"] == user_id
+        assert response_data["username"] == user_data["username"]
+        assert response_data["rating"] == 0
+        assert "email" not in response_data
+        assert "is_admin" not in response_data
+        assert "status" not in response_data
+
+        login_response = await async_client.post(
+            "/jwt/login/",
+            data={
+                "username": user_data["username"],
+                "password": user_data["password"],
+            },
+        )
+        assert login_response.status_code == 200, login_response.text
+        me_response = await async_client.get(
+            "/jwt/users/me/",
+            headers={
+                "Authorization": f"Bearer {login_response.json()['access_token']}"
+            },
+        )
+        assert me_response.status_code == 200, me_response.text
+        me = me_response.json()
+        assert me["id"] == user_id
+        assert me["username"] == user_data["username"]
+        assert me["email"] == user_data["email"]
+        assert me["is_admin"] is False
+        assert "logged_in_at" in me
+
+    @pytest.mark.asyncio
+    async def test_register_duplicate_user(self, async_client, user_data):
+        """Registering the same username/email twice returns 409."""
+        first = await async_client.post("/jwt/register/", json=user_data)
+        assert first.status_code == 201, first.text
+        duplicate = await async_client.post("/jwt/register/", json=user_data)
+        assert duplicate.status_code == 409, duplicate.text
+        assert (
+            duplicate.json()["detail"]
+            == "Username or email already exists."
+        )
+
+    @pytest.mark.asyncio
+    async def test_duplicate_users_endpoint_removed(self, async_client, user_data):
+        """The old duplicate registration endpoint must not exist."""
         response = await async_client.post(
             BASE_URL,
-            data=test_data,
+            files=[
+                ("username", (None, user_data["username"])),
+                ("email", (None, user_data["email"])),
+                ("password", (None, user_data["password"])),
+            ],
         )
-        # Verify validation error is returned
-        assert response.status_code == 422
-        assert "detail" in response.json()  # Error details should be present
+        assert response.status_code in (404, 405), response.text
 
     @pytest.mark.asyncio
     async def test_get_existing_user(self, async_client, user_data, avatar_file):
@@ -214,26 +192,22 @@ class TestUserAPI:
     @pytest.mark.asyncio
     async def test_patch_text_preserves_avatar(self, async_client, user_data: dict, avatar_file):
         """Text-only PATCH must not corrupt stored avatar bytes."""
+        user_id = await self._create_user(async_client, user_data)
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
+        headers = {"Authorization": f"Bearer {token}"}
         with open(avatar_file, "rb") as avatar:
-            create_response = await async_client.post(
-                BASE_URL,
-                files=[
-                    ("username", (None, user_data["username"])),
-                    ("email", (None, user_data["email"])),
-                    ("password", (None, user_data["password"])),
-                    ("avatar", (avatar_file.name, avatar, "image/jpg")),
-                ],
+            seed_response = await async_client.patch(
+                f"{BASE_URL}{user_id}",
+                files=[("avatar", (avatar_file.name, avatar, "image/jpg"))],
+                headers=headers,
             )
-        assert create_response.status_code == 201, create_response.text
-        user_id = create_response.json()["id"]
+        assert seed_response.status_code == 200, seed_response.text
 
         get_before = await async_client.get(f"{BASE_URL}{user_id}")
         assert get_before.status_code == 200
         avatar_before = get_before.json()["avatar"]
         assert isinstance(avatar_before, str) and avatar_before
 
-        token = await _login_user(async_client, user_data["username"], user_data["password"])
-        headers = {"Authorization": f"Bearer {token}"}
         patch_response = await async_client.patch(
             f"{BASE_URL}{user_id}",
             data={"bio": "Updated bio only"},
@@ -345,10 +319,8 @@ class TestUserAPI:
         assert response.status_code == 422, f"Response: {response.text}"
 
     @pytest.mark.asyncio
-    async def test_delete_user(self, async_client, user_data: dict, avatar_file):
-        """
-        Test deleting a user.
-        """
+    async def test_delete_user(self, async_client, user_data: dict):
+        """Soft delete anonymizes identity, revokes tokens and is idempotent."""
         user_id = await self._create_user(async_client, user_data)
         token = await _login_user(async_client, user_data["username"], user_data["password"])
         headers = {"Authorization": f"Bearer {token}"}
@@ -359,6 +331,36 @@ class TestUserAPI:
         )
         assert delete_response.status_code == 204, f"Response: {delete_response.text}"
 
-        get_response = await async_client.get(f"{BASE_URL}{user_id}", headers=headers)
-        assert get_response.status_code == 200, f"Response: {get_response.text}"
-        assert get_response.json().get("status") == "deleted"
+        repeated_delete = await async_client.delete(
+            f"{BASE_URL}{user_id}",
+            headers=headers,
+        )
+        assert repeated_delete.status_code == 204, repeated_delete.text
+
+        me_response = await async_client.get("/jwt/users/me/", headers=headers)
+        assert me_response.status_code == 401, me_response.text
+
+        login_response = await async_client.post(
+            "/jwt/login/",
+            data={
+                "username": user_data["username"],
+                "password": user_data["password"],
+            },
+        )
+        assert login_response.status_code == 401, login_response.text
+
+        get_response = await async_client.get(f"{BASE_URL}{user_id}")
+        assert get_response.status_code == 200, get_response.text
+        deleted = get_response.json()
+        assert deleted["username"].startswith("deleted_")
+        assert "status" not in deleted
+
+        reregister = await async_client.post(
+            "/jwt/register/",
+            json={
+                "username": user_data["username"],
+                "email": user_data["email"],
+                "password": user_data["password"],
+            },
+        )
+        assert reregister.status_code == 201, reregister.text

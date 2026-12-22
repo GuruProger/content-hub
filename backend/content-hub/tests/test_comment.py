@@ -5,7 +5,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.auth_utils import encode_jwt, hash_password
+from api.auth.auth_utils import decode_jwt, encode_jwt, hash_password
 from core.models.article import Article
 from core.models.user import User
 
@@ -238,18 +238,18 @@ async def test_update_and_delete_foreign_comment_returns_403(
 async def _create_comment_user(async_client):
     username = f"comment_user_{uuid4().hex[:8]}"
     password = "test_password123"
-    data = {
-        "username": username,
-        "email": f"{username}@example.com",
-        "password": password,
-    }
-    create_resp = await async_client.post("/api/v1/users/", data=data)
-    assert create_resp.status_code == 201, create_resp.text
-    login_resp = await async_client.post(
-        "/jwt/login/", data={"username": username, "password": password}
+    register_resp = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": username,
+            "email": f"{username}@example.com",
+            "password": password,
+        },
     )
-    assert login_resp.status_code == 200, login_resp.text
-    return create_resp.json()["id"], login_resp.json()["access_token"]
+    assert register_resp.status_code == 201, register_resp.text
+    token = register_resp.json()["access_token"]
+    user_id = int(decode_jwt(token)["sub"])
+    return user_id, token
 
 
 @pytest.mark.asyncio

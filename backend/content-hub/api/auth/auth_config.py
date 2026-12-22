@@ -187,6 +187,49 @@ async def get_current_auth_user(
     return await _get_active_user_from_payload(payload, session)
 
 
+async def get_current_auth_user_for_delete(
+    payload: dict = Depends(get_token_payload),
+    session: AsyncSession = Depends(session_getter),
+) -> User:
+    """Resolve the owning user for DELETE, allowing an already revoked token
+    whose user is soft-deleted so repeated deletion stays idempotent."""
+    raw_user_id = payload.get("sub")
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+        )
+
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token",
+        )
+
+    version = payload.get("ver")
+    if user.status == AccountStatus.ACTIVE and version == user.token_version:
+        return user
+    if (
+        user.status == AccountStatus.DELETED
+        and isinstance(version, int)
+        and version + 1 == user.token_version
+    ):
+        return user
+    if user.status != AccountStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Inactive user",
+        )
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid token",
+    )
+
+
 async def get_current_auth_user_optional(
     payload: dict | None = Depends(get_token_payload_optional),
     session: AsyncSession = Depends(session_getter),
@@ -322,6 +365,7 @@ async def auth_user_check_info(
         "id": user.id,
         "username": user.username,
         "email": user.email,
+        "is_admin": user.is_admin,
         "logged_in_at": iat,
     }
 

@@ -7,7 +7,6 @@ from api.auth.auth_utils import hash_password
 from core.models import User
 from core.models.user import AccountStatus
 from core.schemas.user import (
-    UserCreateSchema,
     UserPublicSchema,
     UserUpdateSchema,
 )
@@ -29,47 +28,8 @@ def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSch
         bio=user.bio,
         created_at=user.created_at,
         rating=user.rating,
-        is_admin=user.is_admin,
         avatar=avatar,
-        status=user.status,
     )
-
-
-@user_error_handler
-async def create_user(
-    session: AsyncSession,
-    user_create: UserCreateSchema,
-    avatar: UploadFile | None = None,
-) -> User:
-    """
-    Creates a new user in the database with optional avatar upload.
-
-    This function handles the complete user creation process including:
-    - Password hashing for security
-    - Avatar image processing and storage
-    - Database transaction management
-
-    Args:
-        session: Async database session for operations.
-        user_create: Validated user creation data.
-        avatar: Optional uploaded avatar file (default None).
-
-    Returns:
-        User: The newly created user object with avatar presence flag.
-
-    Note:
-        The avatar is stored as binary data in the database but returned
-        as a boolean flag indicating presence/absence.
-    """
-    user_data = user_create.model_dump()
-    user_data["password"] = hash_password(user_data["password"])
-    user_data["avatar"] = await process_avatar(avatar)
-
-    user = User(**user_data)
-    session.add(user)
-    await session.commit()
-    await session.refresh(user)
-    return user
 
 
 @user_error_handler
@@ -136,9 +96,13 @@ async def update_user(
 
 @user_error_handler
 async def delete_user(session: AsyncSession, user_id: int) -> None:
-    """Mark a user as deleted (soft delete)."""
+    """Soft-delete a user, anonymizing their unique identity fields."""
     user = await get_user_by_id(session, user_id)
+    if user.status == AccountStatus.DELETED:
+        return
     user.status = AccountStatus.DELETED
+    user.username = f"deleted_{user.id}"
+    user.email = f"deleted_{user.id}@deleted.invalid"
     user.token_version += 1
     await session.commit()
 

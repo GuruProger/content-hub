@@ -12,21 +12,6 @@ from core.schemas.validation import (
 )
 
 
-class UserBaseSchema(BaseModel):
-    """Base schema for User, containing common fields."""
-
-    username: Username
-    email: Email
-    bio: str | None = Field(None, max_length=BIO_MAX_LENGTH)
-
-
-class UserCreateSchema(UserBaseSchema):
-    """Schema for creating a new user."""
-
-    avatar: bytes | None = Field(default=None)
-    password: Password
-
-
 class UserUpdateSchema(BaseModel):
     """Schema for updating user information. All fields are optional."""
 
@@ -52,16 +37,14 @@ class UserStatusResponseSchema(BaseModel):
 
 
 class UserPublicSchema(BaseModel):
-    """Public user response schema (no email)."""
+    """Public user response schema (no email, admin flag or account status)."""
 
     id: int
     username: str
     bio: str | None = None
     created_at: datetime
     rating: int
-    is_admin: bool
     avatar: str | bool | None
-    status: AccountStatus
 
     class Config:
         from_attributes = True

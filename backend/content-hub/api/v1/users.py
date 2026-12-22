@@ -4,11 +4,14 @@ from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from pydantic import EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from api.auth.auth_config import get_current_admin_user, get_current_auth_user
+from api.auth.auth_config import (
+    get_current_admin_user,
+    get_current_auth_user,
+    get_current_auth_user_for_delete,
+)
 from core.models import User, db_helper
 from core.models.user import AccountStatus
 from core.schemas.user import (
-    UserCreateSchema,
     UserPublicSchema,
     UserStatusResponseSchema,
     UserStatusUpdateSchema,
@@ -25,33 +28,6 @@ from core.schemas.validation import (
 from crud import users as users_crud
 
 router = APIRouter(tags=["Users"])
-
-
-@router.post("/", response_model=UserPublicSchema, status_code=status.HTTP_201_CREATED)
-async def create_user_endpoint(
-    session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
-    username: str = Form(
-        ...,
-        min_length=USERNAME_MIN_LENGTH,
-        max_length=USERNAME_MAX_LENGTH,
-    ),
-    email: EmailStr = Form(..., max_length=EMAIL_MAX_LENGTH),
-    bio: str | None = Form(None, max_length=BIO_MAX_LENGTH),
-    password: str = Form(
-        ...,
-        min_length=PASSWORD_MIN_LENGTH,
-        max_length=PASSWORD_MAX_LENGTH,
-    ),
-    avatar: UploadFile | None = None,
-) -> UserPublicSchema:
-    user = await users_crud.create_user(
-        session=session,
-        user_create=UserCreateSchema(
-            username=username, email=email, bio=bio, password=password
-        ),
-        avatar=avatar,
-    )
-    return users_crud.serialize_user(user, avatar_as_bool=True)
 
 
 @router.get("/{user_id}", response_model=UserPublicSchema)
@@ -114,18 +90,12 @@ async def update_user_endpoint(
 async def delete_user_endpoint(
     user_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user_for_delete)
 ) -> None:
     if current_user.id != user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No access."
-        )
-    user = await users_crud.get_user(session=session, user_id=user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access for deleting"
         )
     await users_crud.delete_user(
         session=session,
