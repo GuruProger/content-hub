@@ -4,7 +4,7 @@ set -eu
 cd /app/content-hub
 
 echo "Applying database migrations..."
-alembic upgrade head
+python scripts/migrate.py
 
-echo "Starting uvicorn on port ${BACKEND_PORT:-8000}..."
-exec uvicorn main:app --host 0.0.0.0 --port "${BACKEND_PORT:-8000}"
+echo "Starting uvicorn on port 8000..."
+exec uvicorn main:app --host 0.0.0.0 --port 8000

@@ -383,3 +383,87 @@ async def test_model_defaults_are_utc_and_naive(get_async_session):
     assert article.updated_at.tzinfo is None
     assert before <= article.updated_at <= after
     await get_async_session.rollback()
+
+
+
+def _run_migrate(
+    database: MigrationDatabase,
+    *,
+    timeout: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env.update(
+        {
+            "POSTGRES_DB": database.name,
+            "POSTGRES_USER": database.user,
+            "POSTGRES_PASSWORD": database.password,
+            "POSTGRES_HOST": database.host,
+            "POSTGRES_PORT": str(database.port),
+        }
+    )
+    if timeout is not None:
+        env["MIGRATE_TIMEOUT_SECONDS"] = timeout
+    return subprocess.run(
+        [sys.executable, "scripts/migrate.py"],
+        cwd=PROJECT_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_migrate_script_applies_head_and_releases_lock(migration_database):
+    from scripts.migrate import MIGRATION_LOCK_ID
+
+    result = _run_migrate(migration_database)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    current = _run_alembic(migration_database, "current")
+    assert "(head)" in current.stdout
+
+    async def lock_is_free() -> bool:
+        connection = await asyncpg.connect(**migration_database.connect_kwargs())
+        try:
+            locked = await connection.fetchval(
+                "SELECT pg_try_advisory_lock($1)",
+                MIGRATION_LOCK_ID,
+            )
+            return bool(locked)
+        finally:
+            await connection.close()
+
+    assert asyncio.run(lock_is_free())
+
+
+def test_migrate_script_times_out_when_database_unreachable():
+    database = MigrationDatabase(
+        name="missing_database",
+        host="127.0.0.1",
+        port=1,
+        user="user",
+        password="password",
+    )
+    result = _run_migrate(database, timeout="1")
+    assert result.returncode != 0
+    assert "Migration failed" in result.stderr
+
+
+def test_migrate_script_times_out_when_lock_is_held(migration_database):
+    from scripts.migrate import MIGRATION_LOCK_ID
+
+    async def hold_lock_and_migrate() -> subprocess.CompletedProcess[str]:
+        connection = await asyncpg.connect(**migration_database.connect_kwargs())
+        try:
+            locked = await connection.fetchval(
+                "SELECT pg_try_advisory_lock($1)",
+                MIGRATION_LOCK_ID,
+            )
+            assert locked
+            return _run_migrate(migration_database, timeout="1")
+        finally:
+            await connection.close()
+
+    result = asyncio.run(hold_lock_and_migrate())
+    assert result.returncode != 0
+    assert "advisory lock" in result.stderr

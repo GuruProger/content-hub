@@ -65,15 +65,15 @@ docker-compose.yml
    docker compose --env-file ./backend/.env up --build
    ```
 
-   Backend is available at `http://localhost:${BACKEND_PORT:-8000}`. Compose overrides `POSTGRES_HOST=postgres_db` and `POSTGRES_PORT=5432` inside the backend container; the PostgreSQL and backend ports are published on the host using `POSTGRES_PORT` and `BACKEND_PORT` (defaults `5432` and `8000`).
+   Backend is available at `http://localhost:${BACKEND_PORT:-8000}`. Compose overrides `POSTGRES_HOST=postgres_db` and `POSTGRES_PORT=5432` inside the backend container; the PostgreSQL and backend ports are published on the host using `POSTGRES_PORT` and `BACKEND_PORT` (defaults `5432` and `8000`). The backend container always listens on port `8000`; `BACKEND_PORT` only changes the published host port (for example `BACKEND_PORT=9000 docker compose --env-file ./backend/.env up --build` publishes `9000:8000`).
 
 Docker notes:
 
 - The backend image runs as non-root UID/GID `1000` (matching the default Linux host user so read-only key mounts remain readable).
 - `backend/.env` and JWT keys are **not** copied into the image (`.dockerignore` excludes them). Secrets arrive via env vars, and keys are mounted read-only at `/app/content-hub/keys`.
-- The Compose PostgreSQL service (`postgres:17`) has a `pg_isready` healthcheck; the backend starts only after it is healthy.
-- `backend/entrypoint.sh` applies `alembic upgrade head` before starting uvicorn (no reload in the container).
-- The backend image defines a `HEALTHCHECK` against `GET /health`; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
+- The Compose PostgreSQL service (`postgres:17`) and backend both use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
+- `backend/entrypoint.sh` runs `python scripts/migrate.py` before starting uvicorn (no reload in the container). The script waits for PostgreSQL (default timeout `60` seconds, override with `MIGRATE_TIMEOUT_SECONDS`), takes a PostgreSQL advisory lock so concurrent replicas apply migrations one at a time, runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure.
+- The backend image defines a `HEALTHCHECK` against `GET http://127.0.0.1:8000/health`; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
 
 ## Admin CLI
 
