@@ -4,14 +4,14 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 
 ## Features
 
-- **Users** — creation via `POST /jwt/register/`, public profile lookup (`id`, `username`, `bio`, `created_at`, `rating`, `avatar` — no `email`, `is_admin`, or `status`), owner-only profile update with hardened avatar uploads (allowlist, 5 MB / 2000×2000 limits, threadpool re-encoding), idempotent soft delete that anonymizes and frees username/email, and admin-only account status management (ban/unban).
-- **Auth** — JWT (RS256) login and registration returning an `access_token` + `refresh_token` pair (`token_type`, `expires_in`), refresh via `POST /jwt/refresh/`, token revocation via per-user `token_version` and `POST /jwt/logout/`, current-user lookup via `GET /jwt/users/me/` (includes `id`, `email`, and `is_admin`), inactive-account rejection, and ownership checks on private endpoints. Tokens are bound to the immutable user `id` in `sub` plus the current `ver`.
-- **Articles** — CRUD, tags, paginated lists (`limit`/`offset` with `total`) and sorting (`created_at`, `updated_at`, `rating`; `asc`/`desc`), published/draft visibility (drafts are 404 to non-owners; owners can filter their user list by `published`), and `GET /api/v1/articles/suggested/` with `tags`, `start_date`, `end_date`, `user_id`, and `include_content` filters. Article responses include `author {id, username}`, `like_count`, and `is_liked`; `rating` remains a separate field.
-- **Comments** — CRUD with draft visibility, ownership checks, 1–10000 character content, paginated/sortable lists by article and by user, and `author` plus like aggregates (`like_count`, `is_liked`) on every comment response.
-- **Likes** — likes for articles and for comments with draft visibility, SQLSTATE-based duplicate/FK error mapping, `created_at` on all like responses, and paginated/sortable lists by target and by user.
-- **Operations** — `GET /health` liveness/readiness check, wait-and-advisory-lock migrations before uvicorn, fixed container port `8000` with Compose `BACKEND_PORT` host mapping, structured request logging with one traceback per unhandled error, and generic `500 Internal server error` responses.
-- **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable.
-- **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases.
+- **Users** — creation via `POST /jwt/register/` (username charset/length and reserved-name rules, lowercase storage, password 8–30 chars and ≤72 UTF-8 bytes), public profile lookup (`id`, `username`, `bio`, `created_at`, `rating`, `avatar` — no `email`, `is_admin`, or `status`; soft-deleted users return `404`), owner-only profile update (email/password changes require `current_password`; hardened avatar uploads with EXIF orientation, allowlist, 5 MB / 2000×2000 limits, threadpool re-encoding), idempotent soft delete that anonymizes and frees username/email, and admin-only account status management (ban/unban).
+- **Auth** — JWT (RS256) login and registration returning an `access_token` + `refresh_token` pair (`token_type`, `expires_in`), refresh via `POST /jwt/refresh/`, token revocation via per-user `token_version` and `POST /jwt/logout/`, current-user lookup via `GET /jwt/users/me/` (includes `id`, `email`, and `is_admin`), inactive-account rejection, and ownership checks on private endpoints. Tokens are bound to the immutable user `id` in `sub` plus the current `ver`; both `exp` and `iat` are required. JWT key paths are configurable (`JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH`) and validated at startup. `DISABLE_AUTH` fails closed if the persisted `dev` user is not active.
+- **Articles** — CRUD, tags (normalized/deduplicated, order persisted via `ArticleTag.position`, concurrently safe tag upsert, scoped unused-tag cleanup), paginated lists (`limit`/`offset` with `total`; article lists cap `offset` at `1,000,000`) and sorting (`created_at`, `updated_at`, `rating`; `asc`/`desc`), published/draft visibility (drafts are 404 to non-owners; owners can filter their user list by `published`), blank/whitespace-only title/content rejection (`422`), and `GET /api/v1/articles/suggested/` with `tags`, `start_date`, `end_date` (half-open day boundary, inclusive through `23:59:59.999999`), `user_id`, and `include_content` filters. Article responses include `author {id, username}`, `like_count`, and `is_liked`; `rating` remains a separate field.
+- **Comments** — CRUD with draft visibility, ownership checks, 1–10000 character content (whitespace-only/NUL rejected with `422`), SQLSTATE-based duplicate/FK error mapping, database-cascaded cleanup (`passive_deletes=True`), rowcount-based idempotent delete (concurrent double-delete → `404`), paginated/sortable lists by article and by user, and `author` plus like aggregates (`like_count`, `is_liked`) on every comment response.
+- **Likes** — likes for articles and for comments with draft visibility, SQLSTATE-based duplicate/FK error mapping, `created_at` on all like responses, rowcount-based idempotent delete (concurrent double-delete → `404`), and paginated/sortable lists by target and by user.
+- **Operations** — `GET /health` liveness/readiness check, wait-and-advisory-lock migrations before uvicorn, fixed container port `8000` with Compose `BACKEND_PORT` host mapping, structured request logging with `X-Request-ID` propagation/correlation and one traceback per unhandled error, hidden SQL bind parameters, pool pre-ping/10-second connect timeout, and generic `500 Internal server error` responses.
+- **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable; wildcard `*` entries are rejected.
+- **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases. Tests refuse to run unless the test database target differs from the application database and drop/recreate their own schema; a static docs/env drift test keeps `.env.example` and the API reference aligned.
 - **Quality gates** — Ruff lint/import checks and Pyright type checking, run in CI alongside the test suite.
 
 ## Tech stack
@@ -69,11 +69,11 @@ docker-compose.yml
 
 Docker notes:
 
-- The backend image runs as non-root UID/GID `1000` (matching the default Linux host user so read-only key mounts remain readable).
-- `backend/.env` and JWT keys are **not** copied into the image (`.dockerignore` excludes them). Secrets arrive via env vars, and keys are mounted read-only at `/app/content-hub/keys`.
-- The Compose PostgreSQL service (`postgres:17`) and backend both use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
+- The backend image runs as non-root UID/GID `1000` (matching the default Linux host user so read-only key mounts remain readable). Only application sources are copied; development files (`fake_data.py`, `pyrightconfig.json`, tests, docs) are excluded.
+- `backend/.env`, `backend/.env.example`, and JWT keys are **not** copied into the image (`.dockerignore` excludes them along with `**/*.pem`, `.venv`, and caches). Secrets arrive via env vars, and keys are mounted read-only at `/app/content-hub/keys`.
+- The Compose PostgreSQL service (`postgres:17`) receives only `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, each required through `${VAR:?...}` interpolation; it has no `env_file`. Starting Compose without `--env-file ./backend/.env` fails fast. The backend service reads `backend/.env` via `env_file` and overrides `POSTGRES_HOST=postgres_db`/`POSTGRES_PORT=5432` internally. Both services use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
 - `backend/entrypoint.sh` runs `python scripts/migrate.py` before starting uvicorn (no reload in the container). The script waits for PostgreSQL (default timeout `60` seconds, override with `MIGRATE_TIMEOUT_SECONDS`), takes a PostgreSQL advisory lock so concurrent replicas apply migrations one at a time, runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure.
-- The backend image defines a `HEALTHCHECK` against `GET http://127.0.0.1:8000/health`; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
+- The backend image defines a `HEALTHCHECK` against `GET http://127.0.0.1:8000/health` with `--start-period=90s` to cover the DB wait and migrations; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
 
 ## Admin CLI
 
@@ -111,7 +111,7 @@ source backend/content-hub/.venv/bin/activate
 pip install -r backend/requirements.txt -r backend/requirements-dev.txt
 ```
 
-Configuration is **env-only friendly**: `backend/.env` is optional and loaded only when present. Create it from `backend/.env.example` or export the variables directly, generate the JWT keys as shown above, then apply migrations:
+Configuration is **env-only friendly**: `backend/.env` is optional and loaded only when present. Create it from `backend/.env.example` or export the variables directly, generate the JWT keys (or point `JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH` at existing ones — both files are validated at startup), then apply migrations:
 
 ```bash
 cd backend/content-hub
@@ -124,7 +124,7 @@ Run the app:
 python main.py
 ```
 
-Or with uvicorn: `uvicorn main:app --reload`.
+`python main.py` enables uvicorn reload only when `APP_ENV=development`. Or run uvicorn directly with an explicit reload flag: `uvicorn main:app --reload`.
 
 Environment-only example (no `.env` file):
 
@@ -137,7 +137,7 @@ alembic upgrade head
 python main.py
 ```
 
-Database URLs are built with proper escaping, so special characters in passwords (`@`, `:`, `/`, etc.) are supported. `TEST_POSTGRES_*` variables are only required when running the test suite; accessing the test URL without them raises a validation error instead of failing at import time.
+Database URLs are built with proper escaping, so special characters in passwords (`@`, `:`, `/`, etc.) are supported. `TEST_POSTGRES_*` variables are only required when running the test suite; accessing the test URL without them raises a validation error instead of failing at import time. The test suite additionally fails fast before creating its engine unless all `TEST_POSTGRES_*` values are set and resolve to a different `(host, port, database)` target than the application database.
 
 ## Environment variables
 
@@ -145,17 +145,19 @@ All backend settings come from environment variables, optionally loaded from `ba
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `APP_ENV` | `production` | `development`, `test`, or `production`; required guard for `DISABLE_AUTH` |
-| `LOG_LEVEL` | `INFO` | Logging level (for example `DEBUG`, `INFO`, `WARNING`) |
-| `DISABLE_AUTH` | `false` | Development/test auth bypass; requests run as the persisted `dev` user |
-| `BACKEND_PORT` | `8000` | HTTP port for local/Docker runs (Compose publishes `${BACKEND_PORT:-8000}`) |
-| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins; whitespace/empty entries are ignored, and an empty value disables cross-origin access |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes (`expires_in` in token responses is this value in seconds) |
-| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days |
+| `APP_ENV` | `production` | `development`, `test`, or `production`; required guard for `DISABLE_AUTH` and enables `python main.py` reload only in `development` |
+| `BACKEND_PORT` | `8000` | HTTP port for local/Docker runs (Compose publishes `${BACKEND_PORT:-8000}`); valid range `1`–`65535` |
+| `LOG_LEVEL` | `INFO` | Logging level; case-insensitive, restricted to `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `DISABLE_AUTH` | `false` | Development/test auth bypass; requests run as the persisted `dev` user. If that user exists but is not `active`, requests return `403 Disabled-auth dev user is not active` (no auto-reactivation). |
+| `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins; whitespace/empty entries are ignored, an empty value disables cross-origin access, and a `*` entry is rejected at configuration load |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes (`expires_in` in token responses is this value in seconds); `> 0` and `<= 43200` (30 days) |
+| `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days; `> 0` and `<= 3650` (10 years) |
+| `JWT_PRIVATE_KEY_PATH` | `keys/jwt-private.pem` under `backend/content-hub` | RS256 private key path; relative paths resolve against `backend/content-hub`, `~` is expanded; missing/unreadable fails startup |
+| `JWT_PUBLIC_KEY_PATH` | `keys/jwt-public.pem` under `backend/content-hub` | RS256 public key path; same rules as the private key |
 
-The template also contains the PostgreSQL and test-database variables (`POSTGRES_*`, `TEST_POSTGRES_*`). `MIGRATE_TIMEOUT_SECONDS` (default `60`) controls how long `scripts/migrate.py`/the container entrypoint waits for PostgreSQL and the migration advisory lock. `ADMIN_PASSWORD` is read only by `scripts/create_admin.py` (prefer `--password-stdin` or an interactive prompt outside Docker).
+The template also contains the PostgreSQL and test-database variables (`POSTGRES_*` with placeholder DB/user/password and `TEST_POSTGRES_*`), sets `TEST_POSTGRES_DB=content-hub-test` (distinct from `POSTGRES_DB`), includes `MIGRATE_TIMEOUT_SECONDS=60`, and ships `# ADMIN_PASSWORD=` commented out. Ports must be within `1`–`65535`; pool sizing settings (`pool_size`/`max_overflow`) must be `>= 0`. `MIGRATE_TIMEOUT_SECONDS` (default `60`) controls how long `scripts/migrate.py`/the container entrypoint waits for PostgreSQL and the migration advisory lock. `ADMIN_PASSWORD` is read only by `scripts/create_admin.py` (prefer `--password-stdin` or an interactive prompt outside Docker). Invalid configuration (bad ports, non-positive/over-limit token TTLs, invalid `LOG_LEVEL`, wildcard CORS entry, invalid key files) fails at startup.
 
-> **Security:** `DISABLE_AUTH=true` is accepted only when `APP_ENV` is `development` or `test`. With any other `APP_ENV` (including the default `production`), `create_app()` raises `RuntimeError` and the app refuses to start. Both access and refresh tokens embed the user's `token_version` (`ver`) and are revoked together by `POST /jwt/logout/`, password changes, status changes, and account deletion. See the API reference for details.
+> **Security:** `DISABLE_AUTH=true` is accepted only when `APP_ENV` is `development` or `test`. With any other `APP_ENV` (including the default `production`), `create_app()` raises `RuntimeError` and the app refuses to start. Both access and refresh tokens embed the user's `token_version` (`ver`) and are revoked together by `POST /jwt/logout/`, password changes, status changes, and account deletion; tokens are also rejected if `exp`/`iat` are missing or the key files cannot be loaded. See the API reference for details.
 
 ## Quality checks
 
@@ -178,7 +180,7 @@ cd backend/content-hub
 TEST_POSTGRES_PORT=5432 POSTGRES_PORT=5432 python -m pytest -q
 ```
 
-If PostgreSQL listens on a custom port, adjust `TEST_POSTGRES_PORT`/`POSTGRES_PORT`. The main test suite creates and drops its tables itself (`tests/conftest.py`); creating tests use unique usernames/emails so a second run against a non-empty database stays green. `tests/test_migrations.py` verifies upgrade/downgrade on a clean database and on a database populated at revision `2cea66e32356`, checks schema defaults/indexes/cascading foreign keys, UTC timestamp defaults, runs `alembic check`, and exercises `scripts/migrate.py` (temporary database, advisory-lock contention, and unreachable-database timeout). Additional hardening coverage includes draft visibility, refresh/logout revocation, avatar hardening, previews/validation/limits, likes error mapping, and the admin CLI (all tests use real PostgreSQL).
+If PostgreSQL listens on a custom port, adjust `TEST_POSTGRES_PORT`/`POSTGRES_PORT`. Before creating the engine, `tests/conftest.py` checks that all `TEST_POSTGRES_*` values are set and that the test target (`host`, `port`, `database`) differs from the application database; otherwise the run fails fast with instructions. The test suite then drops and recreates all tables itself; creating tests use unique usernames/emails so a second run against a non-empty database stays green. `tests/test_docs_env_drift.py` statically checks that `backend/.env.example` and the API docs advertise the same environment variables and that the template uses a distinct `TEST_POSTGRES_DB`. `tests/test_migrations.py` verifies upgrade/downgrade on a clean database and on a database populated at revision `2cea66e32356`, including downgrade back to base, checks schema defaults/indexes/cascading foreign keys, UTC timestamp defaults, runs `alembic check`, and exercises `scripts/migrate.py` (temporary database, advisory-lock contention, and unreachable-database timeout). Additional hardening coverage includes draft visibility, refresh/logout revocation, missing `exp`/`iat` rejection, JWT key validation, soft-delete/profile hardening, avatar hardening, previews/validation/limits, likes error mapping, and the admin CLI (all tests use real PostgreSQL).
 
 ## API documentation
 
@@ -196,7 +198,8 @@ yarn dev
 
 ## CI
 
-GitHub Actions workflow `.github/workflows/ci.yml` runs two jobs on pushes to `main`, pull requests, and manual dispatch:
+GitHub Actions workflow `.github/workflows/ci.yml` runs three jobs on pushes to `main`, pull requests, and manual dispatch:
 
 - **quality** — installs dependencies and runs `ruff check .` and `pyright` in `backend/content-hub`.
-- **tests** — starts a PostgreSQL 17 service, generates JWT keys, creates `backend/.env`, and runs `pytest -q` (including migration tests).
+- **tests** — starts a PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
+- **docker** — builds and starts Compose with `--env-file ./backend/.env`, verifies Compose fails fast without it, waits for backend `/health`, and confirms Alembic is at head.
