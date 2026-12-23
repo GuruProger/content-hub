@@ -147,6 +147,8 @@ async def main(argv: list[str] | None = None) -> int:
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    finally:
+        await db_helper.dispose()
     print(f"Created administrator '{user.username}' (id={user.id})")
     return 0
 
