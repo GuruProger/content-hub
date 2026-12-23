@@ -5,6 +5,7 @@ Base URL for local development: `http://127.0.0.1:8000`
 | Area | Prefix |
 |------|--------|
 | Health | `/health` |
+| RSS feed | `/feed.xml` |
 | JWT authentication | `/jwt` |
 | Users | `/api/v1/users` |
 | Articles | `/api/v1/articles` |
@@ -130,6 +131,69 @@ Public liveness/readiness check. Does not require authentication and does not in
 |------|-------------|
 | `200` | `{"status": "ok"}` — database query succeeded |
 | `503` | `{"status": "unavailable"}` — database check failed (failure is logged) |
+
+---
+
+## Feed API
+
+### GET `/feed.xml`
+
+Public RSS 2.0 feed of published articles, newest first by `created_at` then `id` descending. Does not require authentication and never includes drafts, even when a valid `Authorization` header is sent. Responses carry `Content-Type: application/rss+xml; charset=utf-8` and `Cache-Control: public, max-age=300`.
+
+**Query parameters**
+
+| Parameter | Type | Default | Rules |
+|-----------|------|---------|-------|
+| `limit` | integer | `20` | `1`–`50`; values outside the range return `422` |
+| `tag` | string | — | Optional tag filter, trimmed and lowercased, matching published articles with that exact tag. Maximum 50 characters; longer values return `422`. A blank/whitespace-only value means no tag filter. |
+
+**Channel fields**
+
+| Element | Description |
+|---------|-------------|
+| `title` | `Content Hub` |
+| `link` | `SITE_URL` (public frontend origin) |
+| `description` | Publication tagline |
+| `language` | `en` |
+| `lastBuildDate` | RFC 822 GMT date of the newest item, or current UTC time when the feed is empty |
+| `atom:link` | `rel="self"` pointing at the requested feed URL (including query string) |
+
+**Item fields**
+
+| Element | Description |
+|---------|-------------|
+| `title` | Article title |
+| `link` | `${SITE_URL}/articles/{article_id}` |
+| `guid` | Same URL with `isPermaLink="true"` |
+| `pubDate` | Article creation time as RFC 822 GMT (`created_at` is naive UTC) |
+| `dc:creator` | Author username |
+| `category` | One element per article tag (sorted by name) |
+| `description` | Plain-text excerpt of the article content: markdown heading/quote markers and code fences removed, whitespace collapsed, truncated to 280 characters with `…` |
+
+XML special characters (`&`, `<`, `>`, quotes) are escaped by the serializer. Invalid query parameters return `422`; other HTTP methods return `405`.
+
+```xml
+<?xml version='1.0' encoding='utf-8'?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Content Hub</title>
+    <link>http://localhost:3000</link>
+    <description>Independent journal of software craft — engineering, design, and the daily practice of shipping work that lasts.</description>
+    <language>en</language>
+    <lastBuildDate>Wed, 23 Dec 2026 12:00:00 GMT</lastBuildDate>
+    <atom:link href="http://127.0.0.1:8000/feed.xml" rel="self" type="application/rss+xml" />
+    <item>
+      <title>Rust ownership deep dive</title>
+      <link>http://localhost:3000/articles/13</link>
+      <guid isPermaLink="true">http://localhost:3000/articles/13</guid>
+      <pubDate>Wed, 23 Dec 2026 11:30:00 GMT</pubDate>
+      <dc:creator>disco.bob</dc:creator>
+      <category>rust</category>
+      <description>Rust ownership deep dive — plain-text excerpt…</description>
+    </item>
+  </channel>
+</rss>
+```
 
 ---
 
@@ -1078,6 +1142,7 @@ Removes the authenticated user's bookmark for the article.
 | `LOG_LEVEL` | `INFO` | Logging level; case-insensitive, validated to `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` (other values fail configuration loading at startup) |
 | `DISABLE_AUTH` | `false` | Development/test auth bypass; **startup fails** when `true` and `APP_ENV` is not `development`/`test`. Requests run as the persisted `dev` user; if that user is not `active`, requests fail closed with `403 Disabled-auth dev user is not active`. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins. Each entry is trimmed and empty entries ignored; an entry equal to `*` is rejected at configuration load (credentials are enabled, so explicit origins are required). |
+| `SITE_URL` | `http://localhost:3000` | Public frontend origin used to build article links in the RSS feed (`GET /feed.xml`). Must be an `http` or `https` URL with a host and no query, fragment, or whitespace; trailing slashes are stripped at configuration load. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes; must be `> 0` and `<= 43200` (30 days) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days; must be `> 0` and `<= 3650` (10 years) |
 | `POSTGRES_HOST` | `localhost` | Application database host |
@@ -1097,7 +1162,7 @@ Removes the authenticated user's bookmark for the article.
 | `MIGRATE_TIMEOUT_SECONDS` | `60` | Timeout for `scripts/migrate.py`/the Docker entrypoint while waiting for PostgreSQL and the migration advisory lock; failure exits non-zero |
 | `ADMIN_PASSWORD` | — (unset) | CLI-only password source for `scripts/create_admin.py` (never an application setting; the template ships it commented out) |
 
-All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. This includes `POOL_SIZE`, `MAX_OVERFLOW`, `BACKEND_HOST`, and `JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH`, so key paths configured in `.env` are honored. Database URLs are built with proper URL escaping for credentials containing special characters. Configuration is validated at startup: invalid ports, non-positive or over-limit token TTLs, invalid `LOG_LEVEL`, `CORS_ORIGINS` wildcard entries, or non-positive pool sizes (`POOL_SIZE`/`MAX_OVERFLOW`) fail loading. Database pool settings default to `pool_size=10`, `max_overflow=20`; the async engine sets `pool_pre_ping=True`, `hide_parameters=True`, and a 10-second connection timeout.
+All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. This includes `POOL_SIZE`, `MAX_OVERFLOW`, `BACKEND_HOST`, and `JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH`, so key paths configured in `.env` are honored. Database URLs are built with proper URL escaping for credentials containing special characters. Configuration is validated at startup: invalid ports, non-positive or over-limit token TTLs, invalid `LOG_LEVEL`, `CORS_ORIGINS` wildcard entries, invalid `SITE_URL`, or non-positive pool sizes (`POOL_SIZE`/`MAX_OVERFLOW`) fail loading. Database pool settings default to `pool_size=10`, `max_overflow=20`; the async engine sets `pool_pre_ping=True`, `hide_parameters=True`, and a 10-second connection timeout.
 
 The test suite refuses to run against the application database: `tests/conftest.py` calls `ensure_test_database_isolated` before creating the engine, requiring all `TEST_POSTGRES_*` values and a distinct `(host, port, database)` target, then drops and recreates the schema.
 
@@ -1112,7 +1177,7 @@ Admin CLI: `scripts/create_admin.py` never accepts a password in argv. It reads 
 - An empty value produces an empty allow-list, so no cross-origin browser access is allowed.
 - The parsed list configures `CORSMiddleware` with credentials enabled and all methods/headers allowed.
 
-Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTIONS` preflight requests); disallowed origins receive no CORS allow header. See `backend/.env.example` for the full environment template (database and test database with distinct `TEST_POSTGRES_DB=content-hub-test`, `POOL_SIZE`/`MAX_OVERFLOW`, `BACKEND_HOST`/`BACKEND_PORT`, JWT key paths, `MIGRATE_TIMEOUT_SECONDS=60`, the variables above, and a commented `# ADMIN_PASSWORD=` placeholder).
+Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTIONS` preflight requests); disallowed origins receive no CORS allow header. See `backend/.env.example` for the full environment template (database and test database with distinct `TEST_POSTGRES_DB=content-hub-test`, `POOL_SIZE`/`MAX_OVERFLOW`, `BACKEND_HOST`/`BACKEND_PORT`, `SITE_URL`, JWT key paths, `MIGRATE_TIMEOUT_SECONDS=60`, the variables above, and a commented `# ADMIN_PASSWORD=` placeholder).
 
 ### Authentication and revocation notes
 
