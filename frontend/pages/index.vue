@@ -9,6 +9,7 @@ import {
   type FeedSort,
 } from "~/utils/discovery";
 import { buildExcerpt, formatDate, readingTime } from "~/utils/format";
+import { buildTagFeedUrl } from "~/utils/feed";
 
 useHead({ title: "Content Hub — Independent journal of software craft" });
 
@@ -16,6 +17,14 @@ const route = useRoute();
 const router = useRouter();
 const api = useApi();
 const auth = useAuth();
+const config = useRuntimeConfig();
+
+const apiBase = computed(() => String(config.public.apiBase || ""));
+const activeTagFeedUrl = computed(() => buildTagFeedUrl(apiBase.value, activeTag.value));
+
+function topicFeedUrl(name: string): string {
+  return buildTagFeedUrl(apiBase.value, name);
+}
 
 const LIMIT = 10;
 const articles = ref<Article[]>([]);
@@ -523,6 +532,15 @@ const meta = computed(() => {
             <template v-if="activeTag"> · Tag: {{ activeTag }}</template>
             <template v-if="activeSearch"> · Search: “{{ activeSearch }}”</template>
           </p>
+          <a
+            v-if="activeTag"
+            :href="activeTagFeedUrl"
+            class="section-link"
+            type="application/rss+xml"
+            :aria-label="`RSS feed for ${activeTag}`"
+          >
+            RSS for {{ activeTag }}
+          </a>
           <NuxtLink
             v-if="activeTag || activeSearch"
             to="/"
@@ -581,13 +599,23 @@ const meta = computed(() => {
             </p>
             <ol v-if="topics.length" class="topics-list" :aria-busy="topicsLoading">
               <li v-for="(topic, index) in topics" :key="topic.name" class="topic">
-                <NuxtLink :to="topicLink(topic.name)">
-                  <span class="topic-rank" aria-hidden="true">{{ String(index + 1).padStart(2, "0") }}</span>
-                  <span class="topic-name">{{ topic.name }}</span>
-                  <span class="topic-count">
-                    {{ topic.count }}<em>{{ topic.count === 1 ? "story" : "stories" }}</em>
-                  </span>
-                </NuxtLink>
+                <div class="topic-row">
+                  <NuxtLink :to="topicLink(topic.name)" class="topic-main">
+                    <span class="topic-rank" aria-hidden="true">{{ String(index + 1).padStart(2, "0") }}</span>
+                    <span class="topic-name">{{ topic.name }}</span>
+                    <span class="topic-count">
+                      {{ topic.count }}<em>{{ topic.count === 1 ? "story" : "stories" }}</em>
+                    </span>
+                  </NuxtLink>
+                  <a
+                    :href="topicFeedUrl(topic.name)"
+                    class="topic-rss"
+                    type="application/rss+xml"
+                    :aria-label="`RSS feed for ${topic.name}`"
+                  >
+                    RSS
+                  </a>
+                </div>
               </li>
             </ol>
             <p v-else-if="!topicsLoading" class="field-hint">

@@ -4,10 +4,12 @@ import type { Article, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { commentPreview } from "~/utils/comments";
 import { formatDate, relativeTime } from "~/utils/format";
+import { buildAuthorFeedUrl } from "~/utils/feed";
 
 const route = useRoute();
 const api = useApi();
 const auth = useAuth();
+const config = useRuntimeConfig();
 
 const LIMIT = 10;
 
@@ -15,6 +17,11 @@ type ArticleFilter = "all" | "published" | "drafts";
 type ProfileSection = "stories" | "comments";
 
 const profile = ref<UserPublic | null>(null);
+const authorFeedUrl = computed(() =>
+  profile.value
+    ? buildAuthorFeedUrl(String(config.public.apiBase || ""), profile.value.id)
+    : "",
+);
 const loadingProfile = ref(true);
 const profileStatus = ref(0);
 const profileError = ref("");
@@ -365,8 +372,17 @@ watch(
             {{ isOwner ? "Your bio is empty." : "This writer has not added a bio yet." }}
           </p>
         </div>
-        <div v-if="isOwner" class="profile-actions">
+        <div class="profile-actions">
+          <a
+            :href="authorFeedUrl"
+            class="section-link profile-rss"
+            type="application/rss+xml"
+            :aria-label="`RSS feed for stories by ${profile.username}`"
+          >
+            RSS feed
+          </a>
           <PrimeButton
+            v-if="isOwner"
             :label="showSettings ? 'Close settings' : 'Edit profile'"
             :class="showSettings ? 'btn-ghost' : ''"
             @click="showSettings = !showSettings"
