@@ -607,6 +607,7 @@ Prefix: `/api/v1/articles`
 | `is_published` | boolean | Publication flag |
 | `rating` | number | Article rating (separate from likes) |
 | `like_count` | integer | Number of article likes |
+| `comment_count` | integer | Number of comments on the article (all comments, not viewer-dependent) |
 | `is_liked` | boolean | Whether the authenticated viewer liked the article; `false` for anonymous |
 | `is_saved` | boolean | Whether the authenticated viewer bookmarked the article; `false` for anonymous |
 | `tags` | array | `TagReadSchema[]` in persisted tag order |
@@ -617,7 +618,7 @@ Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`r
 
 **Behavior notes:**
 
-- `author`, `like_count`, `is_liked`, and `is_saved` are present on every article response, including create and update. Tag and author loading, like counts, and bookmark flags are batched/eager-loaded rather than lazy-loaded per article.
+- `author`, `like_count`, `comment_count`, `is_liked`, and `is_saved` are present on every article response, including create and update. Tag and author loading, like and comment counts, and bookmark flags are batched/eager-loaded rather than lazy-loaded per article.
 - `rating` is independent of article likes and `like_count`; it is not computed from likes.
 - Client-supplied `rating` is ignored on create/update via the request schemas.
 - Tag rules on create/update: each tag is stripped and lowercased; empty/whitespace-only tags are rejected (`400 Validation error`); names longer than 50 characters are rejected (`400 Validation error`); duplicates are removed preserving first-occurrence order; at most 20 unique tags are allowed. Tag order is persisted (`article_tag.position`) and returned in the same order on all article responses.
@@ -645,7 +646,7 @@ Creates an article as the authenticated user.
 
 | Code | Description |
 |------|-------------|
-| `201` | `ArticleReadSchema` with `author`, `like_count: 0`, `is_liked: false`, `is_saved: false` |
+| `201` | `ArticleReadSchema` with `author`, `like_count: 0`, `comment_count: 0`, `is_liked: false`, `is_saved: false` |
 | `400` | Tag validation error (`Validation error`) or database integrity error |
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` or `Not authenticated` (authentication errors) |
@@ -698,6 +699,7 @@ The canonical path includes the trailing slash. `GET /api/v1/articles/suggested`
       "is_published": true,
       "rating": 0.0,
       "like_count": 3,
+      "comment_count": 2,
       "is_liked": false,
       "is_saved": false,
       "tags": [
@@ -750,7 +752,7 @@ Returns published stories that share at least one tag with the target article (t
 - Ordering: number of shared tags descending, then `created_at` descending, then `id` descending.
 - A missing target or a draft target requested by anyone other than its author returns `404 {"detail": "Article not found"}`. The owner can request related stories for their own draft.
 - An article with no tags returns `200` with `total: 0` and `items: []`.
-- Each item is an `ArticlePreviewSchema` without the `content` key, with viewer-dependent `like_count`, `is_liked`, and `is_saved`.
+- Each item is an `ArticlePreviewSchema` without the `content` key, with `comment_count` and viewer-dependent `like_count`, `is_liked`, and `is_saved`.
 - `total` is the number of published candidates sharing at least one tag (before `limit`); `offset` is always `0`.
 
 **Responses**
@@ -777,6 +779,7 @@ Non-GET methods (for example `POST`) return `405`.
       "is_published": true,
       "rating": 0.0,
       "like_count": 2,
+      "comment_count": 1,
       "is_liked": false,
       "is_saved": false,
       "tags": [
@@ -816,6 +819,7 @@ Invalid/expired optional-auth tokens return `401 Invalid token`.
   "is_published": true,
   "rating": 0.0,
   "like_count": 3,
+  "comment_count": 2,
   "is_liked": true,
   "is_saved": true,
   "tags": [
