@@ -2091,6 +2091,142 @@ main#main-content:focus {
   line-height: 1.65;
 }
 
+.editor-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.editor-field-head .field-label {
+  margin: 0;
+}
+
+.editor-mode-tabs {
+  display: inline-flex;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.editor-tab-btn {
+  min-height: 32px;
+  padding: 7px 14px;
+  border: 0;
+  border-right: 1px solid var(--hairline);
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  transition:
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.editor-tab-btn:last-child {
+  border-right: 0;
+}
+
+.editor-tab-btn:hover {
+  color: var(--ink);
+}
+
+.editor-tab-btn.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.editor-tab-btn:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+.editor-preview {
+  min-height: 360px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+  padding: 24px clamp(18px, 3vw, 34px);
+  overflow-wrap: anywhere;
+}
+
+.editor-preview-head {
+  border-bottom: 1px solid var(--hairline);
+  padding-bottom: 16px;
+  margin-bottom: 20px;
+}
+
+.editor-preview-title {
+  margin: 6px 0 12px;
+  font-size: clamp(26px, 3vw, 38px);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+.editor-preview .prose {
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+.editor-preview .prose > :first-child {
+  margin-top: 0;
+}
+
+.editor-preview-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.editor-status {
+  min-height: 18px;
+  margin: 14px 0 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.editor-restore {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--hairline);
+  padding: 12px 0;
+  margin-bottom: 20px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.editor-restore-discard {
+  flex: none;
+  padding: 0 0 3px;
+  border: 0;
+  border-bottom: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.editor-restore-discard:hover {
+  color: var(--red);
+  border-color: var(--red);
+}
+
 /* ==========================================================================
    Profile
    ========================================================================== */

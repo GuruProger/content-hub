@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { parseTags, validateTags } from "~/utils/format";
+import { nextTick } from "vue";
+import { parseTags, readingTime, validateTags } from "~/utils/format";
 
 export interface ArticleFormInitial {
   title: string;
@@ -22,6 +23,7 @@ const props = withDefaults(
     loading?: boolean;
     formError?: string;
     fieldErrors?: Record<string, string>;
+    statusText?: string;
   }>(),
   {
     initial: () => ({ title: "", content: "", tags: [], is_published: false }),
@@ -29,23 +31,66 @@ const props = withDefaults(
     loading: false,
     formError: "",
     fieldErrors: () => ({}),
+    statusText: "",
   },
 );
 
 const emit = defineEmits<{
   submit: [payload: ArticleFormPayload];
   cancel: [];
+  change: [payload: ArticleFormPayload];
 }>();
+
+type EditorTab = "write" | "preview";
+const TAB_ORDER: EditorTab[] = ["write", "preview"];
 
 const title = ref(props.initial.title);
 const content = ref(props.initial.content);
 const tagsRaw = ref(props.initial.tags.join(", "));
 const isPublished = ref(props.initial.is_published);
 const localErrors = ref<Record<string, string>>({});
+const activeTab = ref<EditorTab>("write");
+const writeTabRef = ref<HTMLButtonElement | null>(null);
+const previewTabRef = ref<HTMLButtonElement | null>(null);
 
 const parsedTags = computed(() => parseTags(tagsRaw.value));
 
 const combinedErrors = computed(() => ({ ...props.fieldErrors, ...localErrors.value }));
+
+function currentPayload(): ArticleFormPayload {
+  return {
+    title: title.value,
+    content: content.value,
+    tags: parsedTags.value,
+    is_published: isPublished.value,
+  };
+}
+
+watch([title, content, tagsRaw, isPublished], () => {
+  emit("change", currentPayload());
+});
+
+function selectTab(tab: EditorTab) {
+  activeTab.value = tab;
+}
+
+function onTabKeydown(event: KeyboardEvent, current: EditorTab) {
+  let nextIndex: number | null = null;
+  if (event.key === "ArrowRight") {
+    nextIndex = (TAB_ORDER.indexOf(current) + 1) % TAB_ORDER.length;
+  } else if (event.key === "ArrowLeft") {
+    nextIndex = (TAB_ORDER.indexOf(current) - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+  } else if (event.key === "Home") {
+    nextIndex = 0;
+  } else if (event.key === "End") {
+    nextIndex = TAB_ORDER.length - 1;
+  }
+  if (nextIndex === null) return;
+  event.preventDefault();
+  const next = TAB_ORDER[nextIndex];
+  activeTab.value = next;
+  nextTick(() => (next === "write" ? writeTabRef : previewTabRef).value?.focus());
+}
 
 function validate(): boolean {
   const errors: Record<string, string> = {};
@@ -95,19 +140,79 @@ function onSubmit() {
       </div>
 
       <div class="form-field span-2 editor-content">
-        <label class="field-label" for="article-content">Content</label>
-        <PrimeTextarea
-          id="article-content"
-          v-model="content"
-          rows="18"
-          placeholder="Write your story…&#10;&#10;Blank lines start new paragraphs. Use ## for a subheading, > for a pull quote, and ``` fences for code."
-          :invalid="Boolean(combinedErrors.content)"
-        />
-        <span class="field-hint">
-          Plain text with light markup: blank-line paragraphs, ## headings, &gt; pull quotes and
-          ``` fenced code blocks.
-        </span>
-        <span v-if="combinedErrors.content" class="field-error">{{ combinedErrors.content }}</span>
+        <div class="editor-field-head">
+          <label class="field-label" for="article-content">Content</label>
+          <div class="editor-mode-tabs" role="tablist" aria-label="Editor mode">
+            <button
+              id="editor-tab-write"
+              ref="writeTabRef"
+              type="button"
+              role="tab"
+              class="editor-tab-btn"
+              :class="{ 'is-active': activeTab === 'write' }"
+              :aria-selected="activeTab === 'write'"
+              aria-controls="editor-panel-write"
+              :tabindex="activeTab === 'write' ? 0 : -1"
+              @click="selectTab('write')"
+              @keydown="onTabKeydown($event, 'write')"
+            >
+              Write
+            </button>
+            <button
+              id="editor-tab-preview"
+              ref="previewTabRef"
+              type="button"
+              role="tab"
+              class="editor-tab-btn"
+              :class="{ 'is-active': activeTab === 'preview' }"
+              :aria-selected="activeTab === 'preview'"
+              aria-controls="editor-panel-preview"
+              :tabindex="activeTab === 'preview' ? 0 : -1"
+              @click="selectTab('preview')"
+              @keydown="onTabKeydown($event, 'preview')"
+            >
+              Preview
+            </button>
+          </div>
+        </div>
+        <div
+          v-show="activeTab === 'write'"
+          id="editor-panel-write"
+          role="tabpanel"
+          aria-labelledby="editor-tab-write"
+        >
+          <PrimeTextarea
+            id="article-content"
+            v-model="content"
+            rows="18"
+            placeholder="Write your story…&#10;&#10;Blank lines start new paragraphs. Use ## for a subheading, > for a pull quote, and ``` fences for code."
+            :invalid="Boolean(combinedErrors.content)"
+          />
+          <span class="field-hint">
+            Plain text with light markup: blank-line paragraphs, ## headings, &gt; pull quotes and
+            ``` fenced code blocks. {{ content.length }} / 100000 characters ·
+            {{ readingTime(content) }}.
+          </span>
+          <span v-if="combinedErrors.content" class="field-error">{{ combinedErrors.content }}</span>
+        </div>
+        <div
+          v-show="activeTab === 'preview'"
+          id="editor-panel-preview"
+          class="editor-preview"
+          role="tabpanel"
+          aria-labelledby="editor-tab-preview"
+          tabindex="0"
+        >
+          <div class="editor-preview-head">
+            <p class="kicker">Live preview</p>
+            <h3 class="editor-preview-title">{{ title.trim() || "Untitled story" }}</h3>
+            <TagList v-if="parsedTags.length" :names="parsedTags" :linkable="false" />
+          </div>
+          <ArticleBody v-if="content.trim()" :content="content" />
+          <p v-else class="editor-preview-empty">
+            Nothing to preview yet. Start writing to see how your story will look.
+          </p>
+        </div>
       </div>
 
       <div class="form-field span-2">
@@ -137,6 +242,8 @@ function onSubmit() {
         </div>
       </div>
     </div>
+
+    <p class="editor-status" role="status" aria-live="polite">{{ statusText }}</p>
 
     <div class="form-actions">
       <PrimeButton type="submit" :label="submitLabel" :loading="loading" />

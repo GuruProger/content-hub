@@ -1,10 +1,21 @@
 <script setup lang="ts">
+import { computed, onMounted } from "vue";
 import type { Article } from "~/types/api";
-import type { ArticleFormPayload } from "~/components/ArticleForm.vue";
+import type { ArticleFormInitial, ArticleFormPayload } from "~/components/ArticleForm.vue";
+import { useArticleDraft } from "~/composables/useArticleDraft";
+import { useUnsavedChanges } from "~/composables/useUnsavedChanges";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { formatDraftTime } from "~/utils/editor";
 
 definePageMeta({ middleware: "auth" });
 useHead({ title: "Write a story — Content Hub" });
+
+const EMPTY_ARTICLE: ArticleFormInitial = {
+  title: "",
+  content: "",
+  tags: [],
+  is_published: false,
+};
 
 const api = useApi();
 const auth = useAuth();
@@ -12,6 +23,39 @@ const auth = useAuth();
 const loading = ref(false);
 const formError = ref("");
 const fieldErrors = ref<Record<string, string>>({});
+
+const {
+  renderedInitial,
+  ready: draftReady,
+  restored,
+  formVersion,
+  dirty,
+  statusText,
+  prime,
+  onChange,
+  discardLocalDraft,
+  commitSuccess,
+  removeStored,
+} = useArticleDraft({
+  userId: () => auth.user.value?.id ?? null,
+  articleId: () => null,
+});
+
+const { armLeave, confirmLeave } = useUnsavedChanges(dirty, {
+  onDiscard: () => discardLocalDraft(),
+});
+
+onMounted(() => {
+  prime(EMPTY_ARTICLE);
+});
+
+const restoredLabel = computed(() =>
+  restored.value ? formatDraftTime(restored.value.savedAt) : "",
+);
+
+function discardRestoredDraft() {
+  discardLocalDraft();
+}
 
 async function submit(payload: ArticleFormPayload) {
   if (!auth.user.value) return;
@@ -26,6 +70,8 @@ async function submit(payload: ArticleFormPayload) {
       is_published: payload.is_published,
       tags: payload.tags,
     });
+    commitSuccess();
+    armLeave();
     await navigateTo(`/articles/${created.id}`);
   } catch (error) {
     if (isApiError(error)) {
@@ -40,6 +86,9 @@ async function submit(payload: ArticleFormPayload) {
 }
 
 function cancel() {
+  if (!confirmLeave("Discard your unsaved changes?")) return;
+  if (!dirty.value) removeStored();
+  armLeave();
   navigateTo("/");
 }
 </script>
@@ -52,14 +101,30 @@ function cancel() {
         <h1>Write a story</h1>
         <p>File a new essay or note. You can keep it private as a draft and publish later.</p>
       </div>
-      <ArticleForm
-        submit-label="Save article"
-        :loading="loading"
-        :form-error="formError"
-        :field-errors="fieldErrors"
-        @submit="submit"
-        @cancel="cancel"
-      />
+      <div v-if="!draftReady" class="loading-block">Loading editor…</div>
+      <template v-else>
+        <div v-if="restored" class="editor-restore" role="status">
+          <span>
+            Local draft restored from {{ restoredLabel }}. Save the story to keep it, or discard
+            the draft to return to a blank page.
+          </span>
+          <button type="button" class="editor-restore-discard" @click="discardRestoredDraft">
+            Discard local draft
+          </button>
+        </div>
+        <ArticleForm
+          :key="formVersion"
+          :initial="renderedInitial"
+          submit-label="Save article"
+          :loading="loading"
+          :form-error="formError"
+          :field-errors="fieldErrors"
+          :status-text="statusText"
+          @submit="submit"
+          @cancel="cancel"
+          @change="onChange"
+        />
+      </template>
     </div>
   </main>
 </template>

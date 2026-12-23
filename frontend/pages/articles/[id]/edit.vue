@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { computed, onMounted } from "vue";
 import type { Article, UpdateArticlePayload } from "~/types/api";
-import type { ArticleFormPayload } from "~/components/ArticleForm.vue";
+import type { ArticleFormInitial, ArticleFormPayload } from "~/components/ArticleForm.vue";
+import { useArticleDraft } from "~/composables/useArticleDraft";
+import { useUnsavedChanges } from "~/composables/useUnsavedChanges";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { formatDraftTime } from "~/utils/editor";
 
 definePageMeta({ middleware: "auth" });
 useHead({ title: "Edit story — Content Hub" });
@@ -23,15 +27,39 @@ const saving = ref(false);
 const formError = ref("");
 const fieldErrors = ref<Record<string, string>>({});
 
-const initial = computed(() => {
-  if (!article.value) return undefined;
-  return {
-    title: article.value.title,
-    content: article.value.content || "",
-    tags: article.value.tags.map((tag) => tag.name),
-    is_published: article.value.is_published,
-  };
+const {
+  renderedInitial,
+  ready: draftReady,
+  restored,
+  formVersion,
+  dirty,
+  statusText,
+  prime,
+  onChange,
+  discardLocalDraft,
+  commitSuccess,
+  removeStored,
+} = useArticleDraft({
+  userId: () => auth.user.value?.id ?? null,
+  articleId: () => article.value?.id ?? null,
 });
+
+const { armLeave, confirmLeave } = useUnsavedChanges(dirty, {
+  onDiscard: () => discardLocalDraft(),
+});
+
+function articleFields(target: Article): ArticleFormInitial {
+  return {
+    title: target.title,
+    content: target.content || "",
+    tags: target.tags.map((tag) => tag.name),
+    is_published: target.is_published,
+  };
+}
+
+const restoredLabel = computed(() =>
+  restored.value ? formatDraftTime(restored.value.savedAt) : "",
+);
 
 async function loadArticle() {
   loadingArticle.value = true;
@@ -45,7 +73,11 @@ async function loadArticle() {
     return;
   }
   try {
-    article.value = await api.get<Article>(`/api/v1/articles/${id}`, { auth: true });
+    const loaded = await api.get<Article>(`/api/v1/articles/${id}`, { auth: true });
+    article.value = loaded;
+    if (auth.user.value && loaded.user_id === auth.user.value.id) {
+      prime(articleFields(loaded));
+    }
   } catch (error) {
     if (isApiError(error)) {
       loadStatus.value = error.status;
@@ -74,6 +106,8 @@ async function submit(payload: ArticleFormPayload) {
     if (Object.keys(changes).length > 0) {
       await api.patch<Article>(`/api/v1/articles/${original.id}`, changes);
     }
+    commitSuccess();
+    armLeave();
     await navigateTo(`/articles/${original.id}`);
   } catch (error) {
     if (isApiError(error)) {
@@ -87,9 +121,19 @@ async function submit(payload: ArticleFormPayload) {
   }
 }
 
+function discardRestoredDraft() {
+  discardLocalDraft();
+}
+
 function cancel() {
-  if (article.value) navigateTo(`/articles/${article.value.id}`);
-  else navigateTo("/");
+  if (article.value) {
+    if (!confirmLeave("Discard your unsaved changes?")) return;
+    if (!dirty.value) removeStored();
+    armLeave();
+    navigateTo(`/articles/${article.value.id}`);
+  } else {
+    navigateTo("/");
+  }
 }
 
 onMounted(loadArticle);
@@ -116,15 +160,30 @@ onMounted(loadArticle);
             Update the text, tags or publishing state.
           </p>
         </div>
-        <ArticleForm
-          :initial="initial"
-          submit-label="Save changes"
-          :loading="saving"
-          :form-error="formError"
-          :field-errors="fieldErrors"
-          @submit="submit"
-          @cancel="cancel"
-        />
+        <div v-if="!draftReady" class="loading-block">Loading editor…</div>
+        <template v-else>
+          <div v-if="restored" class="editor-restore" role="status">
+            <span>
+              Local draft restored from {{ restoredLabel }}. Save the story to keep it, or discard
+              the draft to return to the saved version.
+            </span>
+            <button type="button" class="editor-restore-discard" @click="discardRestoredDraft">
+              Discard local draft
+            </button>
+          </div>
+          <ArticleForm
+            :key="formVersion"
+            :initial="renderedInitial"
+            submit-label="Save changes"
+            :loading="saving"
+            :form-error="formError"
+            :field-errors="fieldErrors"
+            :status-text="statusText"
+            @submit="submit"
+            @cancel="cancel"
+            @change="onChange"
+          />
+        </template>
       </template>
     </div>
   </main>
