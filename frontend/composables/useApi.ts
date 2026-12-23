@@ -1,5 +1,6 @@
 import { ApiError } from "~/utils/api-error";
 import { normalizeApiError } from "~/utils/format";
+import { useAuth } from "./useAuth";
 
 type QueryValue = string | number | boolean | null | undefined | Array<string | number>;
 
@@ -77,6 +78,7 @@ export function useApi() {
   async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const useAuth = options.auth !== false;
     let response = await doFetch(path, options, useAuth ? auth.accessToken.value : null);
+    let retriedWithRefresh = false;
 
     if (
       response.status === 401 &&
@@ -86,6 +88,7 @@ export function useApi() {
     ) {
       const newToken = await auth.refreshSession();
       if (newToken) {
+        retriedWithRefresh = true;
         response = await doFetch(path, options, newToken);
       }
     }
@@ -99,7 +102,11 @@ export function useApi() {
       }
       const normalized = normalizeApiError(response.status, payload);
       if (response.status === 401 && useAuth && options.retryOn401 !== false) {
-        auth.clearSession();
+        // Never destroy the session when refresh failed transiently; only clear when
+        // the refreshed token was rejected or there is no refresh token left.
+        if (retriedWithRefresh || !auth.refreshToken.value) {
+          auth.clearSession();
+        }
       }
       throw new ApiError(normalized.status, normalized.message, normalized.fields);
     }

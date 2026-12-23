@@ -1,5 +1,6 @@
+import { computed } from "vue";
 import type { Me, Token } from "~/types/api";
-import { ApiError } from "~/utils/api-error";
+import { ApiError, isApiError } from "~/utils/api-error";
 import { normalizeApiError } from "~/utils/format";
 
 const STORAGE_KEY = "content-hub-auth-v1";
@@ -122,6 +123,10 @@ export function useAuth() {
     return me;
   }
 
+  function isAuthFailure(error: unknown): boolean {
+    return isApiError(error) && (error.status === 401 || error.status === 403);
+  }
+
   async function refreshSession(): Promise<string | null> {
     if (!refreshToken.value) return null;
     if (refreshPromise) return refreshPromise;
@@ -137,8 +142,12 @@ export function useAuth() {
         refreshToken.value = token.refresh_token;
         persist();
         return token.access_token;
-      } catch {
-        clearSession();
+      } catch (error) {
+        // Only drop the local session when the refresh token was definitively rejected.
+        // Network errors and 5xx responses are transient and must not log the user out.
+        if (isAuthFailure(error)) {
+          clearSession();
+        }
         return null;
       } finally {
         refreshPromise = null;
@@ -156,17 +165,22 @@ export function useAuth() {
       if (accessToken.value) {
         try {
           await fetchMe();
-        } catch {
-          const refreshed = await refreshSession();
-          if (refreshed) {
-            try {
-              await fetchMe();
-            } catch {
-              clearSession();
+        } catch (error) {
+          if (isAuthFailure(error)) {
+            const refreshed = await refreshSession();
+            if (refreshed) {
+              try {
+                await fetchMe();
+              } catch (meError) {
+                if (isAuthFailure(meError)) {
+                  clearSession();
+                }
+              }
             }
-          } else {
-            clearSession();
+            // If refreshSession returned null due to an auth failure it already cleared
+            // the session; transient failures preserve tokens and localStorage.
           }
+          // Transient fetchMe failures keep the stored session intact.
         }
       }
       initialized.value = true;
@@ -216,13 +230,32 @@ export function useAuth() {
   }
 
   async function logout(): Promise<void> {
-    const token = accessToken.value;
     try {
+      let token = accessToken.value;
+      if (!token && refreshToken.value) {
+        token = await refreshSession();
+      }
       if (token) {
-        await rawRequest<void>("/jwt/logout/", {
-          method: "POST",
-          token,
-        });
+        try {
+          await rawRequest<void>("/jwt/logout/", {
+            method: "POST",
+            token,
+          });
+        } catch (error) {
+          if (isApiError(error) && error.status === 401 && refreshToken.value) {
+            const refreshed = await refreshSession();
+            if (refreshed) {
+              try {
+                await rawRequest<void>("/jwt/logout/", {
+                  method: "POST",
+                  token: refreshed,
+                });
+              } catch {
+                // Retry failed; local cleanup still wins.
+              }
+            }
+          }
+        }
       }
     } catch {
       // Token may already be revoked; local cleanup always wins.
