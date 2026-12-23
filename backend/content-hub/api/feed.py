@@ -111,6 +111,7 @@ async def rss_feed_endpoint(
     request: Request,
     limit: int = Query(default=FEED_DEFAULT_LIMIT, ge=1, le=FEED_MAX_LIMIT),
     tag: Optional[str] = Query(default=None, max_length=TAG_MAX_LENGTH),
+    user_id: Optional[int] = Query(default=None, ge=1),
     session: AsyncSession = Depends(db_helper.session_getter),
 ) -> Response:
     """Public RSS 2.0 feed of published articles, newest first."""
@@ -118,6 +119,7 @@ async def rss_feed_endpoint(
     articles, _ = await articles_crud.get_suggested_articles_page(
         session=session,
         tags=[tag_name] if tag_name else None,
+        user_id=user_id,
         include_content=True,
         sort_by="created_at",
         order="desc",

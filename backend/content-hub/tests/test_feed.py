@@ -264,3 +264,63 @@ async def test_feed_tag_filter_and_limit_validation(async_client):
     ):
         invalid = await async_client.get(FEED_URL, params=params)
         assert invalid.status_code == 422, (params, invalid.text)
+
+
+@pytest.mark.asyncio
+async def test_feed_author_filter_and_validation(async_client):
+    first_id, first_token = await _create_user(async_client)
+    second_id, second_token = await _create_user(async_client)
+    suffix = uuid4().hex[:10]
+    shared_tag = f"feed-author-{suffix}"
+
+    first_published = await _create_article(
+        async_client,
+        first_id,
+        first_token,
+        title=f"Author one {suffix}",
+        tags=[shared_tag],
+    )
+    first_draft = await _create_article(
+        async_client,
+        first_id,
+        first_token,
+        title=f"Author one draft {suffix}",
+        tags=[shared_tag],
+        is_published=False,
+    )
+    second_published = await _create_article(
+        async_client,
+        second_id,
+        second_token,
+        title=f"Author two {suffix}",
+        tags=[shared_tag],
+    )
+
+    by_author = await async_client.get(FEED_URL, params={"user_id": first_id})
+    assert by_author.status_code == 200, by_author.text
+    assert by_author.headers["content-type"].startswith("application/rss+xml")
+    links = _item_links(_channel(ET.fromstring(by_author.content)))
+    first_link = f"{settings.site_url}/articles/{first_published['id']}"
+    assert links == [first_link]
+    assert f"{settings.site_url}/articles/{first_draft['id']}" not in links
+    assert f"{settings.site_url}/articles/{second_published['id']}" not in links
+
+    combined = await async_client.get(
+        FEED_URL, params={"user_id": first_id, "tag": shared_tag.upper()}
+    )
+    assert combined.status_code == 200, combined.text
+    assert _item_links(_channel(ET.fromstring(combined.content))) == [first_link]
+
+    mismatched = await async_client.get(
+        FEED_URL, params={"user_id": second_id, "tag": f"no-such-tag-{suffix}"}
+    )
+    assert mismatched.status_code == 200, mismatched.text
+    assert _channel(ET.fromstring(mismatched.content)).findall("item") == []
+
+    missing = await async_client.get(FEED_URL, params={"user_id": 999_999_999})
+    assert missing.status_code == 200, missing.text
+    assert _channel(ET.fromstring(missing.content)).findall("item") == []
+
+    for value in ("0", "-1", "abc"):
+        invalid = await async_client.get(FEED_URL, params={"user_id": value})
+        assert invalid.status_code == 422, (value, invalid.text)
