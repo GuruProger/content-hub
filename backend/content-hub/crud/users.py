@@ -116,6 +116,16 @@ async def get_writers_page(
     return items, total
 
 
+async def get_active_user_ids(session: AsyncSession) -> list[int]:
+    """Return ids of active users for the public sitemap, ordered by id."""
+    result = await session.execute(
+        select(User.id)
+        .where(User.status == AccountStatus.ACTIVE)
+        .order_by(User.id.asc())
+    )
+    return list(result.scalars().all())
+
+
 @user_error_handler
 async def get_user(session: AsyncSession, user_id: int) -> User:
     """

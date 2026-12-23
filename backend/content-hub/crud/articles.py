@@ -354,6 +354,18 @@ async def get_suggested_articles_page(
     return articles, total
 
 
+async def get_published_article_sitemap_entries(
+    session: AsyncSession,
+) -> Sequence[tuple[int, datetime]]:
+    """Return ``(id, updated_at)`` pairs for published articles, newest first."""
+    result = await session.execute(
+        select(Article.id, Article.updated_at)
+        .where(Article.is_published.is_(True))
+        .order_by(Article.created_at.desc(), Article.id.desc())
+    )
+    return [(row.id, row.updated_at) for row in result.all()]
+
+
 @article_error_handler
 async def get_related_articles(
     session: AsyncSession,
