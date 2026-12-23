@@ -70,15 +70,16 @@ docker-compose.yml
    docker compose --env-file ./backend/.env up --build
    ```
 
-   Backend is available at `http://localhost:${BACKEND_PORT:-8000}`. Compose overrides `POSTGRES_HOST=postgres_db` and `POSTGRES_PORT=5432` inside the backend container; the PostgreSQL and backend ports are published on the host using `POSTGRES_PORT` and `BACKEND_PORT` (defaults `5432` and `8000`). The backend container always listens on port `8000`; `BACKEND_PORT` only changes the published host port (for example `BACKEND_PORT=9000 docker compose --env-file ./backend/.env up --build` publishes `9000:8000`).
+   Backend is available at `http://localhost:${BACKEND_PORT:-8000}` and the frontend at `http://localhost:3000`. Compose overrides `POSTGRES_HOST=postgres_db` and `POSTGRES_PORT=5432` inside the backend container; the PostgreSQL and backend ports are published on the host using `POSTGRES_PORT` and `BACKEND_PORT` (defaults `5432` and `8000`). The backend container always listens on port `8000`; `BACKEND_PORT` only changes the published host port (for example `BACKEND_PORT=9000 docker compose --env-file ./backend/.env up --build` publishes `9000:8000` and passes `NUXT_PUBLIC_API_BASE=http://localhost:9000` to the frontend container, so the browser calls the right backend port).
 
 Docker notes:
 
 - The backend image runs as non-root UID/GID `1000` (matching the default Linux host user so read-only key mounts remain readable). Only application sources are copied; development files (`fake_data.py`, `pyrightconfig.json`, tests, docs) are excluded.
 - `backend/.env`, `backend/.env.example`, and JWT keys are **not** copied into the image (`.dockerignore` excludes them along with `**/*.pem`, `.venv`, and caches). Secrets arrive via env vars, and keys are mounted read-only at `/app/content-hub/keys`.
-- The Compose PostgreSQL service (`postgres:17`) receives only `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, each required through `${VAR:?...}` interpolation; it has no `env_file`. Starting Compose without `--env-file ./backend/.env` fails fast. The backend service reads `backend/.env` via `env_file` and overrides `POSTGRES_HOST=postgres_db`/`POSTGRES_PORT=5432` internally. Both services use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
+- The Compose PostgreSQL service (`postgres:17`) receives only `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, each required through `${VAR:?...}` interpolation; it has no `env_file`. Starting Compose without `--env-file ./backend/.env` fails fast. The backend service reads `backend/.env` via `env_file` and overrides `POSTGRES_HOST=postgres_db`/`POSTGRES_PORT=5432` internally. All three services use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
 - `backend/entrypoint.sh` runs `python scripts/migrate.py` before starting uvicorn (no reload in the container). The script waits for PostgreSQL (default timeout `60` seconds, override with `MIGRATE_TIMEOUT_SECONDS`), takes a PostgreSQL advisory lock so concurrent replicas apply migrations one at a time, runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure.
 - The backend image defines a `HEALTHCHECK` against `GET http://127.0.0.1:8000/health` with `--start-period=90s` to cover the DB wait and migrations; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
+- The Compose `frontend` service builds `frontend/DockerFile` and publishes port `3000`. It receives `NUXT_PUBLIC_API_BASE`, defaulting to `http://localhost:${BACKEND_PORT:-8000}` (override it with `NUXT_PUBLIC_API_BASE=...` in the shell or an env file when the browser accesses the backend from another host).
 
 ## Admin CLI
 
@@ -204,7 +205,7 @@ The frontend in `frontend/` is a Nuxt 3 SPA (client-side rendering, `ssr: false`
 
 Routes: `/`, `/login`, `/register`, `/articles/new`, `/articles/:id`, `/articles/:id/edit`, `/users/:id`, `/about`.
 
-The frontend expects the backend at `http://localhost:8000` by default (allowed by the backend CORS defaults for `http://localhost:3000`). Override with `NUXT_PUBLIC_API_BASE` (read at runtime through Nuxt `runtimeConfig.public.apiBase`).
+The frontend expects the backend at `http://localhost:8000` by default (allowed by the backend CORS defaults for `http://localhost:3000`). Override with `NUXT_PUBLIC_API_BASE` (read at runtime through Nuxt `runtimeConfig.public.apiBase`; Nuxt Nitro honors the `NUXT_PUBLIC_API_BASE` runtime env var without a rebuild).
 
 ```bash
 cd frontend
@@ -216,7 +217,7 @@ corepack yarn build       # production build to .output/
 node .output/server/index.mjs   # serve the production build on :3000
 ```
 
-In Docker Compose the `frontend` service builds `frontend/DockerFile` (multi-stage: build then `node .output/server/index.mjs` on port `3000` as non-root `node`). The browser still calls the backend at `http://localhost:${BACKEND_PORT:-8000}`, so the backend port has to be reachable from the host.
+In Docker Compose the `frontend` service builds `frontend/DockerFile` (multi-stage: build then `node .output/server/index.mjs` on port `3000` as non-root `node`) and sets `NUXT_PUBLIC_API_BASE` to `http://localhost:${BACKEND_PORT:-8000}` by default, so the browser calls the published backend host port (for example `http://localhost:9000` with `BACKEND_PORT=9000`). Override `NUXT_PUBLIC_API_BASE` (shell env or Compose override) when the browser reaches the backend at a different address, e.g. from another host; the backend port still has to be reachable from the browser.
 
 ## CI
 
@@ -225,4 +226,4 @@ GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `
 - **quality** — installs dependencies and runs `ruff check .` and `pyright` in `backend/content-hub`.
 - **tests** — starts a PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
 - **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
-- **docker** — builds and starts Compose with `--env-file ./backend/.env`, verifies Compose fails fast without it, waits for backend `/health`, and confirms Alembic is at head.
+- **docker** — builds and starts the full Compose stack (backend, PostgreSQL, frontend) with `--env-file ./backend/.env`, verifies Compose fails fast without it, waits for backend `/health`, confirms Alembic is at head, waits for the frontend to return HTTP 200 on `http://127.0.0.1:3000/`, and checks the frontend container's `NUXT_PUBLIC_API_BASE` is `http://localhost:8000` (the CI `BACKEND_PORT`).
