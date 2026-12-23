@@ -186,8 +186,8 @@ jobs:
           fi
           echo "docker compose correctly refused to start without --env-file"
 
-      - name: Start backend and database
-        run: docker compose --env-file ./backend/.env up -d --build backend postgres_db
+      - name: Start full stack
+        run: docker compose --env-file ./backend/.env up -d --build
 
       - name: Wait for backend health
         run: |
@@ -223,6 +223,29 @@ jobs:
               exit 1
               ;;
           esac
+
+      - name: Wait for frontend HTTP 200
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/ -o /dev/null; then
+              echo "frontend responded with HTTP 200 after $((attempt * 2))s"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::frontend did not return HTTP 200 within 120s"
+          docker compose --env-file ./backend/.env logs frontend
+          exit 1
+
+      - name: Verify frontend API base
+        run: |
+          api_base="$(docker compose --env-file ./backend/.env exec -T frontend printenv NUXT_PUBLIC_API_BASE | tr -d '\r\n')"
+          echo "frontend NUXT_PUBLIC_API_BASE: ${api_base}"
+          if [ "${api_base}" != "http://localhost:8000" ]; then
+            echo "::error::frontend NUXT_PUBLIC_API_BASE is '${api_base}', expected 'http://localhost:8000'"
+            docker compose --env-file ./backend/.env logs frontend
+            exit 1
+          fi
 
       - name: Tear down
         if: always()
