@@ -39,7 +39,7 @@ Authorization: Bearer <access_token>
 
 Some read endpoints use **optional authentication**:
 
-- Articles: `GET /api/v1/articles/suggested/`, `GET /api/v1/articles/user/{user_id}`, `GET /api/v1/articles/{article_id}`
+- Articles: `GET /api/v1/articles/suggested/`, `GET /api/v1/articles/user/{user_id}`, `GET /api/v1/articles/{article_id}/related`, `GET /api/v1/articles/{article_id}`
 - Comments: `GET /api/v1/comments/article/{article_id}`, `GET /api/v1/comments/user/{user_id}`, `GET /api/v1/comments/{comment_id}`
 - Article likes: `GET /api/v1/like_articles/{article_id}/{user_id}`, `GET /api/v1/like_articles/article/{article_id}`, `GET /api/v1/like_articles/user/{user_id}`
 - Comment likes: `GET /api/v1/like_comments/{comment_id}/{user_id}`, `GET /api/v1/like_comments/comment/{comment_id}`, `GET /api/v1/like_comments/user/{user_id}`
@@ -565,7 +565,7 @@ Prefix: `/api/v1/articles`
 | `is_saved` | boolean | Whether the authenticated viewer bookmarked the article; `false` for anonymous |
 | `tags` | array | `TagReadSchema[]` in persisted tag order |
 
-**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/`, `GET /user/{user_id}`, and `GET /api/v1/bookmarks/`:
+**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/`, `GET /user/{user_id}`, `GET /api/v1/bookmarks/`, and `GET /{article_id}/related`:
 
 Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`response_model_exclude_none=True`) unless `include_content=true` is requested on `GET /suggested/`. `GET /user/{user_id}` never includes content. Previews omit the `content` key entirely rather than returning `"content": null`.
 
@@ -687,6 +687,63 @@ Returns a page of a user's articles. Optional authentication. Each item is an `A
 | `401` | Invalid/expired/inactive optional-auth token |
 | `403` | `No access.` (non-owner/anonymous requests `published=false`) |
 | `422` | Invalid query parameters |
+
+### GET `/api/v1/articles/{article_id}/related`
+
+Returns published stories that share at least one tag with the target article (the frontend "More like this" section). Optional authentication affects `is_liked` and `is_saved`.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | integer | `4` | `1`–`10`; values outside the range or non-numeric values return `422` |
+
+**Ranking and rules:**
+
+- Only **published** articles are candidates; the target article itself, drafts, and articles with no shared tags are excluded.
+- Ordering: number of shared tags descending, then `created_at` descending, then `id` descending.
+- A missing target or a draft target requested by anyone other than its author returns `404 {"detail": "Article not found"}`. The owner can request related stories for their own draft.
+- An article with no tags returns `200` with `total: 0` and `items: []`.
+- Each item is an `ArticlePreviewSchema` without the `content` key, with viewer-dependent `like_count`, `is_liked`, and `is_saved`.
+- `total` is the number of published candidates sharing at least one tag (before `limit`); `offset` is always `0`.
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | `Page[ArticlePreviewSchema]` (no `content` key) |
+| `401` | Invalid/expired/inactive optional-auth token |
+| `404` | Missing article or hidden draft (`Article not found`) |
+| `422` | Invalid `limit` |
+
+Non-GET methods (for example `POST`) return `405`.
+
+```json
+{
+  "items": [
+    {
+      "id": 12,
+      "title": "Async patterns in Python",
+      "user_id": 1,
+      "author": {"id": 1, "username": "johndoe"},
+      "created_at": "2026-02-02T12:00:00.123456",
+      "updated_at": "2026-02-02T12:00:00.123456",
+      "is_published": true,
+      "rating": 0.0,
+      "like_count": 2,
+      "is_liked": false,
+      "is_saved": false,
+      "tags": [
+        {"id": 3, "name": "python"},
+        {"id": 4, "name": "asyncio"}
+      ]
+    }
+  ],
+  "total": 4,
+  "limit": 4,
+  "offset": 0
+}
+```
 
 ### GET `/api/v1/articles/{article_id}`
 
