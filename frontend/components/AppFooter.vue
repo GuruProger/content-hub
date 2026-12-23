@@ -1,5 +1,9 @@
 <script setup lang="ts">
+import { buildFeedUrl } from "~/utils/feed";
+
 const auth = useAuth();
+const config = useRuntimeConfig();
+const feedUrl = computed(() => buildFeedUrl(String(config.public.apiBase || "")));
 
 function scrollToTop() {
   if (!import.meta.client) return;
@@ -32,6 +36,9 @@ async function handleLogout() {
           <ul class="f-list">
             <li><NuxtLink to="/">Stories</NuxtLink></li>
             <li><NuxtLink to="/articles/new">Write</NuxtLink></li>
+            <li>
+              <a :href="feedUrl" type="application/rss+xml">RSS feed</a>
+            </li>
             <li><NuxtLink to="/about">About</NuxtLink></li>
           </ul>
         </div>
