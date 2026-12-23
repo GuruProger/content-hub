@@ -15,6 +15,7 @@ from api.auth.auth_config import (
     security,
     security_optional,
 )
+from api.feed import router as feed_router
 from api.health import router as health_router
 from core.config import settings
 from core.logging import (
@@ -81,6 +82,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.include_router(auth_router)
     app.include_router(health_router)
+    app.include_router(feed_router)
 
     app.add_middleware(
         CORSMiddleware,

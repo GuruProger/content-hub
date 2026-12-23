@@ -170,6 +170,33 @@ def test_token_ttl_rejects_out_of_range_values(field, value):
     assert field in {error["loc"][0] for error in exc_info.value.errors()}
 
 
+def test_site_url_default_and_normalization():
+    assert Settings.model_fields["site_url"].default == "http://localhost:3000"
+    values = _base_settings_kwargs()
+    values["site_url"] = "  https://blog.example.com/  "
+    custom = Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert custom.site_url == "https://blog.example.com"
+
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "",
+        "not-a-url",
+        "/relative/path",
+        "ftp://blog.example.com",
+        "https://blog.example.com/?a=1",
+        "https://blog.example.com/#frag",
+    ],
+)
+def test_invalid_site_url_is_rejected(site_url):
+    values = _base_settings_kwargs()
+    values["site_url"] = site_url
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert "site_url" in {error["loc"][0] for error in exc_info.value.errors()}
+
+
 @pytest.mark.parametrize("level", ["debug", " Info ", "WARNING", "error", "critical"])
 def test_log_level_is_case_insensitive(level):
     values = _base_settings_kwargs()

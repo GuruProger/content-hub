@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, PostgresDsn, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -165,6 +166,7 @@ class Settings(BaseSettings):
     jwt_private_key_path: Path | None = None
     jwt_public_key_path: Path | None = None
 
+    site_url: str = "http://localhost:3000"
     app_env: Literal["development", "test", "production"] = "production"
     log_level: LogLevel = "INFO"
     disable_auth: bool = False
@@ -186,6 +188,19 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             return value.strip().upper()
         return value
+
+    @field_validator("site_url")
+    @classmethod
+    def _validate_site_url(cls, value: str) -> str:
+        raw = value.strip()
+        parsed = urlsplit(raw)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("SITE_URL must be an http(s) URL with a host")
+        if parsed.query or parsed.fragment:
+            raise ValueError("SITE_URL must not include a query or fragment")
+        if any(char.isspace() for char in raw):
+            raise ValueError("SITE_URL must not contain whitespace")
+        return raw.rstrip("/")
 
     @field_validator("cors_origins")
     @classmethod
