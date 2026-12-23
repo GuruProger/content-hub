@@ -3,12 +3,14 @@ import {
   avatarDataUri,
   buildExcerpt,
   formatDate,
+  formatDateTime,
   initials,
   normalizeApiError,
   parseTags,
   readingTime,
   relativeTime,
   safeRedirectPath,
+  stripArticleMarkup,
   validateTags,
 } from "./format";
 
@@ -100,6 +102,12 @@ describe("buildExcerpt", () => {
       "Lead paragraph.\n\n## Where we started\n\n> A quote.\n\n```js\nconst x = 1;\n```\n\nClosing line.";
     expect(buildExcerpt(text)).toBe("Lead paragraph. A quote. Closing line.");
   });
+
+  it("strips an unclosed code fence to the end of the text", () => {
+    const text = "Lead paragraph.\n\n```js\nconst x = 1;\nconsole.log(x);";
+    expect(stripArticleMarkup(text)).toBe("Lead paragraph.");
+    expect(buildExcerpt(text)).toBe("Lead paragraph.");
+  });
 });
 
 describe("dates", () => {
@@ -117,6 +125,51 @@ describe("dates", () => {
     expect(relativeTime("2026-12-22T10:00:00Z", now)).toBe("2h ago");
     expect(relativeTime("2026-12-21T12:00:00Z", now)).toBe("1d ago");
   });
+
+  it("treats naive backend UTC timestamps as UTC", () => {
+    const now = Date.parse("2026-01-15T10:35:00Z");
+    expect(relativeTime("2026-01-15T10:30:00", now)).toBe("5m ago");
+    expect(
+      relativeTime("2026-01-15T10:30:00.123456", Date.parse("2026-01-15T10:35:00.123456Z")),
+    ).toBe("5m ago");
+    expect(relativeTime("2026-01-15 10:30:00", now)).toBe("5m ago");
+    expect(formatDate("2026-01-15T10:30:00.123456")).toBe("Jan 15, 2026");
+  });
+
+  it("leaves explicit offsets alone", () => {
+    expect(relativeTime("2026-01-15T10:30:00Z", Date.parse("2026-01-15T10:35:00Z"))).toBe(
+      "5m ago",
+    );
+    expect(relativeTime("2026-01-15T12:30:00+02:00", Date.parse("2026-01-15T10:35:00Z"))).toBe(
+      "5m ago",
+    );
+    expect(relativeTime("2026-01-15T10:30:00+0000", Date.parse("2026-01-15T10:35:00Z"))).toBe(
+      "5m ago",
+    );
+  });
+
+  it("normalizes naive timestamps to UTC across local timezones", () => {
+    const originalTz = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      expect(new Date("2026-01-15T02:30:00").getTimezoneOffset()).toBe(300);
+      // 02:30 UTC is still the previous evening in New York.
+      expect(formatDate("2026-01-15T02:30:00")).toBe("Jan 14, 2026");
+      expect(formatDateTime("2026-01-15T02:30:00")).toBe("Jan 14, 2026, 21:30");
+
+      process.env.TZ = "Asia/Tokyo";
+      expect(new Date("2026-01-15T02:30:00").getTimezoneOffset()).toBe(-540);
+      expect(Math.abs(new Date("2026-01-15T02:30:00").getTimezoneOffset())).toBe(540);
+      expect(formatDate("2026-01-15T02:30:00")).toBe("Jan 15, 2026");
+      expect(formatDateTime("2026-01-15T02:30:00")).toBe("Jan 15, 2026, 11:30");
+    } finally {
+      if (originalTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = originalTz;
+      }
+    }
+  });
 });
 
 describe("avatarDataUri", () => {
@@ -124,15 +177,39 @@ describe("avatarDataUri", () => {
     "base64",
   );
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70]).toString("base64");
+  const gif = Buffer.from("GIF89a\x01\x00\x01\x00", "binary").toString("base64");
+  const webp = Buffer.from("RIFF\x00\x00\x00\x00WEBPVP8 ", "binary").toString("base64");
 
-  it("sniffs PNG and JPEG signatures", () => {
+  it("sniffs PNG, JPEG, GIF and WEBP signatures", () => {
     expect(avatarDataUri(png)).toBe(`data:image/png;base64,${png}`);
     expect(avatarDataUri(jpeg)).toBe(`data:image/jpeg;base64,${jpeg}`);
+    expect(avatarDataUri(gif)).toBe(`data:image/gif;base64,${gif}`);
+    expect(avatarDataUri(webp)).toBe(`data:image/webp;base64,${webp}`);
   });
 
-  it("passes through existing data uris and rejects garbage", () => {
+  it("accepts valid image data uris", () => {
+    expect(avatarDataUri(`data:image/png;base64,${png}`)).toBe(`data:image/png;base64,${png}`);
+    expect(avatarDataUri(`data:image/jpeg;base64,${jpeg}`)).toBe(`data:image/jpeg;base64,${jpeg}`);
+    expect(avatarDataUri(`data:image/jpg;base64,${jpeg}`)).toBe(`data:image/jpg;base64,${jpeg}`);
+    expect(avatarDataUri(`data:image/gif;base64,${gif}`)).toBe(`data:image/gif;base64,${gif}`);
+    expect(avatarDataUri(`data:image/webp;base64,${webp}`)).toBe(`data:image/webp;base64,${webp}`);
+    expect(avatarDataUri("data:IMAGE/PNG;base64,abc")).toBe("data:IMAGE/PNG;base64,abc");
     expect(avatarDataUri("data:image/png;base64,abc")).toBe("data:image/png;base64,abc");
+    expect(avatarDataUri("blob:http://localhost:3000/1234")).toBe("blob:http://localhost:3000/1234");
+  });
+
+  it("rejects unsafe or invalid data uris and garbage", () => {
+    expect(avatarDataUri("blob:")).toBeNull();
+    expect(avatarDataUri("blob:with space")).toBeNull();
+    expect(avatarDataUri("data:image/svg+xml;base64,PHN2Zz4=")).toBeNull();
+    expect(avatarDataUri("data:image/svg+xml;utf8,<svg></svg>")).toBeNull();
+    expect(avatarDataUri("data:text/html;base64,PHNjcmlwdD4=")).toBeNull();
+    expect(avatarDataUri("data:image/png;base64,")).toBeNull();
+    expect(avatarDataUri("data:image/png;base64,!!!!")).toBeNull();
+    expect(avatarDataUri("data:image/png;base64,abcde")).toBeNull();
+    expect(avatarDataUri("data:image/png;base64,A===")).toBeNull();
     expect(avatarDataUri("")).toBeNull();
+    expect(avatarDataUri(null)).toBeNull();
     expect(avatarDataUri("not-base64!!!")).toBeNull();
   });
 });

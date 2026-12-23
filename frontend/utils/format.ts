@@ -117,9 +117,19 @@ export function readingTime(content: string | null | undefined): string {
   return `${minutes} min read`;
 }
 
+const NAIVE_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+function normalizeTimestamp(iso: string): string {
+  if (NAIVE_DATETIME_RE.test(iso)) {
+    return `${iso.replace(" ", "T")}Z`;
+  }
+  return iso;
+}
+
 function toDate(iso: string): Date | null {
   if (!iso) return null;
-  const date = new Date(iso);
+  const normalized = normalizeTimestamp(iso.trim());
+  const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
@@ -166,7 +176,7 @@ export function relativeTime(
 export function stripArticleMarkup(text: string | null | undefined): string {
   return (text || "")
     .replace(/\r\n/g, "\n")
-    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/```[\s\S]*?(?:```|$)/g, " ")
     .replace(/^```.*$/gm, " ")
     .replace(/^[ \t]{0,3}#{1,6}[ \t].*$/gm, " ")
     .replace(/^\s{0,3}>\s?/gm, "")
@@ -215,12 +225,36 @@ function sniffImageType(base64: string): string | null {
   return null;
 }
 
+const ALLOWED_AVATAR_DATA_URI_RE = /^data:image\/(png|jpeg|jpg|gif|webp);base64,([A-Za-z0-9+/]+={0,2})$/i;
+const ALLOWED_AVATAR_BLOB_URL_RE = /^blob:[^\s]+$/i;
+
+function isValidBase64Payload(payload: string): boolean {
+  if (!payload) return false;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return false;
+  if (payload.length % 4 === 1) return false;
+  try {
+    atob(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function avatarDataUri(value: string | null | undefined): string | null {
   if (!value) return null;
   const trimmed = value.trim();
   if (!trimmed) return null;
-  if (trimmed.startsWith("data:image/")) return trimmed;
+  if (trimmed.toLowerCase().startsWith("data:")) {
+    const match = ALLOWED_AVATAR_DATA_URI_RE.exec(trimmed);
+    if (!match) return null;
+    if (!isValidBase64Payload(match[2])) return null;
+    return trimmed;
+  }
+  // Local object URLs from the avatar file picker; the browser only resolves
+  // blob URLs created in the current origin.
+  if (ALLOWED_AVATAR_BLOB_URL_RE.test(trimmed)) return trimmed;
   const clean = trimmed.replace(/\s+/g, "");
+  if (!isValidBase64Payload(clean)) return null;
   const mime = sniffImageType(clean);
   if (!mime) return null;
   return `data:${mime};base64,${clean}`;
