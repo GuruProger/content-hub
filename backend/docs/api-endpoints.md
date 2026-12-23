@@ -147,6 +147,7 @@ Public RSS 2.0 feed of published articles, newest first by `created_at` then `id
 |-----------|------|---------|-------|
 | `limit` | integer | `20` | `1`–`50`; values outside the range return `422` |
 | `tag` | string | — | Optional tag filter, trimmed and lowercased, matching published articles with that exact tag. Maximum 50 characters; longer values return `422`. A blank/whitespace-only value means no tag filter. |
+| `user_id` | integer | — | Optional author filter (`>= 1`); only that author's published articles are included (drafts are never returned). Values below `1` or non-numeric values return `422`. An unknown id returns `200` with no items. Combines with `tag` (both filters must match). |
 
 **Channel fields**
 
