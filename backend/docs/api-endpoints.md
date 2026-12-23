@@ -12,6 +12,7 @@ Base URL for local development: `http://127.0.0.1:8000`
 | Article likes | `/api/v1/like_articles` |
 | Comment likes | `/api/v1/like_comments` |
 | Tags | `/api/v1/tags` |
+| Bookmarks | `/api/v1/bookmarks` |
 
 Request/response bodies are JSON unless a section says otherwise. Timestamps are ISO 8601. Path parameters annotated as integers return `422` when they do not parse as integers (for example `/api/v1/users/abc`); routes with an `int` path converter return `404` when a non-numeric segment does not match the route.
 
@@ -46,8 +47,8 @@ On these endpoints:
 
 | Request | Behavior |
 |---------|----------|
-| No `Authorization` header | Anonymous request (`is_liked` is `false`; drafts are hidden) |
-| Valid active access token | Request is evaluated as that user (`is_liked`, own drafts visible) |
+| No `Authorization` header | Anonymous request (`is_liked` and `is_saved` are `false`; drafts are hidden) |
+| Valid active access token | Request is evaluated as that user (`is_liked`, `is_saved`, own drafts visible) |
 | Any other `Authorization` header (invalid/expired/wrong-type/untyped/non-Bearer token, or a malformed/empty Bearer value) | `401 {"detail": "Invalid token"}` |
 | Token for inactive user | `401 {"detail": "Inactive user"}` |
 | Token for missing user, or mismatched `ver` | `401 {"detail": "Invalid token"}` |
@@ -454,15 +455,16 @@ Prefix: `/api/v1/articles`
 | `rating` | number | Article rating (separate from likes) |
 | `like_count` | integer | Number of article likes |
 | `is_liked` | boolean | Whether the authenticated viewer liked the article; `false` for anonymous |
+| `is_saved` | boolean | Whether the authenticated viewer bookmarked the article; `false` for anonymous |
 | `tags` | array | `TagReadSchema[]` in persisted tag order |
 
-**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/` and `GET /user/{user_id}`:
+**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/`, `GET /user/{user_id}`, and `GET /api/v1/bookmarks/`:
 
 Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`response_model_exclude_none=True`) unless `include_content=true` is requested on `GET /suggested/`. `GET /user/{user_id}` never includes content. Previews omit the `content` key entirely rather than returning `"content": null`.
 
 **Behavior notes:**
 
-- `author`, `like_count`, and `is_liked` are present on every article response, including create and update. Tag and author loading and like counts are batched/eager-loaded rather than lazy-loaded per article.
+- `author`, `like_count`, `is_liked`, and `is_saved` are present on every article response, including create and update. Tag and author loading, like counts, and bookmark flags are batched/eager-loaded rather than lazy-loaded per article.
 - `rating` is independent of article likes and `like_count`; it is not computed from likes.
 - Client-supplied `rating` is ignored on create/update via the request schemas.
 - Tag rules on create/update: each tag is stripped and lowercased; empty/whitespace-only tags are rejected (`400 Validation error`); names longer than 50 characters are rejected (`400 Validation error`); duplicates are removed preserving first-occurrence order; at most 20 unique tags are allowed. Tag order is persisted (`article_tag.position`) and returned in the same order on all article responses.
@@ -490,7 +492,7 @@ Creates an article as the authenticated user.
 
 | Code | Description |
 |------|-------------|
-| `201` | `ArticleReadSchema` with `author`, `like_count: 0`, `is_liked: false` |
+| `201` | `ArticleReadSchema` with `author`, `like_count: 0`, `is_liked: false`, `is_saved: false` |
 | `400` | Tag validation error (`Validation error`) or database integrity error |
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` or `Not authenticated` (authentication errors) |
@@ -544,6 +546,7 @@ The canonical path includes the trailing slash. `GET /api/v1/articles/suggested`
       "rating": 0.0,
       "like_count": 3,
       "is_liked": false,
+      "is_saved": false,
       "tags": [
         {"id": 1, "name": "python"},
         {"id": 2, "name": "fastapi"}
@@ -604,6 +607,7 @@ Invalid/expired optional-auth tokens return `401 Invalid token`.
   "rating": 0.0,
   "like_count": 3,
   "is_liked": true,
+  "is_saved": true,
   "tags": [
     {"id": 1, "name": "programming"},
     {"id": 2, "name": "python"}
@@ -642,7 +646,7 @@ Explicit `null` for `title`, `content`, `is_published`, or `tags` returns `422` 
 
 ### DELETE `/api/v1/articles/{article_id}`
 
-Deletes an article and removes any tags that become unused. Only the author may delete it. Child comments, article likes, and comment likes are removed through database `ON DELETE CASCADE` (ORM relationships use `passive_deletes=True`).
+Deletes an article and removes any tags that become unused. Only the author may delete it. Child comments, article likes, comment likes, and bookmarks are removed through database `ON DELETE CASCADE` (ORM relationships use `passive_deletes=True`).
 
 **Authentication:** required.
 
@@ -957,7 +961,7 @@ Prefix: `/api/v1/tags`
 
 ### GET `/api/v1/tags/`
 
-Anonymous. Returns tags attached to at least one **published** article (tags used only by drafts are omitted), ordered by `article_count` descending, then `name` ascending.
+Anonymous. Returns tags attached to at least one **published** article (tags used only by drafts are omitted), ordered by `article_count` descending, then `name` ascending in deterministic C/byte order (independent of database locale).
 
 **Query parameters:**
 
@@ -984,6 +988,83 @@ Anonymous. Returns tags attached to at least one **published** article (tags use
   "offset": 0
 }
 ```
+
+---
+
+## Bookmarks API
+
+Prefix: `/api/v1/bookmarks`
+
+Bookmarks are private per-user saved articles. A user can bookmark an article at most once; both foreign keys (`article.id`, `user.id`) cascade on delete.
+
+### `BookmarkOut` schema
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `article_id` | integer | Bookmarked article ID |
+| `user_id` | integer | Owner of the bookmark |
+| `created_at` | string | ISO 8601 UTC timestamp of when the article was saved |
+
+### GET `/api/v1/bookmarks/`
+
+Returns the authenticated user's saved stories as `Page[ArticlePreviewSchema]` (`content` key omitted), ordered by bookmark creation time descending with `article_id` as tie-breaker. Articles the user can no longer see (for example, a draft that belongs to someone else) are excluded; the user's own drafts remain visible.
+
+**Authentication:** required.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | integer | `20` | 1–100 |
+| `offset` | integer | `0` | `>= 0` and `<= 1,000,000` |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | `Page[ArticlePreviewSchema]` with `is_saved: true` on each item |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `Not authenticated` |
+| `422` | Invalid pagination parameters |
+
+### POST `/api/v1/bookmarks/`
+
+Saves an article for the authenticated user.
+
+**Authentication:** required. `user_id` must equal the authenticated user's ID; otherwise `403 {"detail": "No access."}`.
+
+**Request body (`application/json`):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `article_id` | integer | yes | Visible article ID (published or own draft) |
+| `user_id` | integer | yes | Authenticated user's ID |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `201` | `BookmarkOut` |
+| `400` | `Bookmark already exists` (duplicate bookmark) |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` or `Not authenticated` |
+| `404` | `Article not found` (missing or invisible article) |
+| `422` | Validation error (missing fields or wrong types) |
+
+### DELETE `/api/v1/bookmarks/{article_id}`
+
+Removes the authenticated user's bookmark for the article.
+
+**Authentication:** required.
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `204` | Deleted; no body |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `Not authenticated` |
+| `404` | `Bookmark not found` (no bookmark, or the article is not visible to the caller) |
 
 ## CORS and Environment Configuration
 
