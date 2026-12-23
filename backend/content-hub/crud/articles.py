@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Sequence
 
@@ -11,8 +12,11 @@ from core.models import Article, ArticleTag, LikeArticle, Tag
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
+    ArticleReadSchema,
     ArticleUpdateSchema,
+    TagReadSchema,
 )
+from core.schemas.common import AuthorBriefSchema
 from utils.article_utils import (
     delete_unused_tags,
     process_tags,
@@ -322,15 +326,23 @@ async def get_suggested_articles_page(
     return articles, total
 
 
+@dataclass(frozen=True)
+class ArticleStats:
+    """Typed view-dependent like stats for an article."""
+
+    like_count: int = 0
+    is_liked: bool = False
+
+
 async def get_article_stats(
     session: AsyncSession,
     article_ids: Sequence[int],
     viewer_id: int | None = None,
-) -> tuple[dict[int, int], set[int]]:
-    """Return like counts and article ids liked by viewer in batched queries."""
+) -> dict[int, ArticleStats]:
+    """Return like counts and viewer like flags for the given article ids."""
     ids = list(article_ids)
     if not ids:
-        return {}, set()
+        return {}
 
     counts_result = await session.execute(
         select(LikeArticle.article_id, func.count(LikeArticle.user_id))
@@ -349,46 +361,66 @@ async def get_article_stats(
         )
         liked_ids = {row[0] for row in liked_result.all()}
 
-    return counts, liked_ids
+    return {
+        article_id: ArticleStats(
+            like_count=counts.get(article_id, 0),
+            is_liked=article_id in liked_ids,
+        )
+        for article_id in ids
+    }
 
 
-async def attach_article_stats(
-    session: AsyncSession,
-    articles: Sequence[Article],
-    viewer_id: int | None = None,
-) -> None:
-    counts, liked_ids = await get_article_stats(
-        session, [article.id for article in articles], viewer_id
-    )
-    for article in articles:
-        article.like_count = counts.get(article.id, 0)  # pyright: ignore[reportAttributeAccessIssue]
-        article.is_liked = article.id in liked_ids  # pyright: ignore[reportAttributeAccessIssue]
+def _article_tags_payload(article: Article) -> list[TagReadSchema]:
+    return [
+        TagReadSchema(id=article_tag.tag.id, name=article_tag.tag.name)
+        for article_tag in article.article_tags
+    ]
 
 
 def build_article_preview(
     article: Article,
+    stats: ArticleStats,
     include_content: bool = False,
 ) -> ArticlePreviewSchema:
     """Build preview schema without touching unloaded mapped content."""
-    data = {
-        "id": article.id,
-        "title": article.title,
-        "user_id": article.user_id,
-        "author": {
-            "id": article.author.id,
-            "username": article.author.username,
-        },
-        "created_at": article.created_at,
-        "updated_at": article.updated_at,
-        "is_published": article.is_published,
-        "rating": article.rating,
-        "like_count": getattr(article, "like_count", 0),
-        "is_liked": getattr(article, "is_liked", False),
-        "tags": [
-            {"id": article_tag.tag.id, "name": article_tag.tag.name}
-            for article_tag in article.article_tags
-        ],
-    }
-    if include_content:
-        data["content"] = article.content
-    return ArticlePreviewSchema(**data)
+    return ArticlePreviewSchema(
+        id=article.id,
+        title=article.title,
+        user_id=article.user_id,
+        author=AuthorBriefSchema(
+            id=article.author.id,
+            username=article.author.username,
+        ),
+        created_at=article.created_at,
+        updated_at=article.updated_at,
+        is_published=article.is_published,
+        rating=article.rating,
+        like_count=stats.like_count,
+        is_liked=stats.is_liked,
+        tags=_article_tags_payload(article),
+        content=article.content if include_content else None,
+    )
+
+
+def build_article_read(
+    article: Article,
+    stats: ArticleStats,
+) -> ArticleReadSchema:
+    """Build full article schema for single-article responses."""
+    return ArticleReadSchema(
+        id=article.id,
+        title=article.title,
+        content=article.content,
+        user_id=article.user_id,
+        author=AuthorBriefSchema(
+            id=article.author.id,
+            username=article.author.username,
+        ),
+        created_at=article.created_at,
+        updated_at=article.updated_at,
+        is_published=article.is_published,
+        rating=article.rating,
+        like_count=stats.like_count,
+        is_liked=stats.is_liked,
+        tags=_article_tags_payload(article),
+    )

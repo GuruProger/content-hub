@@ -8,7 +8,7 @@ from api.auth.auth_config import (
     get_current_auth_user,
     get_current_auth_user_optional,
 )
-from core.models import Article, User, db_helper
+from core.models import User, db_helper
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
@@ -29,7 +29,7 @@ async def create_article_endpoint(
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
     article_create: ArticleCreateSchema,
     current_user: User = Depends(get_current_auth_user),
-) -> Article:
+) -> ArticleReadSchema:
     if current_user.id != article_create.user_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -39,10 +39,12 @@ async def create_article_endpoint(
         session=session,
         article_create=article_create,
     )
-    await articles_crud.attach_article_stats(
-        session, [article], viewer_id=current_user.id
+    stats = await articles_crud.get_article_stats(
+        session, [article.id], viewer_id=current_user.id
     )
-    return article
+    return articles_crud.build_article_read(
+        article, stats.get(article.id, articles_crud.ArticleStats())
+    )
 
 
 @router.get(
@@ -119,14 +121,16 @@ async def get_suggested_articles_endpoint(
         limit=limit,
         offset=offset,
     )
-    await articles_crud.attach_article_stats(
+    stats = await articles_crud.get_article_stats(
         session,
-        articles,
+        [article.id for article in articles],
         viewer_id=current_user.id if current_user else None,
     )
     items = [
         articles_crud.build_article_preview(
-            article, include_content=include_content
+            article,
+            stats.get(article.id, articles_crud.ArticleStats()),
+            include_content=include_content,
         )
         for article in articles
     ]
@@ -173,13 +177,17 @@ async def get_user_articles_endpoint(
         limit=limit,
         offset=offset,
     )
-    await articles_crud.attach_article_stats(
+    stats = await articles_crud.get_article_stats(
         session,
-        articles,
+        [article.id for article in articles],
         viewer_id=current_user.id if current_user else None,
     )
     items = [
-        articles_crud.build_article_preview(article, include_content=False)
+        articles_crud.build_article_preview(
+            article,
+            stats.get(article.id, articles_crud.ArticleStats()),
+            include_content=False,
+        )
         for article in articles
     ]
     return Page[ArticlePreviewSchema](
@@ -192,7 +200,7 @@ async def get_article_endpoint(
     article_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
     current_user: User | None = Depends(get_current_auth_user_optional),
-) -> Article:
+) -> ArticleReadSchema:
     article = await articles_crud.get_article(
         session=session,
         article_id=article_id,
@@ -203,12 +211,14 @@ async def get_article_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Article not found",
         )
-    await articles_crud.attach_article_stats(
+    stats = await articles_crud.get_article_stats(
         session,
-        [article],
+        [article.id],
         viewer_id=current_user.id if current_user else None,
     )
-    return article
+    return articles_crud.build_article_read(
+        article, stats.get(article.id, articles_crud.ArticleStats())
+    )
 
 
 @router.patch("/{article_id:int}", response_model=ArticleReadSchema)
@@ -217,7 +227,7 @@ async def update_article_endpoint(
     article_update: ArticleUpdateSchema,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
     current_user: User = Depends(get_current_auth_user),
-) -> Article:
+) -> ArticleReadSchema:
     article1 = await articles_crud.get_article(session, article_id)
     if article1.user_id != current_user.id:
         raise HTTPException(
@@ -230,10 +240,12 @@ async def update_article_endpoint(
         article_id=article_id,
         article_update=article_update,
     )
-    await articles_crud.attach_article_stats(
-        session, [article], viewer_id=current_user.id
+    stats = await articles_crud.get_article_stats(
+        session, [article.id], viewer_id=current_user.id
     )
-    return article
+    return articles_crud.build_article_read(
+        article, stats.get(article.id, articles_crud.ArticleStats())
+    )
 
 
 @router.delete("/{article_id:int}", status_code=status.HTTP_204_NO_CONTENT)
