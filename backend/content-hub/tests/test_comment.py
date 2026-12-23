@@ -757,34 +757,3 @@ async def test_create_comment_for_foreign_user_returns_403(
     )
     assert listed.status_code == 200, listed.text
     assert listed.json()["total"] == 0
-
-
-@pytest.mark.asyncio
-async def test_comment_manager_maps_duplicate_key_to_400(
-    get_async_session, setup_test_user, setup_test_article, monkeypatch
-):
-    """A 23505 unique violation on insert maps to 400 "Comment already exists"."""
-    from sqlalchemy.exc import IntegrityError
-
-    from crud.comment import CommentManager
-
-    class _PgError(Exception):
-        sqlstate = "23505"
-
-    async def failing_commit():
-        raise IntegrityError(
-            "INSERT INTO comment ...",
-            {},
-            _PgError("duplicate key value violates unique constraint"),
-        )
-
-    session = get_async_session
-    monkeypatch.setattr(session, "commit", failing_commit)
-
-    manager = CommentManager(session)
-    with pytest.raises(HTTPException) as exc_info:
-        await manager.create_comment(
-            "Duplicate comment", setup_test_article.id, setup_test_user.id
-        )
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == "Comment already exists"

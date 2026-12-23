@@ -97,11 +97,6 @@ class CommentManager:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Related object not found",
                 )
-            if sqlstate == "23505":
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Comment already exists",
-                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Database integrity error",
