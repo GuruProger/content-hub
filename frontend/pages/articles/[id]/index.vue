@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Article, BookmarkOut, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
-import { buildTableOfContents } from "~/utils/article";
+import { buildTableOfContents, readingProgressPercent } from "~/utils/article";
 import { reconcileSaveError } from "~/utils/bookmarks";
 import { formatDate, readingTime, relativeTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
@@ -42,6 +42,56 @@ const commentFormError = ref("");
 const showDeleteDialog = ref(false);
 const deletingArticle = ref(false);
 const deleteError = ref("");
+
+const readingProgress = ref(0);
+const copied = ref(false);
+let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+
+function updateReadingProgress() {
+  readingProgress.value = readingProgressPercent(
+    window.scrollY,
+    document.documentElement.scrollHeight,
+    window.innerHeight,
+  );
+}
+
+async function copyArticleLink() {
+  const url = `${window.location.origin}/articles/${articleId.value}`;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(url);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = url;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    copied.value = true;
+    if (copyResetTimer) clearTimeout(copyResetTimer);
+    copyResetTimer = setTimeout(() => {
+      copied.value = false;
+    }, 2000);
+  } catch {
+    copied.value = false;
+  }
+}
+
+onMounted(() => {
+  updateReadingProgress();
+  window.addEventListener("scroll", updateReadingProgress, { passive: true });
+  window.addEventListener("resize", updateReadingProgress);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("scroll", updateReadingProgress);
+  window.removeEventListener("resize", updateReadingProgress);
+  if (copyResetTimer) clearTimeout(copyResetTimer);
+});
 
 const articleId = computed(() => {
   const raw = Number(route.params.id);
@@ -436,6 +486,9 @@ watch(
     </template>
 
     <template v-else>
+      <div class="reading-progress" aria-hidden="true">
+        <span :style="{ width: `${readingProgress}%` }"></span>
+      </div>
       <div class="article-topbar">
         <NuxtLink to="/">← All stories</NuxtLink>
         <span>{{ kicker }}</span>
@@ -528,6 +581,18 @@ watch(
                 <span aria-hidden="true">{{ saveBusy ? "…" : article.is_saved ? "✓" : "+" }}</span>
                 {{ article.is_saved ? "Saved" : "Save" }}
               </button>
+              <button
+                type="button"
+                class="save-btn copy-link-btn"
+                :aria-label="copied ? 'Link copied to clipboard' : 'Copy link to this story'"
+                @click="copyArticleLink"
+              >
+                <span aria-hidden="true">{{ copied ? "✓" : "↗" }}</span>
+                {{ copied ? "Link copied" : "Copy link" }}
+              </button>
+              <span class="sr-only" role="status" aria-live="polite">
+                {{ copied ? "Link copied to clipboard" : "" }}
+              </span>
             </div>
           </div>
           <p v-if="likeError" class="field-error" role="alert">{{ likeError }}</p>

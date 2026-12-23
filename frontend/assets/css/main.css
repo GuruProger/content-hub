@@ -3239,6 +3239,27 @@ main#main-content:focus {
 }
 
 /* ==========================================================================
+   Article reading aids (progress bar, copy link)
+   ========================================================================== */
+
+.reading-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 1100;
+  pointer-events: none;
+}
+
+.reading-progress span {
+  display: block;
+  height: 100%;
+  background: var(--red);
+  transition: width 0.12s linear;
+}
+
+/* ==========================================================================
    Related stories on the article page
    ========================================================================== */
 

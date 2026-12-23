@@ -23,6 +23,22 @@ export function slugifyHeading(text: string): string {
 }
 
 /**
+ * Reading progress as a whole percentage (0–100) for the current scroll
+ * position. Returns 0 when the page cannot scroll or values are invalid.
+ */
+export function readingProgressPercent(
+  scrollY: number,
+  scrollHeight: number,
+  viewportHeight: number,
+): number {
+  const scrollable = scrollHeight - viewportHeight;
+  if (!Number.isFinite(scrollable) || scrollable <= 0) return 0;
+  const ratio = scrollY / scrollable;
+  if (!Number.isFinite(ratio) || ratio <= 0) return 0;
+  return Math.round(Math.min(1, ratio) * 100);
+}
+
+/**
  * Collect heading anchors for an article body. Duplicate headings get a
  * deterministic `-2`, `-3`, … suffix so every table-of-contents link has a
  * unique target matching the rendered `ArticleBody` headings.

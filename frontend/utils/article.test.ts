@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTableOfContents, parseArticleContent, slugifyHeading } from "./article";
+import { buildTableOfContents, parseArticleContent, readingProgressPercent, slugifyHeading } from "./article";
 
 describe("parseArticleContent", () => {
   it("splits paragraphs on blank lines", () => {
@@ -83,5 +83,21 @@ describe("buildTableOfContents", () => {
     expect(buildTableOfContents("Just text.\n\nAnother paragraph.")).toEqual([]);
     expect(buildTableOfContents("")).toEqual([]);
     expect(buildTableOfContents(null)).toEqual([]);
+  });
+});
+
+describe("readingProgressPercent", () => {
+  it("maps scroll position to a clamped whole percentage", () => {
+    expect(readingProgressPercent(0, 3000, 1000)).toBe(0);
+    expect(readingProgressPercent(1000, 3000, 1000)).toBe(50);
+    expect(readingProgressPercent(2000, 3000, 1000)).toBe(100);
+    expect(readingProgressPercent(2500, 3000, 1000)).toBe(100);
+    expect(readingProgressPercent(-40, 3000, 1000)).toBe(0);
+  });
+
+  it("returns zero for pages that cannot scroll or invalid numbers", () => {
+    expect(readingProgressPercent(100, 800, 1000)).toBe(0);
+    expect(readingProgressPercent(Number.NaN, 3000, 1000)).toBe(0);
+    expect(readingProgressPercent(10, Number.POSITIVE_INFINITY, 1000)).toBe(0);
   });
 });
