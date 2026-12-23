@@ -115,6 +115,7 @@ class ArticleReadSchema(ArticleBaseSchema):
     is_published: bool
     rating: float = 0.0
     like_count: int = 0
+    comment_count: int = 0
     is_liked: bool = False
     is_saved: bool = False
     tags: List[TagReadSchema] = []
@@ -132,6 +133,7 @@ class ArticlePreviewSchema(BaseModel, ConfigMixin):
     is_published: bool
     rating: float
     like_count: int = 0
+    comment_count: int = 0
     is_liked: bool = False
     is_saved: bool = False
     tags: List[TagReadSchema] = []

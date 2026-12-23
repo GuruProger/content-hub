@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from core.config import settings
-from core.models import Article, ArticleTag, Bookmark, LikeArticle, Tag
+from core.models import Article, ArticleTag, Bookmark, Comment, LikeArticle, Tag
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
@@ -440,9 +440,10 @@ async def get_related_articles(
 
 @dataclass(frozen=True)
 class ArticleStats:
-    """Typed view-dependent like/bookmark stats for an article."""
+    """Typed view-dependent like/comment/bookmark stats for an article."""
 
     like_count: int = 0
+    comment_count: int = 0
     is_liked: bool = False
     is_saved: bool = False
 
@@ -452,7 +453,7 @@ async def get_article_stats(
     article_ids: Sequence[int],
     viewer_id: int | None = None,
 ) -> dict[int, ArticleStats]:
-    """Return like counts and viewer like/bookmark flags for the article ids."""
+    """Return like/comment counts and viewer like/bookmark flags for article ids."""
     ids = list(article_ids)
     if not ids:
         return {}
@@ -463,6 +464,15 @@ async def get_article_stats(
         .group_by(LikeArticle.article_id)
     )
     counts = {article_id: count for article_id, count in counts_result.all()}
+
+    comment_counts_result = await session.execute(
+        select(Comment.article_id, func.count(Comment.id))
+        .where(Comment.article_id.in_(ids))
+        .group_by(Comment.article_id)
+    )
+    comment_counts = {
+        article_id: count for article_id, count in comment_counts_result.all()
+    }
 
     liked_ids: set[int] = set()
     saved_ids: set[int] = set()
@@ -485,6 +495,7 @@ async def get_article_stats(
     return {
         article_id: ArticleStats(
             like_count=counts.get(article_id, 0),
+            comment_count=comment_counts.get(article_id, 0),
             is_liked=article_id in liked_ids,
             is_saved=article_id in saved_ids,
         )
@@ -518,6 +529,7 @@ def build_article_preview(
         is_published=article.is_published,
         rating=article.rating,
         like_count=stats.like_count,
+        comment_count=stats.comment_count,
         is_liked=stats.is_liked,
         is_saved=stats.is_saved,
         tags=_article_tags_payload(article),
@@ -544,6 +556,7 @@ def build_article_read(
         is_published=article.is_published,
         rating=article.rating,
         like_count=stats.like_count,
+        comment_count=stats.comment_count,
         is_liked=stats.is_liked,
         is_saved=stats.is_saved,
         tags=_article_tags_payload(article),
