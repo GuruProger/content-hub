@@ -1,6 +1,6 @@
 # Content Hub
 
-Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), and JWT authentication. The Nuxt 3 frontend is an early scaffold.
+Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), and JWT authentication, with a Nuxt 3 + PrimeVue 4 single-page frontend for auth, articles, comments, likes and profiles.
 
 ## Features
 
@@ -17,7 +17,7 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 ## Tech stack
 
 Python 3.12, FastAPI, SQLAlchemy 2 (async) + asyncpg, Alembic, Pydantic v2, PyJWT (RS256), bcrypt, Pillow, PostgreSQL, Docker Compose.
-Frontend scaffold: Nuxt 3, Vue 3, PrimeVue.
+Frontend: Nuxt 3 (SPA, `ssr: false`), Vue 3, PrimeVue 4 (`@primevue/nuxt-module`, custom Grid & Ink preset), TypeScript, Vitest, Yarn 1 via Corepack.
 
 ## Project structure
 
@@ -39,7 +39,12 @@ backend/
     keys/                         # JWT keys (gitignored, generate locally)
     tests/                        # pytest suite + migration tests (temp databases)
     fake_data.py                  # Faker-based data generator (idempotent tags/users)
-frontend/                         # Nuxt 3 scaffold (no pages/components yet)
+frontend/                         # Nuxt 3 + PrimeVue 4 SPA (Grid & Ink design)
+  nuxt.config.ts, theme/          # runtime config, PrimeVue preset
+  assets/css/main.css             # Grid & Ink layout and components
+  composables/, middleware/, plugins/ # auth store, API client, route guards
+  pages/, components/, utils/, types/ # routes, UI, helpers, API types
+  DockerFile                      # multi-stage production image (:3000)
 docker-compose.yml
 ```
 
@@ -188,18 +193,36 @@ Full endpoint reference: [`backend/docs/api-endpoints.md`](backend/docs/api-endp
 
 ## Frontend
 
-The frontend in `frontend/` is a Nuxt 3 scaffold (no `pages/` or `components/` yet). To run it:
+The frontend in `frontend/` is a Nuxt 3 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 4 components with a custom preset). It covers:
+
+- **Auth** — sign in, registration with client validation, logout, persisted session in `localStorage`, single-flight refresh-token rotation on `401`, and route guards for private pages.
+- **Feed** — featured story, latest list, pagination, tag filter (`/?tag=…`), topics aggregated from loaded articles, and honest empty/error states.
+- **Articles** — view (safe text rendering for paragraphs, `##` headings, `>` quotes and fenced code; no `v-html`), create, edit (only changed fields sent), publish/unpublish, delete with confirmation, drafts visible only to the owner.
+- **Likes & comments** — like/unlike articles and comments with optimistic-safe state, create/edit/delete comments, paginated comment loading.
+- **Profile** — public profile with avatar (base64 data URI or initials), published stories, owner tabs for all/published/drafts, and settings for username, bio, avatar upload, email and password changes (both require `current_password`), logout and soft account deletion.
+- **Other pages** — `/about` and a styled 404/error page.
+
+Routes: `/`, `/login`, `/register`, `/articles/new`, `/articles/:id`, `/articles/:id/edit`, `/users/:id`, `/about`.
+
+The frontend expects the backend at `http://localhost:8000` by default (allowed by the backend CORS defaults for `http://localhost:3000`). Override with `NUXT_PUBLIC_API_BASE` (read at runtime through Nuxt `runtimeConfig.public.apiBase`).
 
 ```bash
 cd frontend
-yarn install
-yarn dev
+corepack yarn install     # Yarn 1.22.22 is pinned via packageManager; corepack enables it
+corepack yarn dev         # http://localhost:3000
+corepack yarn typecheck   # nuxt typecheck (vue-tsc)
+corepack yarn test        # vitest run
+corepack yarn build       # production build to .output/
+node .output/server/index.mjs   # serve the production build on :3000
 ```
+
+In Docker Compose the `frontend` service builds `frontend/DockerFile` (multi-stage: build then `node .output/server/index.mjs` on port `3000` as non-root `node`). The browser still calls the backend at `http://localhost:${BACKEND_PORT:-8000}`, so the backend port has to be reachable from the host.
 
 ## CI
 
-GitHub Actions workflow `.github/workflows/ci.yml` runs three jobs on pushes to `main`, pull requests, and manual dispatch:
+GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `main`, pull requests, and manual dispatch:
 
 - **quality** — installs dependencies and runs `ruff check .` and `pyright` in `backend/content-hub`.
 - **tests** — starts a PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
+- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
 - **docker** — builds and starts Compose with `--env-file ./backend/.env`, verifies Compose fails fast without it, waits for backend `/health`, and confirms Alembic is at head.
