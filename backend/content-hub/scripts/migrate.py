@@ -153,10 +153,14 @@ def main() -> int:
     )
     try:
         timeout = float(raw_timeout)
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
     except ValueError as exc:
         print(f"Invalid MIGRATE_TIMEOUT_SECONDS: {exc}", file=sys.stderr)
+        return 2
+    if not math.isfinite(timeout) or timeout <= 0:
+        print(
+            "Invalid MIGRATE_TIMEOUT_SECONDS: timeout must be a finite positive number",
+            file=sys.stderr,
+        )
         return 2
 
     try:

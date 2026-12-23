@@ -480,6 +480,20 @@ def test_migrate_script_applies_head_and_releases_lock(migration_database):
     assert asyncio.run(lock_is_free())
 
 
+@pytest.mark.parametrize("timeout", ["nan", "inf", "-inf"])
+def test_migrate_script_rejects_non_finite_timeout(timeout: str):
+    database = MigrationDatabase(
+        name="unused_database",
+        host="127.0.0.1",
+        port=1,
+        user="user",
+        password="password",
+    )
+    result = _run_migrate(database, timeout=timeout)
+    assert result.returncode == 2
+    assert "Invalid MIGRATE_TIMEOUT_SECONDS" in result.stderr
+
+
 def test_migrate_script_times_out_when_database_unreachable():
     database = MigrationDatabase(
         name="missing_database",
