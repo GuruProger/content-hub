@@ -3136,6 +3136,30 @@ main#main-content:focus {
   padding-bottom: 24px;
 }
 
+/* ==========================================================================
+   Related stories on the article page
+   ========================================================================== */
+
+.related-section {
+  margin-top: 44px;
+}
+
+.related-section .section-head {
+  padding-bottom: 12px;
+}
+
+.related-section .stories {
+  border-top: 1px solid var(--hairline);
+}
+
+.related-section .story-row {
+  padding: 20px 0;
+}
+
+.related-section .story-title {
+  font-size: clamp(19px, 1.8vw, 24px);
+}
+
 .writers-list {
   list-style: none;
   margin: 0;

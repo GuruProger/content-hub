@@ -17,6 +17,9 @@ const loading = ref(true);
 const errorStatus = ref(0);
 const errorText = ref("");
 
+const related = ref<Article[]>([]);
+let relatedRequestId = 0;
+
 const comments = ref<CommentOut[]>([]);
 const commentsTotal = ref(0);
 const commentsOffset = ref(0);
@@ -93,6 +96,23 @@ async function loadAuthor(userId: number) {
   }
 }
 
+async function loadRelated() {
+  const id = articleId.value;
+  if (!id) return;
+  const requestId = ++relatedRequestId;
+  related.value = [];
+  try {
+    const response = await api.get<Page<Article>>(`/api/v1/articles/${id}/related`, {
+      query: { limit: 4 },
+    });
+    if (requestId !== relatedRequestId || articleId.value !== id) return;
+    related.value = response.items;
+  } catch {
+    if (requestId !== relatedRequestId) return;
+    related.value = [];
+  }
+}
+
 async function loadComments(reset = true) {
   if (!articleId.value) return;
   commentsLoading.value = true;
@@ -135,6 +155,8 @@ async function loadArticle() {
   errorText.value = "";
   article.value = null;
   author.value = null;
+  relatedRequestId += 1;
+  related.value = [];
   comments.value = [];
   commentsTotal.value = 0;
   commentsOffset.value = 0;
@@ -152,6 +174,7 @@ async function loadArticle() {
     article.value = loaded;
     loading.value = false;
     void loadAuthor(loaded.user_id);
+    void loadRelated();
     await loadComments(true);
   } catch (error) {
     if (isApiError(error)) {
@@ -493,6 +516,25 @@ watch(
               </NuxtLink>
             </div>
           </div>
+
+          <section
+            v-if="related.length"
+            class="related-section"
+            aria-labelledby="related-title"
+          >
+            <div class="section-head related-head">
+              <h2 id="related-title">More like this</h2>
+              <p class="section-note">From the same topics</p>
+            </div>
+            <ol class="stories">
+              <StoryRow
+                v-for="(item, index) in related"
+                :key="item.id"
+                :article="item"
+                :index="index"
+              />
+            </ol>
+          </section>
 
           <section id="comments" class="comments-section" aria-labelledby="comments-title">
             <div class="comments-head">
