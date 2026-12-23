@@ -736,6 +736,7 @@ Every comment-returning endpoint returns this shape:
 | `id` | integer | Comment ID |
 | `content` | string | Comment text (1–10000 characters) |
 | `article_id` | integer | Commented article ID |
+| `article_title` | string | Current title of the commented article, loaded in a batched lookup so renames are reflected immediately (empty string only if the article row is missing) |
 | `user_id` | integer | Author user ID |
 | `author` | object | `{id, username}` |
 | `created_at` | string | ISO 8601 UTC timestamp |
@@ -747,6 +748,7 @@ Every comment-returning endpoint returns this shape:
   "id": 7,
   "content": "Great article, thanks!",
   "article_id": 10,
+  "article_title": "My First Article",
   "user_id": 1,
   "author": {"id": 1, "username": "johndoe"},
   "created_at": "2026-01-15T11:00:00.123456",
@@ -782,7 +784,7 @@ Lists comments for a visible article, oldest first by default. Optional authenti
 
 ### GET `/api/v1/comments/user/{user_id}`
 
-Lists comments authored by a user on visible articles, oldest first by default. Optional authentication; comments on hidden drafts are filtered out.
+Lists comments authored by a user on visible articles, oldest first by default. Optional authentication; comments on hidden drafts are filtered out. Each item includes the current `article_title`, which the frontend profile "Comments" tab uses to link back to the discussion (`order=desc` shows the newest activity first).
 
 **Responses:** `200 Page[CommentOut]`, `401 Invalid token`, `404 Not Found` (non-integer path segment), `422` invalid query values.
 
