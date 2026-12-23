@@ -846,6 +846,8 @@ Partially updates an article. Only the author may update it.
 
 Explicit `null` for `title`, `content`, `is_published`, or `tags` returns `422` (`Field cannot be null`). `rating` and `user_id` are not accepted schema fields and client-supplied values are ignored.
 
+A `PATCH` that changes the article's tags set or order (including a tags-only update) refreshes `updated_at` (and therefore the sitemap `lastmod`). A `PATCH` whose normalized tags match the current names and order leaves `updated_at` unchanged.
+
 **Responses**
 
 | Code | Description |

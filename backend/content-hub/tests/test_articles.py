@@ -1209,6 +1209,95 @@ async def test_suggested_end_date_out_of_range_returns_422(async_client):
 
 
 @pytest.mark.asyncio
+async def test_patch_article_tags_refreshes_updated_at(
+    async_client, test_user_id, article_data, auth_token, get_async_session
+):
+    """Changing tags (even tags-only) refreshes updated_at; same tags do not."""
+    import xml.etree.ElementTree as ET
+
+    from sqlalchemy import update
+
+    from core.config import settings
+    from core.models import Article
+
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    suffix = uuid4().hex[:8]
+    tag_a = f"a-updated-{suffix}"
+    tag_b = f"b-updated-{suffix}"
+    tag_c = f"c-updated-{suffix}"
+
+    created = await async_client.post(
+        BASE_URL,
+        json={
+            **article_data,
+            "user_id": test_user_id,
+            "is_published": True,
+            "tags": [tag_a, tag_b],
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    article_id = created.json()["id"]
+    old_timestamp = datetime(2020, 1, 2, 3, 4, 5)
+
+    async with get_async_session as session:
+        await session.execute(
+            update(Article)
+            .where(Article.id == article_id)
+            .values(updated_at=old_timestamp)
+        )
+        await session.commit()
+
+    same = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"tags": [tag_a, tag_b]},
+        headers=headers,
+    )
+    assert same.status_code == 200, same.text
+    assert datetime.fromisoformat(same.json()["updated_at"]) == old_timestamp
+
+    reordered = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"tags": [tag_b, tag_a]},
+        headers=headers,
+    )
+    assert reordered.status_code == 200, reordered.text
+    reordered_at = datetime.fromisoformat(reordered.json()["updated_at"])
+    assert reordered_at > old_timestamp
+    assert [tag["name"] for tag in reordered.json()["tags"]] == [tag_b, tag_a]
+
+    expected_lastmod = reordered_at.replace(microsecond=0).isoformat() + "Z"
+    sitemap = await async_client.get("/sitemap.xml")
+    assert sitemap.status_code == 200, sitemap.text
+    namespace = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+    root = ET.fromstring(sitemap.content)
+    article_loc = f"{settings.site_url}/articles/{article_id}"
+    matching_urls = [
+        url
+        for url in root.findall(f"{namespace}url")
+        if url.findtext(f"{namespace}loc") == article_loc
+    ]
+    assert len(matching_urls) == 1
+    assert matching_urls[0].findtext(f"{namespace}lastmod") == expected_lastmod
+
+    async with get_async_session as session:
+        await session.execute(
+            update(Article)
+            .where(Article.id == article_id)
+            .values(updated_at=old_timestamp)
+        )
+        await session.commit()
+    added = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"tags": [tag_b, tag_a, tag_c]},
+        headers=headers,
+    )
+    assert added.status_code == 200, added.text
+    assert datetime.fromisoformat(added.json()["updated_at"]) > old_timestamp
+    assert [tag["name"] for tag in added.json()["tags"]] == [tag_b, tag_a, tag_c]
+
+
+@pytest.mark.asyncio
 async def test_pagination_offset_upper_bound(async_client, test_user_id):
     endpoints = [
         f"{BASE_URL}user/{test_user_id}",

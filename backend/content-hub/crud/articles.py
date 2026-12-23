@@ -9,6 +9,7 @@ from sqlalchemy.orm import load_only, selectinload
 
 from core.config import settings
 from core.models import Article, ArticleTag, Bookmark, Comment, LikeArticle, Tag
+from core.models.mixins.timestamp_mixin import utc_now
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
@@ -144,12 +145,17 @@ async def update_article(
         normalized_tags = validate_tags(
             article_update.tags, settings.article.max_tags
         )
+        existing_tag_names = [
+            article_tag.tag.name for article_tag in article.article_tags
+        ]
 
         # Synchronize tags (add new, reorder, remove detached)
         removed_tag_ids = await sync_article_tags(
             session=session, article=article, new_tag_names=normalized_tags
         )
         await delete_unused_tags(session, removed_tag_ids)
+        if normalized_tags != existing_tag_names:
+            article.updated_at = utc_now()
 
     # Update the article in the database before commit
     await session.flush()
