@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nextTick } from "vue";
 import type { Article, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { formatDate } from "~/utils/format";
@@ -45,7 +46,12 @@ useHead({
   ),
 });
 
+let profileRequestId = 0;
+let articlesRequestId = 0;
+let allRequestId = 0;
+
 async function loadProfile(options: { silent?: boolean } = {}) {
+  const requestId = ++profileRequestId;
   const silent = options.silent === true;
   if (!silent) {
     loadingProfile.value = true;
@@ -54,14 +60,18 @@ async function loadProfile(options: { silent?: boolean } = {}) {
     profile.value = null;
   }
   if (!userId.value) {
+    if (requestId !== profileRequestId) return;
     profileStatus.value = 404;
     profileError.value = "User not found.";
     loadingProfile.value = false;
     return;
   }
   try {
-    profile.value = await api.get<UserPublic>(`/api/v1/users/${userId.value}`, { auth: false });
+    const loaded = await api.get<UserPublic>(`/api/v1/users/${userId.value}`, { auth: false });
+    if (requestId !== profileRequestId) return;
+    profile.value = loaded;
   } catch (error) {
+    if (requestId !== profileRequestId) return;
     if (isApiError(error)) {
       profileStatus.value = error.status;
       profileError.value = error.message;
@@ -69,12 +79,15 @@ async function loadProfile(options: { silent?: boolean } = {}) {
       profileError.value = errorMessage(error);
     }
   } finally {
-    loadingProfile.value = false;
+    if (requestId === profileRequestId) {
+      loadingProfile.value = false;
+    }
   }
 }
 
 async function loadArticles(options: { silent?: boolean } = {}) {
   if (!userId.value) return;
+  const requestId = ++articlesRequestId;
   if (!options.silent) articlesLoading.value = true;
   articlesError.value = "";
   try {
@@ -91,19 +104,28 @@ async function loadArticles(options: { silent?: boolean } = {}) {
     const response = await api.get<Page<Article>>(`/api/v1/articles/user/${userId.value}`, {
       query,
     });
+    if (requestId !== articlesRequestId) return;
     articles.value = response.items;
     total.value = response.total;
   } catch (error) {
+    if (requestId !== articlesRequestId) return;
     articles.value = [];
     total.value = 0;
     articlesError.value = errorMessage(error);
   } finally {
-    articlesLoading.value = false;
+    if (requestId === articlesRequestId) {
+      articlesLoading.value = false;
+    }
   }
 }
 
 async function loadAll() {
+  const requestId = ++allRequestId;
+  // Invalidate any in-flight article request from the previous route/profile.
+  articlesRequestId += 1;
+  articlesLoading.value = false;
   await loadProfile();
+  if (requestId !== allRequestId) return;
   if (profile.value) {
     if (!isOwner.value) filter.value = "published";
     page.value = 1;
@@ -120,6 +142,39 @@ function setFilter(next: ArticleFilter) {
 function goToPage(nextPage: number) {
   page.value = nextPage;
   loadArticles();
+}
+
+const TAB_ORDER: ArticleFilter[] = ["all", "published", "drafts"];
+const tabRefs: Record<ArticleFilter, HTMLButtonElement | null> = {
+  all: null,
+  published: null,
+  drafts: null,
+};
+
+function setTabRef(tab: ArticleFilter, el: unknown) {
+  tabRefs[tab] =
+    typeof HTMLButtonElement !== "undefined" && el instanceof HTMLButtonElement ? el : null;
+}
+
+function onTabKeydown(event: KeyboardEvent, current: ArticleFilter) {
+  const index = TAB_ORDER.indexOf(current);
+  let next: ArticleFilter | null = null;
+  if (event.key === "ArrowRight") {
+    next = TAB_ORDER[(index + 1) % TAB_ORDER.length];
+  } else if (event.key === "ArrowLeft") {
+    next = TAB_ORDER[(index - 1 + TAB_ORDER.length) % TAB_ORDER.length];
+  } else if (event.key === "Home") {
+    next = TAB_ORDER[0];
+  } else if (event.key === "End") {
+    next = TAB_ORDER[TAB_ORDER.length - 1];
+  }
+  if (!next) return;
+  event.preventDefault();
+  const target = next;
+  setFilter(target);
+  void nextTick(() => {
+    tabRefs[target]?.focus();
+  });
 }
 
 async function onSettingsUpdated() {
@@ -169,7 +224,7 @@ watch(
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div v-if="loadingProfile" class="loading-block">Loading profile…</div>
 
     <template v-else-if="profileError || !profile">
@@ -226,32 +281,47 @@ watch(
           <h2 id="profile-stories-title" class="sr-only">Stories</h2>
           <div v-if="isOwner" class="tab-group" role="tablist" aria-label="Filter stories">
             <button
+              id="profile-tab-all"
               type="button"
               role="tab"
               class="tab-btn"
               :class="{ 'is-active': filter === 'all' }"
               :aria-selected="filter === 'all'"
+              aria-controls="profile-stories-panel"
+              :tabindex="filter === 'all' ? 0 : -1"
+              :ref="(el) => setTabRef('all', el)"
               @click="setFilter('all')"
+              @keydown="onTabKeydown($event, 'all')"
             >
               All
             </button>
             <button
+              id="profile-tab-published"
               type="button"
               role="tab"
               class="tab-btn"
               :class="{ 'is-active': filter === 'published' }"
               :aria-selected="filter === 'published'"
+              aria-controls="profile-stories-panel"
+              :tabindex="filter === 'published' ? 0 : -1"
+              :ref="(el) => setTabRef('published', el)"
               @click="setFilter('published')"
+              @keydown="onTabKeydown($event, 'published')"
             >
               Published
             </button>
             <button
+              id="profile-tab-drafts"
               type="button"
               role="tab"
               class="tab-btn"
               :class="{ 'is-active': filter === 'drafts' }"
               :aria-selected="filter === 'drafts'"
+              aria-controls="profile-stories-panel"
+              :tabindex="filter === 'drafts' ? 0 : -1"
+              :ref="(el) => setTabRef('drafts', el)"
               @click="setFilter('drafts')"
+              @keydown="onTabKeydown($event, 'drafts')"
             >
               Drafts
             </button>
@@ -262,48 +332,54 @@ watch(
           </span>
         </div>
 
-        <div v-if="articlesLoading" class="loading-block">Loading stories…</div>
-        <div v-else-if="articlesError" class="alert alert-error" role="alert">
-          {{ articlesError }}
-          <PrimeButton label="Retry" class="btn-ghost btn-sm" @click="loadArticles()" />
-        </div>
-        <EmptyState v-else-if="articles.length === 0" :title="emptyTitle" :text="emptyText">
-          <PrimeButton
-            v-if="isOwner"
-            label="Write a story"
-            @click="navigateTo('/articles/new')"
-          />
-        </EmptyState>
-        <template v-else>
-          <ol class="stories">
-            <StoryRow
-              v-for="(article, index) in articles"
-              :key="article.id"
-              :article="article"
-              :index="(page - 1) * LIMIT + index"
-            />
-          </ol>
-          <div class="pager">
-            <span class="pager-info">
-              Showing {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
-              <template v-if="totalPages > 1"> · Page {{ page }} of {{ totalPages }}</template>
-            </span>
-            <div class="pager-actions">
-              <PrimeButton
-                label="← Prev"
-                class="btn-ghost btn-sm"
-                :disabled="page <= 1"
-                @click="goToPage(page - 1)"
-              />
-              <PrimeButton
-                label="Next →"
-                class="btn-ghost btn-sm"
-                :disabled="page >= totalPages"
-                @click="goToPage(page + 1)"
-              />
-            </div>
+        <div
+          :id="isOwner ? 'profile-stories-panel' : undefined"
+          :role="isOwner ? 'tabpanel' : undefined"
+          :aria-labelledby="isOwner ? `profile-tab-${filter}` : undefined"
+        >
+          <div v-if="articlesLoading" class="loading-block">Loading stories…</div>
+          <div v-else-if="articlesError" class="alert alert-error" role="alert">
+            {{ articlesError }}
+            <PrimeButton label="Retry" class="btn-ghost btn-sm" @click="loadArticles()" />
           </div>
-        </template>
+          <EmptyState v-else-if="articles.length === 0" :title="emptyTitle" :text="emptyText">
+            <PrimeButton
+              v-if="isOwner"
+              label="Write a story"
+              @click="navigateTo('/articles/new')"
+            />
+          </EmptyState>
+          <template v-else>
+            <ol class="stories">
+              <StoryRow
+                v-for="(article, index) in articles"
+                :key="article.id"
+                :article="article"
+                :index="(page - 1) * LIMIT + index"
+              />
+            </ol>
+            <div class="pager">
+              <span class="pager-info">
+                Showing {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
+                <template v-if="totalPages > 1"> · Page {{ page }} of {{ totalPages }}</template>
+              </span>
+              <div class="pager-actions">
+                <PrimeButton
+                  label="← Prev"
+                  class="btn-ghost btn-sm"
+                  :disabled="page <= 1"
+                  @click="goToPage(page - 1)"
+                />
+                <PrimeButton
+                  label="Next →"
+                  class="btn-ghost btn-sm"
+                  :disabled="page >= totalPages"
+                  @click="goToPage(page + 1)"
+                />
+              </div>
+            </div>
+          </template>
+        </div>
       </section>
     </template>
   </main>

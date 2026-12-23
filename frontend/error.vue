@@ -23,7 +23,7 @@ function goHome() {
 
 <template>
   <NuxtLayout>
-    <main class="wrap">
+    <main id="main-content" tabindex="-1" class="wrap">
       <section class="error-page">
         <p class="kicker">Error {{ code }}</p>
         <p class="error-code" aria-hidden="true">{{ code }}</p>

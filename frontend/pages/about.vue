@@ -3,7 +3,7 @@ useHead({ title: "About — Content Hub" });
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div class="page-shell">
       <div class="page-head">
         <p class="kicker">About the journal</p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { safeRedirectPath } from "~/utils/format";
+import { validateEmail, validatePassword, validateUsername } from "~/utils/validation";
 
 useHead({ title: "Create an account — Content Hub" });
 
@@ -22,30 +23,14 @@ const loginTarget = computed(() => ({
 
 function validate(): boolean {
   const errors: Record<string, string> = {};
-  const name = username.value.trim();
-  if (!name) {
-    errors.username = "Username is required.";
-  } else if (!/^[A-Za-z0-9_.-]+$/.test(name) || name.length < 2 || name.length > 50) {
-    errors.username = "Use 2–50 characters: letters, digits, dot, dash or underscore.";
-  } else if (name.toLowerCase() === "dev" || name.toLowerCase().startsWith("deleted_")) {
-    errors.username = "This username is reserved.";
-  }
+  const usernameError = validateUsername(username.value);
+  if (usernameError) errors.username = usernameError;
 
-  const mail = email.value.trim();
-  if (!mail) {
-    errors.email = "Email is required.";
-  } else if (mail.length > 50 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
-    errors.email = "Enter a valid email address (max 50 characters).";
-  }
+  const emailError = validateEmail(email.value);
+  if (emailError) errors.email = emailError;
 
-  const pass = password.value;
-  if (!pass) {
-    errors.password = "Password is required.";
-  } else if (pass.length < 8 || pass.length > 30) {
-    errors.password = "Password must be 8–30 characters.";
-  } else if (new TextEncoder().encode(pass).length > 72) {
-    errors.password = "Password must be at most 72 bytes in UTF-8.";
-  }
+  const passwordError = validatePassword(password.value);
+  if (passwordError) errors.password = passwordError;
 
   fieldErrors.value = errors;
   if (Object.keys(errors).length) {
@@ -76,7 +61,7 @@ async function submit() {
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div class="auth-wrap">
       <section class="auth-aside">
         <p class="kicker">Join the journal</p>

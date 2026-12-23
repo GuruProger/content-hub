@@ -2,6 +2,7 @@
 import type { CommentOut } from "~/types/api";
 import { errorMessage } from "~/utils/api-error";
 import { relativeTime } from "~/utils/format";
+import { validateComment } from "~/utils/validation";
 
 const props = defineProps<{
   comment: CommentOut;
@@ -40,16 +41,9 @@ function cancelEdit() {
 
 async function saveEdit() {
   const content = draft.value;
-  if (!content.trim()) {
-    localError.value = "Comment text cannot be blank.";
-    return;
-  }
-  if (content.length > 10000) {
-    localError.value = "Comment must be at most 10000 characters.";
-    return;
-  }
-  if (content.includes("\u0000")) {
-    localError.value = "Comment contains an invalid character.";
+  const validationError = validateComment(content);
+  if (validationError) {
+    localError.value = validationError;
     return;
   }
   busySave.value = true;

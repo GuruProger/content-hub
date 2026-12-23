@@ -47,7 +47,7 @@ async function submit() {
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div class="auth-wrap">
       <section class="auth-aside">
         <p class="kicker">Membership</p>

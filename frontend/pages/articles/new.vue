@@ -45,7 +45,7 @@ function cancel() {
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div class="editor-shell">
       <div class="page-head">
         <p class="kicker">Newsroom</p>

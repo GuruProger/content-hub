@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Content Hub">
+  <rect width="32" height="32" fill="#faf9f6" />
+  <rect x="4" y="4" width="24" height="24" fill="#111111" />
+  <rect x="8" y="8" width="6" height="6" fill="#c6281e" />
+  <rect x="17" y="8" width="7" height="2" fill="#faf9f6" />
+  <rect x="17" y="12" width="5" height="2" fill="#faf9f6" />
+  <rect x="8" y="18" width="16" height="2" fill="#faf9f6" />
+  <rect x="8" y="22" width="11" height="2" fill="#faf9f6" />
+</svg>

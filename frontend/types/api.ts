@@ -10,7 +10,8 @@ export interface Me {
   username: string;
   email: string;
   is_admin: boolean;
-  logged_in_at: string;
+  /** UNIX timestamp in seconds (backend returns an integer, not an ISO string). */
+  logged_in_at: number;
 }
 
 export interface UserPublic {
@@ -21,6 +22,11 @@ export interface UserPublic {
   rating: number;
   avatar: string | null;
 }
+
+/** PATCH /api/v1/users/{id} replaces the avatar URL with a boolean status. */
+export type UserUpdateResponse = Omit<UserPublic, "avatar"> & {
+  avatar: string | boolean | null;
+};
 
 export interface AuthorBrief {
   id: number;

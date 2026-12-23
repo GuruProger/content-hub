@@ -42,6 +42,7 @@ export default defineNuxtConfig({
             "Independent journal of software craft — engineering, design, and the daily practice of shipping work that lasts.",
         },
       ],
+      link: [{ rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],
     },
   },
 

@@ -3,7 +3,8 @@ import { definePreset } from "@primeuix/themes";
 
 /**
  * Grid & Ink — Swiss modernism for Content Hub.
- * Paper #FAF9F6, ink #111111, signal red #E03127. Zero radius, no shadows.
+ * Paper #FAF9F6, ink #111111, signal red #C6281E (darkened for AA contrast).
+ * Zero radius, no shadows.
  */
 const GridInk = definePreset(Aura, {
   semantic: {
@@ -13,17 +14,17 @@ const GridInk = definePreset(Aura, {
       200: "#F4ACA6",
       300: "#EC7F76",
       400: "#E4574C",
-      500: "#E03127",
-      600: "#C4271E",
-      700: "#A51F17",
-      800: "#841911",
-      900: "#64130D",
-      950: "#3F0B08",
+      500: "#C6281E",
+      600: "#A51F17",
+      700: "#8A1A13",
+      800: "#6E1510",
+      900: "#53100C",
+      950: "#330806",
     },
     colorScheme: {
       light: {
         primary: {
-          color: "#E03127",
+          color: "#C6281E",
           inverseColor: "#FAF9F6",
           hoverColor: "#FFFFFF",
           activeColor: "#FAF9F6",
@@ -35,7 +36,7 @@ const GridInk = definePreset(Aura, {
           200: "#DDDAD3",
           300: "#CFCBC2",
           400: "#9B978E",
-          500: "#6F6F6F",
+          500: "#666666",
           600: "#4A4946",
           700: "#2E2D2B",
           800: "#1B1A19",
@@ -50,18 +51,18 @@ const GridInk = definePreset(Aura, {
         },
         text: {
           color: "#111111",
-          mutedColor: "#6F6F6F",
+          mutedColor: "#666666",
         },
         formField: {
           background: "#FAF9F6",
           borderColor: "#111111",
-          hoverBorderColor: "#E03127",
-          focusBorderColor: "#E03127",
+          hoverBorderColor: "#C6281E",
+          focusBorderColor: "#C6281E",
           color: "#111111",
           placeholderColor: "#8A867F",
           disabledBackground: "#F1EFEA",
           disabledBorderColor: "#DDDAD3",
-          invalidBorderColor: "#E03127",
+          invalidBorderColor: "#C6281E",
           invalidPlaceholderColor: "#B83A32",
           invalidColor: "#B83A32",
           borderRadius: "0px",
@@ -84,10 +85,10 @@ const GridInk = definePreset(Aura, {
           label: { fontWeight: "700" },
           primary: {
             background: "#111111",
-            hoverBackground: "#E03127",
+            hoverBackground: "#C6281E",
             activeBackground: "#A51F17",
             borderColor: "#111111",
-            hoverBorderColor: "#E03127",
+            hoverBorderColor: "#C6281E",
             activeBorderColor: "#A51F17",
             color: "#FAF9F6",
             hoverColor: "#FAF9F6",
@@ -110,11 +111,11 @@ const GridInk = definePreset(Aura, {
           width: "18px",
           height: "18px",
           borderColor: "#111111",
-          checkedBackground: "#E03127",
-          checkedBorderColor: "#E03127",
-          hoverBorderColor: "#E03127",
-          focusBorderColor: "#E03127",
-          checkedFocusBorderColor: "#E03127",
+          checkedBackground: "#C6281E",
+          checkedBorderColor: "#C6281E",
+          hoverBorderColor: "#C6281E",
+          focusBorderColor: "#C6281E",
+          checkedFocusBorderColor: "#C6281E",
           background: "#FAF9F6",
         },
       },

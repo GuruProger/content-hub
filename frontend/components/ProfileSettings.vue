@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import type { UserPublic } from "~/types/api";
+import type { UserPublic, UserUpdateResponse } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import {
+  validateBio,
+  validateEmail,
+  validatePassword,
+  validateUsername,
+} from "~/utils/validation";
 
 const props = defineProps<{
   profile: UserPublic;
@@ -22,6 +28,7 @@ const username = ref(props.profile.username);
 const bio = ref(props.profile.bio || "");
 const avatarFile = ref<File | null>(null);
 const avatarPreview = ref<string | null>(null);
+const avatarInput = ref<HTMLInputElement | null>(null);
 const profileSaving = ref(false);
 const profileError = ref("");
 const profileSuccess = ref("");
@@ -69,27 +76,31 @@ function fieldErrorsFrom(error: unknown): Record<string, string> {
   return {};
 }
 
+function resetAvatarSelection(input?: HTMLInputElement | null) {
+  if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value);
+  avatarPreview.value = null;
+  avatarFile.value = null;
+  const target = input ?? avatarInput.value;
+  if (target) target.value = "";
+}
+
 function onAvatarSelected(event: Event) {
   profileError.value = "";
   profileFieldErrors.value = {};
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0] || null;
   if (!file) {
-    avatarFile.value = null;
-    if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value);
-    avatarPreview.value = null;
+    resetAvatarSelection(input);
     return;
   }
   if (!ALLOWED_AVATAR_TYPES.includes(file.type.toLowerCase())) {
     profileError.value = "Unsupported image format. Use JPEG, PNG, WEBP or GIF.";
-    avatarFile.value = null;
-    input.value = "";
+    resetAvatarSelection(input);
     return;
   }
   if (file.size > MAX_AVATAR_BYTES) {
     profileError.value = "Avatar must be 5 MB or smaller.";
-    avatarFile.value = null;
-    input.value = "";
+    resetAvatarSelection(input);
     return;
   }
   if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value);
@@ -103,16 +114,10 @@ async function saveProfile() {
   profileFieldErrors.value = {};
   const errors: Record<string, string> = {};
   const name = username.value.trim();
-  if (!name) {
-    errors.username = "Username is required.";
-  } else if (!/^[A-Za-z0-9_.-]+$/.test(name) || name.length < 2 || name.length > 50) {
-    errors.username = "Use 2–50 characters: letters, digits, dot, dash or underscore.";
-  } else if (name.toLowerCase() === "dev" || name.toLowerCase().startsWith("deleted_")) {
-    errors.username = "This username is reserved.";
-  }
-  if (bio.value.length > 1000) {
-    errors.bio = "Bio must be at most 1000 characters.";
-  }
+  const usernameError = validateUsername(username.value);
+  if (usernameError) errors.username = usernameError;
+  const bioError = validateBio(bio.value);
+  if (bioError) errors.bio = bioError;
   if (Object.keys(errors).length) {
     profileFieldErrors.value = errors;
     profileError.value = "Please fix the highlighted fields.";
@@ -140,11 +145,9 @@ async function saveProfile() {
 
   profileSaving.value = true;
   try {
-    await api.patch<UserPublic>(`/api/v1/users/${props.profile.id}`, form);
+    await api.patch<UserUpdateResponse>(`/api/v1/users/${props.profile.id}`, form);
     await auth.fetchMe();
-    avatarFile.value = null;
-    if (avatarPreview.value) URL.revokeObjectURL(avatarPreview.value);
-    avatarPreview.value = null;
+    resetAvatarSelection();
     profileSuccess.value = "Profile updated.";
     emit("updated");
   } catch (error) {
@@ -161,10 +164,8 @@ async function saveEmail() {
   emailFieldErrors.value = {};
   const value = email.value.trim().toLowerCase();
   const errors: Record<string, string> = {};
-  if (!value) errors.email = "Email is required.";
-  else if (value.length > 50 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-    errors.email = "Enter a valid email address (max 50 characters).";
-  }
+  const emailValidation = validateEmail(value);
+  if (emailValidation) errors.email = emailValidation;
   if (!emailCurrentPassword.value) {
     errors.current_password = "Current password is required to change email.";
   }
@@ -178,7 +179,7 @@ async function saveEmail() {
   form.append("current_password", emailCurrentPassword.value);
   emailSaving.value = true;
   try {
-    await api.patch<UserPublic>(`/api/v1/users/${props.profile.id}`, form);
+    await api.patch<UserUpdateResponse>(`/api/v1/users/${props.profile.id}`, form);
     await auth.fetchMe();
     emailCurrentPassword.value = "";
     emailSuccess.value = "Email updated.";
@@ -196,11 +197,10 @@ async function savePassword() {
   passwordFieldErrors.value = {};
   const pass = newPassword.value;
   const errors: Record<string, string> = {};
-  if (!pass) errors.password = "New password is required.";
-  else if (pass.length < 8 || pass.length > 30) errors.password = "Password must be 8–30 characters.";
-  else if (new TextEncoder().encode(pass).length > 72) {
-    errors.password = "Password must be at most 72 bytes in UTF-8.";
-  }
+  const passwordValidation = validatePassword(newPassword.value, {
+    requiredMessage: "New password is required.",
+  });
+  if (passwordValidation) errors.password = passwordValidation;
   if (!passwordCurrentPassword.value) {
     errors.current_password = "Current password is required.";
   }
@@ -214,7 +214,7 @@ async function savePassword() {
   form.append("current_password", passwordCurrentPassword.value);
   passwordSaving.value = true;
   try {
-    await api.patch<UserPublic>(`/api/v1/users/${props.profile.id}`, form);
+    await api.patch<UserUpdateResponse>(`/api/v1/users/${props.profile.id}`, form);
     // The backend revokes every token on password change; sign in again.
     auth.clearSession();
     await navigateTo({ path: "/login", query: { changed: "1" } });
@@ -278,18 +278,22 @@ async function logout() {
           </span>
         </div>
         <div class="form-field">
-          <span class="field-label">Avatar</span>
+          <label class="field-label" for="settings-avatar">Avatar</label>
           <div class="avatar-upload-preview">
             <AvatarBadge :username="previewUsername" :avatar="previewAvatar" :size="58" />
             <div>
               <input
                 id="settings-avatar"
+                ref="avatarInput"
                 class="file-input"
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
+                aria-describedby="settings-avatar-hint"
                 @change="onAvatarSelected"
               />
-              <div class="field-hint">JPEG, PNG, WEBP or GIF · up to 5 MB.</div>
+              <div id="settings-avatar-hint" class="field-hint">
+                JPEG, PNG, WEBP or GIF · up to 5 MB.
+              </div>
             </div>
           </div>
           <span v-if="profileFieldErrors.avatar" class="field-error">

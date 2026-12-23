@@ -2,6 +2,7 @@
 import type { Article, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { formatDate, readingTime, relativeTime } from "~/utils/format";
+import { validateComment } from "~/utils/validation";
 
 const route = useRoute();
 const api = useApi();
@@ -17,6 +18,7 @@ const errorText = ref("");
 
 const comments = ref<CommentOut[]>([]);
 const commentsTotal = ref(0);
+const commentsOffset = ref(0);
 const commentsLoading = ref(false);
 const commentsError = ref("");
 const commentsLoaded = ref(false);
@@ -56,7 +58,19 @@ const kicker = computed(() => {
 
 const readLabel = computed(() => readingTime(article.value?.content || ""));
 
-const hasMoreComments = computed(() => comments.value.length < commentsTotal.value);
+const hasMoreComments = computed(
+  () => commentsOffset.value < commentsTotal.value && comments.value.length < commentsTotal.value,
+);
+
+function compareComments(a: CommentOut, b: CommentOut): number {
+  const timeA = Date.parse(a.created_at);
+  const timeB = Date.parse(b.created_at);
+  if (!Number.isNaN(timeA) && !Number.isNaN(timeB) && timeA !== timeB) {
+    return timeA - timeB;
+  }
+  if (a.created_at !== b.created_at) return a.created_at < b.created_at ? -1 : 1;
+  return a.id - b.id;
+}
 
 useHead({
   title: computed(() => (article.value ? `${article.value.title} — Content Hub` : "Story — Content Hub")),
@@ -80,19 +94,29 @@ async function loadComments(reset = true) {
   if (!articleId.value) return;
   commentsLoading.value = true;
   commentsError.value = "";
+  if (reset) commentsOffset.value = 0;
   try {
     const response = await api.get<Page<CommentOut>>(
       `/api/v1/comments/article/${articleId.value}`,
       {
         query: {
           limit: COMMENTS_LIMIT,
-          offset: reset ? 0 : comments.value.length,
+          offset: reset ? 0 : commentsOffset.value,
           sort_by: "created_at",
           order: "asc",
         },
       },
     );
-    comments.value = reset ? response.items : [...comments.value, ...response.items];
+    if (reset) {
+      comments.value = [...response.items].sort(compareComments);
+      commentsOffset.value = response.items.length;
+    } else {
+      const merged = new Map<number, CommentOut>();
+      for (const item of comments.value) merged.set(item.id, item);
+      for (const item of response.items) merged.set(item.id, item);
+      comments.value = [...merged.values()].sort(compareComments);
+      commentsOffset.value += response.items.length;
+    }
     commentsTotal.value = response.total;
     commentsLoaded.value = true;
   } catch (error) {
@@ -110,6 +134,7 @@ async function loadArticle() {
   author.value = null;
   comments.value = [];
   commentsTotal.value = 0;
+  commentsOffset.value = 0;
   commentsLoaded.value = false;
 
   if (!articleId.value) {
@@ -153,6 +178,7 @@ async function toggleArticleLike() {
       } catch (error) {
         if (isApiError(error) && error.status === 404) {
           target.is_liked = false;
+          target.like_count = Math.max(0, target.like_count - 1);
         } else {
           throw error;
         }
@@ -165,6 +191,7 @@ async function toggleArticleLike() {
       } catch (error) {
         if (isApiError(error) && error.status === 400 && /already exists/i.test(error.message)) {
           target.is_liked = true;
+          target.like_count += 1;
         } else {
           throw error;
         }
@@ -190,6 +217,7 @@ async function toggleCommentLike(comment: CommentOut) {
       } catch (error) {
         if (isApiError(error) && error.status === 404) {
           comment.is_liked = false;
+          comment.like_count = Math.max(0, comment.like_count - 1);
         } else {
           throw error;
         }
@@ -202,6 +230,7 @@ async function toggleCommentLike(comment: CommentOut) {
       } catch (error) {
         if (isApiError(error) && error.status === 400 && /already exists/i.test(error.message)) {
           comment.is_liked = true;
+          comment.like_count += 1;
         } else {
           throw error;
         }
@@ -219,16 +248,11 @@ async function submitComment() {
   if (!uid) return;
   const content = newComment.value;
   commentFormError.value = "";
-  if (!content.trim()) {
-    commentFormError.value = "Write something before posting.";
-    return;
-  }
-  if (content.length > 10000) {
-    commentFormError.value = "Comment must be at most 10000 characters.";
-    return;
-  }
-  if (content.includes("\u0000")) {
-    commentFormError.value = "Comment contains an invalid character.";
+  const validationError = validateComment(content, {
+    blankMessage: "Write something before posting.",
+  });
+  if (validationError) {
+    commentFormError.value = validationError;
     return;
   }
   commentSubmitting.value = true;
@@ -238,7 +262,9 @@ async function submitComment() {
       article_id: article.value.id,
       user_id: uid,
     });
-    comments.value = [...comments.value, created];
+    if (!comments.value.some((item) => item.id === created.id)) {
+      comments.value = [...comments.value, created].sort(compareComments);
+    }
     commentsTotal.value += 1;
     newComment.value = "";
   } catch (error) {
@@ -262,6 +288,7 @@ async function deleteComment(comment: CommentOut) {
   }
   comments.value = comments.value.filter((item) => item.id !== comment.id);
   commentsTotal.value = Math.max(0, commentsTotal.value - 1);
+  commentsOffset.value = Math.max(0, commentsOffset.value - 1);
 }
 
 async function deleteArticle() {
@@ -301,7 +328,7 @@ watch(
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div v-if="loading" class="loading-block">Loading story…</div>
 
     <template v-else-if="errorText || !article">

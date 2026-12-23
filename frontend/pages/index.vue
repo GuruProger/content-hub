@@ -63,7 +63,10 @@ const topics = computed(() => {
 // The auth route middleware redirects anonymous visitors to /login?redirect=…
 const writeTarget = "/articles/new";
 
+let feedRequestId = 0;
+
 async function loadFeed() {
+  const requestId = ++feedRequestId;
   loading.value = true;
   errorText.value = "";
   try {
@@ -76,14 +79,18 @@ async function loadFeed() {
     };
     if (activeTag.value) query.tags = activeTag.value;
     const response = await api.get<Page<Article>>("/api/v1/articles/suggested/", { query });
+    if (requestId !== feedRequestId) return;
     articles.value = response.items;
     total.value = response.total;
   } catch (error) {
+    if (requestId !== feedRequestId) return;
     articles.value = [];
     total.value = 0;
     errorText.value = errorMessage(error);
   } finally {
-    loading.value = false;
+    if (requestId === feedRequestId) {
+      loading.value = false;
+    }
   }
 }
 
@@ -113,7 +120,7 @@ const meta = computed(() => {
 </script>
 
 <template>
-  <main class="wrap main">
+  <main id="main-content" tabindex="-1" class="wrap main">
     <div class="guides" aria-hidden="true"></div>
 
     <div v-if="loading" class="loading-block">Loading stories…</div>
@@ -122,6 +129,20 @@ const meta = computed(() => {
       <section class="page-shell">
         <EmptyState title="Could not load the stories" :text="errorText">
           <PrimeButton label="Try again" @click="retry" />
+        </EmptyState>
+      </section>
+    </template>
+
+    <template v-else-if="total > 0 && articles.length === 0">
+      <section class="page-shell">
+        <EmptyState
+          title="Page out of range"
+          :text="`Page ${page} does not exist — this listing has ${totalPages} ${totalPages === 1 ? 'page' : 'pages'} of stories.`"
+        >
+          <div class="form-actions">
+            <PrimeButton label="First page" class="btn-ghost" @click="goToPage(1)" />
+            <PrimeButton label="Last page" @click="goToPage(totalPages)" />
+          </div>
         </EmptyState>
       </section>
     </template>
@@ -179,7 +200,7 @@ const meta = computed(() => {
               role="img"
               aria-label="Flat red Swiss-style poster with paper circles, black bars and the issue number"
             >
-              <rect width="400" height="520" fill="#E03127" />
+              <rect width="400" height="520" fill="#C6281E" />
               <circle cx="302" cy="116" r="112" fill="#FAF9F6" />
               <circle cx="302" cy="116" r="44" fill="#111111" />
               <rect x="24" y="24" width="14" height="14" fill="#111111" />

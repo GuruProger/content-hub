@@ -96,7 +96,7 @@ onMounted(loadArticle);
 </script>
 
 <template>
-  <main class="wrap">
+  <main id="main-content" tabindex="-1" class="wrap">
     <div class="editor-shell">
       <div v-if="loadingArticle" class="loading-block">Loading story…</div>
       <EmptyState v-else-if="loadError" :title="loadStatus === 404 ? 'Article not found' : 'Could not load this article'" :text="loadError">
