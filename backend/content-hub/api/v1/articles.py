@@ -202,6 +202,53 @@ async def get_user_articles_endpoint(
     )
 
 
+@router.get(
+    "/{article_id:int}/related",
+    response_model=Page[ArticlePreviewSchema],
+    response_model_exclude_none=True,
+)
+async def get_related_articles_endpoint(
+    article_id: int,
+    limit: int = Query(default=4, ge=1, le=10),
+    session: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
+) -> Page[ArticlePreviewSchema]:
+    """Return published stories sharing tags with the given article."""
+    article = await articles_crud.get_article(
+        session=session,
+        article_id=article_id,
+    )
+    is_owner = current_user is not None and article.user_id == current_user.id
+    if not article.is_published and not is_owner:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
+    tag_ids = [article_tag.tag_id for article_tag in article.article_tags]
+    articles, total = await articles_crud.get_related_articles(
+        session=session,
+        article_id=article.id,
+        tag_ids=tag_ids,
+        limit=limit,
+    )
+    stats = await articles_crud.get_article_stats(
+        session,
+        [related_article.id for related_article in articles],
+        viewer_id=current_user.id if current_user else None,
+    )
+    items = [
+        articles_crud.build_article_preview(
+            related_article,
+            stats.get(related_article.id, articles_crud.ArticleStats()),
+            include_content=False,
+        )
+        for related_article in articles
+    ]
+    return Page[ArticlePreviewSchema](
+        items=items, total=total, limit=limit, offset=0
+    )
+
+
 @router.get("/{article_id:int}", response_model=ArticleReadSchema)
 async def get_article_endpoint(
     article_id: int,

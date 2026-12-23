@@ -354,6 +354,78 @@ async def get_suggested_articles_page(
     return articles, total
 
 
+@article_error_handler
+async def get_related_articles(
+    session: AsyncSession,
+    article_id: int,
+    tag_ids: Sequence[int],
+    limit: int = 4,
+) -> tuple[Sequence[Article], int]:
+    """Return published articles that share at least one tag with ``article_id``.
+
+    Ranked by the number of shared tags (descending), then newest first, then
+    highest id. The target article itself is never included.
+    """
+    if not tag_ids:
+        return [], 0
+
+    shared_tags = func.count(func.distinct(ArticleTag.tag_id)).label("shared_tags")
+    ranked = (
+        select(
+            Article.id.label("id"),
+            Article.created_at.label("created_at"),
+            shared_tags,
+        )
+        .join(ArticleTag, ArticleTag.article_id == Article.id)
+        .where(
+            Article.is_published.is_(True),
+            Article.id != article_id,
+            ArticleTag.tag_id.in_(list(tag_ids)),
+        )
+        .group_by(Article.id, Article.created_at)
+        .subquery()
+    )
+
+    total = int(
+        (await session.execute(select(func.count()).select_from(ranked))).scalar_one()
+    )
+
+    ranked_ids = list(
+        (
+            await session.execute(
+                select(ranked.c.id)
+                .order_by(
+                    ranked.c.shared_tags.desc(),
+                    ranked.c.created_at.desc(),
+                    ranked.c.id.desc(),
+                )
+                .limit(limit)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not ranked_ids:
+        return [], total
+
+    result = await session.execute(
+        select(Article)
+        .where(Article.id.in_(ranked_ids))
+        .options(
+            selectinload(Article.article_tags).selectinload(ArticleTag.tag),
+            selectinload(Article.author),
+            load_only(*_preview_load_fields(include_content=False)),
+        )
+    )
+    articles_by_id = {article.id: article for article in result.scalars().all()}
+    ordered = [
+        articles_by_id[related_id]
+        for related_id in ranked_ids
+        if related_id in articles_by_id
+    ]
+    return ordered, total
+
+
 @dataclass(frozen=True)
 class ArticleStats:
     """Typed view-dependent like/bookmark stats for an article."""
