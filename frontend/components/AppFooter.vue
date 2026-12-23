@@ -35,6 +35,7 @@ async function handleLogout() {
           <span class="f-label">Explore</span>
           <ul class="f-list">
             <li><NuxtLink to="/">Stories</NuxtLink></li>
+            <li><NuxtLink to="/writers">Writers</NuxtLink></li>
             <li><NuxtLink to="/articles/new">Write</NuxtLink></li>
             <li>
               <a :href="feedUrl" type="application/rss+xml">RSS feed</a>

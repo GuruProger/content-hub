@@ -3128,6 +3128,127 @@ main#main-content:focus {
   line-height: 1.55;
 }
 
+/* ==========================================================================
+   Writers directory
+   ========================================================================== */
+
+.writers-directory {
+  padding-bottom: 24px;
+}
+
+.writers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.writer-row {
+  display: grid;
+  grid-template-columns: 34px 52px minmax(0, 1fr) auto;
+  column-gap: 16px;
+  align-items: start;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.writer-row:last-child {
+  border-bottom: 0;
+}
+
+.writer-rank {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding-top: 4px;
+  transition: color 0.15s ease;
+}
+
+.writer-body {
+  min-width: 0;
+}
+
+.writer-name {
+  margin: 0 0 5px;
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.writer-name a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.writer-bio {
+  margin: 0 0 8px;
+  max-width: 620px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.writer-bio-empty {
+  color: var(--muted);
+}
+
+.writer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.writer-link {
+  align-self: center;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--ink);
+  padding-bottom: 2px;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.writer-row:hover .writer-rank {
+  color: var(--red);
+}
+
+.writer-row:hover .writer-link {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+@media (max-width: 720px) {
+  .writer-row {
+    grid-template-columns: 26px 44px minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 12px;
+  }
+
+  .writer-row .avatar-badge {
+    --avatar-size: 44px;
+  }
+
+  .writer-link {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
