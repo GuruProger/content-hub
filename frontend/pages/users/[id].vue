@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick } from "vue";
-import type { Article, Page, UserPublic } from "~/types/api";
+import type { Article, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
-import { formatDate } from "~/utils/format";
+import { commentPreview } from "~/utils/comments";
+import { formatDate, relativeTime } from "~/utils/format";
 
 const route = useRoute();
 const api = useApi();
@@ -11,11 +12,14 @@ const auth = useAuth();
 const LIMIT = 10;
 
 type ArticleFilter = "all" | "published" | "drafts";
+type ProfileSection = "stories" | "comments";
 
 const profile = ref<UserPublic | null>(null);
 const loadingProfile = ref(true);
 const profileStatus = ref(0);
 const profileError = ref("");
+
+const section = ref<ProfileSection>("stories");
 
 const articles = ref<Article[]>([]);
 const total = ref(0);
@@ -23,6 +27,14 @@ const articlesLoading = ref(false);
 const articlesError = ref("");
 const filter = ref<ArticleFilter>("all");
 const page = ref(1);
+
+const comments = ref<CommentOut[]>([]);
+const commentsTotal = ref(0);
+const commentsPage = ref(1);
+const commentsLoading = ref(false);
+const commentsError = ref("");
+const commentsLoaded = ref(false);
+
 const showSettings = ref(false);
 
 const userId = computed(() => {
@@ -38,6 +50,20 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / LIMIT)));
 const rangeStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * LIMIT + 1));
 const rangeEnd = computed(() => (page.value - 1) * LIMIT + articles.value.length);
 
+const commentsTotalPages = computed(() => Math.max(1, Math.ceil(commentsTotal.value / LIMIT)));
+const commentsRangeStart = computed(() =>
+  commentsTotal.value === 0 ? 0 : (commentsPage.value - 1) * LIMIT + 1,
+);
+const commentsRangeEnd = computed(
+  () => (commentsPage.value - 1) * LIMIT + comments.value.length,
+);
+
+const commentsEmptyText = computed(() =>
+  isOwner.value
+    ? "Comments you leave on stories will appear here."
+    : "This writer hasn't commented on any stories yet.",
+);
+
 const profileKicker = computed(() => (isOwner.value ? "Your desk" : "Contributor"));
 
 useHead({
@@ -48,6 +74,7 @@ useHead({
 
 let profileRequestId = 0;
 let articlesRequestId = 0;
+let commentsRequestId = 0;
 let allRequestId = 0;
 
 async function loadProfile(options: { silent?: boolean } = {}) {
@@ -119,11 +146,46 @@ async function loadArticles(options: { silent?: boolean } = {}) {
   }
 }
 
+async function loadComments(options: { silent?: boolean } = {}) {
+  if (!userId.value) return;
+  const requestId = ++commentsRequestId;
+  if (!options.silent) commentsLoading.value = true;
+  commentsError.value = "";
+  try {
+    const response = await api.get<Page<CommentOut>>(`/api/v1/comments/user/${userId.value}`, {
+      query: {
+        limit: LIMIT,
+        offset: (commentsPage.value - 1) * LIMIT,
+        order: "desc",
+      },
+    });
+    if (requestId !== commentsRequestId) return;
+    comments.value = response.items;
+    commentsTotal.value = response.total;
+    commentsLoaded.value = true;
+  } catch (error) {
+    if (requestId !== commentsRequestId) return;
+    comments.value = [];
+    commentsTotal.value = 0;
+    commentsError.value = errorMessage(error);
+  } finally {
+    if (requestId === commentsRequestId) commentsLoading.value = false;
+  }
+}
+
 async function loadAll() {
   const requestId = ++allRequestId;
-  // Invalidate any in-flight article request from the previous route/profile.
+  // Invalidate any in-flight article/comments request from the previous route/profile.
   articlesRequestId += 1;
+  commentsRequestId += 1;
   articlesLoading.value = false;
+  commentsLoading.value = false;
+  section.value = "stories";
+  comments.value = [];
+  commentsTotal.value = 0;
+  commentsPage.value = 1;
+  commentsLoaded.value = false;
+  commentsError.value = "";
   await loadProfile();
   if (requestId !== allRequestId) return;
   if (profile.value) {
@@ -131,6 +193,51 @@ async function loadAll() {
     page.value = 1;
     await loadArticles();
   }
+}
+
+function selectSection(next: ProfileSection) {
+  if (section.value === next) return;
+  section.value = next;
+  if (next === "comments" && !commentsLoaded.value) {
+    loadComments();
+  }
+}
+
+function goToCommentsPage(nextPage: number) {
+  commentsPage.value = nextPage;
+  loadComments();
+}
+
+const SECTION_ORDER: ProfileSection[] = ["stories", "comments"];
+const sectionTabRefs: Record<ProfileSection, HTMLButtonElement | null> = {
+  stories: null,
+  comments: null,
+};
+
+function setSectionTabRef(tab: ProfileSection, el: unknown) {
+  sectionTabRefs[tab] =
+    typeof HTMLButtonElement !== "undefined" && el instanceof HTMLButtonElement ? el : null;
+}
+
+function onSectionKeydown(event: KeyboardEvent, current: ProfileSection) {
+  const index = SECTION_ORDER.indexOf(current);
+  let next: ProfileSection | null = null;
+  if (event.key === "ArrowRight") {
+    next = SECTION_ORDER[(index + 1) % SECTION_ORDER.length];
+  } else if (event.key === "ArrowLeft") {
+    next = SECTION_ORDER[(index - 1 + SECTION_ORDER.length) % SECTION_ORDER.length];
+  } else if (event.key === "Home") {
+    next = SECTION_ORDER[0];
+  } else if (event.key === "End") {
+    next = SECTION_ORDER[SECTION_ORDER.length - 1];
+  }
+  if (!next) return;
+  event.preventDefault();
+  const target = next;
+  selectSection(target);
+  void nextTick(() => {
+    sectionTabRefs[target]?.focus();
+  });
 }
 
 function setFilter(next: ArticleFilter) {
@@ -181,6 +288,7 @@ async function onSettingsUpdated() {
   // Refresh in place so the settings panel and its success message stay mounted.
   await loadProfile({ silent: true });
   await loadArticles({ silent: true });
+  if (commentsLoaded.value) await loadComments({ silent: true });
 }
 
 function closeSettings() {
@@ -276,9 +384,49 @@ watch(
         <PrimeButton label="Close settings" class="btn-ghost" @click="closeSettings" />
       </div>
 
-      <section aria-labelledby="profile-stories-title">
-        <div class="profile-tabs">
-          <h2 id="profile-stories-title" class="sr-only">Stories</h2>
+      <div class="profile-section-tabs">
+        <div class="tab-group" role="tablist" aria-label="Profile sections">
+          <button
+            id="profile-section-tab-stories"
+            type="button"
+            role="tab"
+            class="tab-btn"
+            :class="{ 'is-active': section === 'stories' }"
+            :aria-selected="section === 'stories'"
+            aria-controls="profile-section-panel"
+            :tabindex="section === 'stories' ? 0 : -1"
+            :ref="(el) => setSectionTabRef('stories', el)"
+            @click="selectSection('stories')"
+            @keydown="onSectionKeydown($event, 'stories')"
+          >
+            Stories
+          </button>
+          <button
+            id="profile-section-tab-comments"
+            type="button"
+            role="tab"
+            class="tab-btn"
+            :class="{ 'is-active': section === 'comments' }"
+            :aria-selected="section === 'comments'"
+            aria-controls="profile-section-panel"
+            :tabindex="section === 'comments' ? 0 : -1"
+            :ref="(el) => setSectionTabRef('comments', el)"
+            @click="selectSection('comments')"
+            @keydown="onSectionKeydown($event, 'comments')"
+          >
+            Comments
+          </button>
+        </div>
+      </div>
+
+      <div
+        id="profile-section-panel"
+        role="tabpanel"
+        :aria-labelledby="`profile-section-tab-${section}`"
+      >
+        <section v-if="section === 'stories'" aria-labelledby="profile-stories-title">
+          <div class="profile-tabs">
+            <h2 id="profile-stories-title" class="sr-only">Stories</h2>
           <div v-if="isOwner" class="tab-group" role="tablist" aria-label="Filter stories">
             <button
               id="profile-tab-all"
@@ -380,7 +528,86 @@ watch(
             </div>
           </template>
         </div>
-      </section>
+        </section>
+
+        <section v-else aria-labelledby="profile-comments-title">
+          <div class="profile-tabs">
+            <h2 id="profile-comments-title" class="sr-only">Comments</h2>
+            <span class="tab-btn is-active">Recent comments</span>
+            <span class="pager-info">
+              {{ commentsTotal }} {{ commentsTotal === 1 ? "comment" : "comments" }}
+            </span>
+          </div>
+
+          <div v-if="commentsLoading" class="loading-block">Loading comments…</div>
+          <div v-else-if="commentsError" class="alert alert-error" role="alert">
+            {{ commentsError }}
+            <PrimeButton label="Retry" class="btn-ghost btn-sm" @click="loadComments()" />
+          </div>
+          <EmptyState
+            v-else-if="comments.length === 0"
+            title="No comments yet"
+            :text="commentsEmptyText"
+          >
+            <PrimeButton
+              v-if="isOwner"
+              label="Explore stories"
+              class="btn-ghost"
+              @click="navigateTo('/')"
+            />
+          </EmptyState>
+          <template v-else>
+            <ol class="profile-comments">
+              <li v-for="comment in comments" :key="comment.id" class="profile-comment">
+                <div class="profile-comment-head">
+                  <NuxtLink
+                    :to="`/articles/${comment.article_id}#comments`"
+                    class="profile-comment-article"
+                  >
+                    {{ comment.article_title || "Untitled story" }}
+                  </NuxtLink>
+                  <span class="comment-time">{{ relativeTime(comment.created_at) }}</span>
+                </div>
+                <p class="comment-text">{{ commentPreview(comment.content) }}</p>
+                <div class="profile-comment-meta">
+                  <span v-if="comment.like_count > 0">
+                    ♥ {{ comment.like_count }}
+                    {{ comment.like_count === 1 ? "like" : "likes" }}
+                  </span>
+                  <NuxtLink
+                    :to="`/articles/${comment.article_id}#comments`"
+                    class="comment-action"
+                  >
+                    View discussion →
+                  </NuxtLink>
+                </div>
+              </li>
+            </ol>
+            <div class="pager">
+              <span class="pager-info">
+                Showing {{ commentsRangeStart }}–{{ commentsRangeEnd }} of {{ commentsTotal }}
+                <template v-if="commentsTotalPages > 1">
+                  · Page {{ commentsPage }} of {{ commentsTotalPages }}
+                </template>
+              </span>
+              <div class="pager-actions">
+                <PrimeButton
+                  label="← Prev"
+                  class="btn-ghost btn-sm"
+                  :disabled="commentsPage <= 1"
+                  @click="goToCommentsPage(commentsPage - 1)"
+                />
+                <PrimeButton
+                  label="Next →"
+                  class="btn-ghost btn-sm"
+                  :disabled="commentsPage >= commentsTotalPages"
+                  @click="goToCommentsPage(commentsPage + 1)"
+                />
+              </div>
+            </div>
+          </template>
+        </section>
+      </div>
     </template>
   </main>
 </template>

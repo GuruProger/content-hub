@@ -70,6 +70,7 @@ export interface CommentOut {
   id: number;
   content: string;
   article_id: number;
+  article_title: string;
   user_id: number;
   author: AuthorBrief;
   created_at: string;

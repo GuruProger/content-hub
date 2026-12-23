@@ -494,7 +494,7 @@ watch(
             </div>
           </div>
 
-          <section class="comments-section" aria-labelledby="comments-title">
+          <section id="comments" class="comments-section" aria-labelledby="comments-title">
             <div class="comments-head">
               <h2 id="comments-title">Comments</h2>
               <span>
