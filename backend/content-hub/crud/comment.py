@@ -65,6 +65,22 @@ async def attach_comment_stats(
         comment.is_liked = comment.id in liked_ids  # pyright: ignore[reportAttributeAccessIssue]
 
 
+async def attach_comment_article_titles(
+    session: AsyncSession,
+    comments: Sequence[Comment],
+) -> None:
+    """Attach the current title of each comment's article in one batched query."""
+    article_ids = list({comment.article_id for comment in comments})
+    if not article_ids:
+        return
+    result = await session.execute(
+        select(Article.id, Article.title).where(Article.id.in_(article_ids))
+    )
+    titles = {article_id: title for article_id, title in result.all()}
+    for comment in comments:
+        comment.article_title = titles.get(comment.article_id, "")  # pyright: ignore[reportAttributeAccessIssue]
+
+
 class CommentManager:
     def __init__(self, db_session: AsyncSession):
         self.db_session = db_session

@@ -32,6 +32,7 @@ class CommentOut(BaseModel):
     id: int
     content: str
     article_id: int
+    article_title: str = ""
     user_id: int
     author: AuthorBriefSchema
     created_at: datetime

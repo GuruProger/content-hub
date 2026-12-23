@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -7,13 +7,27 @@ from api.auth.auth_config import (
     get_current_auth_user,
     get_current_auth_user_optional,
 )
-from core.models import User, db_helper
+from core.models import Comment, User, db_helper
 from core.schemas.comment import CommentCreate, CommentOut, CommentUpdate
 from core.schemas.pagination import Page
-from crud.comment import CommentManager, attach_comment_stats
+from crud.comment import (
+    CommentManager,
+    attach_comment_article_titles,
+    attach_comment_stats,
+)
 from crud.visibility import is_article_visible
 
 router = APIRouter(tags=["Comments"])
+
+
+async def _attach_comment_metadata(
+    db: AsyncSession,
+    comments: Sequence[Comment],
+    viewer_id: int | None,
+) -> None:
+    """Attach like stats and article titles needed by ``CommentOut``."""
+    await attach_comment_stats(db, comments, viewer_id=viewer_id)
+    await attach_comment_article_titles(db, comments)
 
 
 def _validate_comment_content(content: str) -> None:
@@ -57,7 +71,7 @@ async def list_comments_by_article_endpoint(
         limit=limit,
         offset=offset,
     )
-    await attach_comment_stats(db, comments, viewer_id=viewer_id)
+    await _attach_comment_metadata(db, comments, viewer_id)
     return Page[CommentOut](
         items=[CommentOut.model_validate(comment) for comment in comments],
         total=total,
@@ -86,7 +100,7 @@ async def list_comments_by_user_endpoint(
         offset=offset,
         viewer_id=viewer_id,
     )
-    await attach_comment_stats(db, comments, viewer_id=viewer_id)
+    await _attach_comment_metadata(db, comments, viewer_id)
     return Page[CommentOut](
         items=[CommentOut.model_validate(comment) for comment in comments],
         total=total,
@@ -111,7 +125,7 @@ async def get_comment_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
         )
-    await attach_comment_stats(db, [comment], viewer_id=viewer_id)
+    await _attach_comment_metadata(db, [comment], viewer_id)
     return comment
 
 
@@ -138,7 +152,7 @@ async def create_comment_endpoint(
         article_id=comment_in.article_id,
         user_id=comment_in.user_id,
     )
-    await attach_comment_stats(db, [comment], viewer_id=current_user.id)
+    await _attach_comment_metadata(db, [comment], current_user.id)
     return comment
 
 
@@ -167,7 +181,7 @@ async def update_comment_endpoint(
     updated_comment = await manager.update_comment(
         comment_id, comment_update.content
     )
-    await attach_comment_stats(db, [updated_comment], viewer_id=current_user.id)
+    await _attach_comment_metadata(db, [updated_comment], current_user.id)
     return updated_comment
 
 
