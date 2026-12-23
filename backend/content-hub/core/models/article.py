@@ -8,6 +8,7 @@ from .mixins.id_mixin import IDMixin
 from .mixins.timestamp_mixin import TimestampMixin
 
 if TYPE_CHECKING:
+    from .bookmark import Bookmark
     from .comment import Comment
     from .like_article import LikeArticle
     from .tag import ArticleTag, Tag
@@ -74,6 +75,12 @@ class Article(IDMixin, TimestampMixin, Base):
     author: Mapped["User"] = relationship("User", back_populates="articles")
     like_articles: Mapped[List["LikeArticle"]] = relationship(
         "LikeArticle",
+        back_populates="article",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    bookmarks: Mapped[List["Bookmark"]] = relationship(
+        "Bookmark",
         back_populates="article",
         cascade="all, delete-orphan",
         passive_deletes=True,

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from core.config import settings
-from core.models import Article, ArticleTag, LikeArticle, Tag
+from core.models import Article, ArticleTag, Bookmark, LikeArticle, Tag
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
@@ -356,10 +356,11 @@ async def get_suggested_articles_page(
 
 @dataclass(frozen=True)
 class ArticleStats:
-    """Typed view-dependent like stats for an article."""
+    """Typed view-dependent like/bookmark stats for an article."""
 
     like_count: int = 0
     is_liked: bool = False
+    is_saved: bool = False
 
 
 async def get_article_stats(
@@ -367,7 +368,7 @@ async def get_article_stats(
     article_ids: Sequence[int],
     viewer_id: int | None = None,
 ) -> dict[int, ArticleStats]:
-    """Return like counts and viewer like flags for the given article ids."""
+    """Return like counts and viewer like/bookmark flags for the article ids."""
     ids = list(article_ids)
     if not ids:
         return {}
@@ -380,6 +381,7 @@ async def get_article_stats(
     counts = {article_id: count for article_id, count in counts_result.all()}
 
     liked_ids: set[int] = set()
+    saved_ids: set[int] = set()
     if viewer_id is not None:
         liked_result = await session.execute(
             select(LikeArticle.article_id).where(
@@ -388,11 +390,19 @@ async def get_article_stats(
             )
         )
         liked_ids = {row[0] for row in liked_result.all()}
+        saved_result = await session.execute(
+            select(Bookmark.article_id).where(
+                Bookmark.article_id.in_(ids),
+                Bookmark.user_id == viewer_id,
+            )
+        )
+        saved_ids = {row[0] for row in saved_result.all()}
 
     return {
         article_id: ArticleStats(
             like_count=counts.get(article_id, 0),
             is_liked=article_id in liked_ids,
+            is_saved=article_id in saved_ids,
         )
         for article_id in ids
     }
@@ -425,6 +435,7 @@ def build_article_preview(
         rating=article.rating,
         like_count=stats.like_count,
         is_liked=stats.is_liked,
+        is_saved=stats.is_saved,
         tags=_article_tags_payload(article),
         content=article.content if include_content else None,
     )
@@ -450,5 +461,6 @@ def build_article_read(
         rating=article.rating,
         like_count=stats.like_count,
         is_liked=stats.is_liked,
+        is_saved=stats.is_saved,
         tags=_article_tags_payload(article),
     )

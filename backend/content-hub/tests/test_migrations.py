@@ -41,6 +41,16 @@ EXPECTED_CASCADING_FKS = {
     "fk_like_comment_comment_id_comment",
     "fk_like_comment_user_id_user",
 }
+BOOKMARK_CASCADING_FKS = {
+    "fk_bookmark_article_id_article",
+    "fk_bookmark_user_id_user",
+}
+BOOKMARK_INDEXES = {
+    "ix_bookmark_user_id_created_at",
+    "ix_bookmark_article_id",
+}
+BOOKMARK_REVISION = "b7e4c2a9f610"
+BOOKMARK_PREVIOUS_REVISION = "4f1c8b7d2e90"
 
 
 @dataclass(frozen=True)
@@ -245,6 +255,21 @@ async def _fetch_fk_delete_rules(
         await connection.close()
 
 
+async def _table_exists(database: MigrationDatabase, table_name: str) -> bool:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        row = await connection.fetchval(
+            "SELECT EXISTS ("
+            "SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = 'public' AND table_name = $1"
+            ")",
+            table_name,
+        )
+        return bool(row)
+    finally:
+        await connection.close()
+
+
 async def _fetch_column_defaults(
     database: MigrationDatabase,
     table_name: str,
@@ -299,10 +324,10 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
     _run_alembic(migration_database, "upgrade", "head")
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES <= indexes
+    assert EXPECTED_INDEXES | BOOKMARK_INDEXES <= indexes
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
-    assert set(delete_rules) == EXPECTED_CASCADING_FKS
+    assert set(delete_rules) == EXPECTED_CASCADING_FKS | BOOKMARK_CASCADING_FKS
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
 
@@ -312,7 +337,7 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
     _run_alembic(migration_database, "downgrade", PREVIOUS_HEAD_REVISION)
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES.isdisjoint(indexes)
+    assert (EXPECTED_INDEXES | BOOKMARK_INDEXES).isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert set(delete_rules) == EXPECTED_CASCADING_FKS
@@ -341,7 +366,7 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
 
     _run_alembic(migration_database, "upgrade", "head")
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES <= indexes
+    assert EXPECTED_INDEXES | BOOKMARK_INDEXES <= indexes
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
@@ -385,6 +410,13 @@ def test_utc_timestamp_defaults_and_downgrade(migration_database):
             assert default is not None
             assert "timezone('UTC'" in default
 
+    bookmark_defaults = asyncio.run(
+        _fetch_column_defaults(migration_database, "bookmark", ("created_at",))
+    )
+    bookmark_default = bookmark_defaults["created_at"]
+    assert bookmark_default is not None
+    assert "timezone('UTC'" in bookmark_default
+
     _run_alembic(migration_database, "downgrade", TOKEN_VERSION_REVISION)
     for table_name, column_names in columns.items():
         defaults = asyncio.run(
@@ -392,6 +424,24 @@ def test_utc_timestamp_defaults_and_downgrade(migration_database):
         )
         assert all(defaults[name] == "now()" for name in column_names)
 
+
+
+def test_bookmark_migration_creates_and_drops_table(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+    assert asyncio.run(_table_exists(migration_database, "bookmark"))
+
+    _run_alembic(migration_database, "downgrade", BOOKMARK_PREVIOUS_REVISION)
+    assert not asyncio.run(_table_exists(migration_database, "bookmark"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert BOOKMARK_INDEXES.isdisjoint(indexes)
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert set(delete_rules) == EXPECTED_CASCADING_FKS
+    assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+    _run_alembic(migration_database, "upgrade", BOOKMARK_REVISION)
+    assert asyncio.run(_table_exists(migration_database, "bookmark"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert BOOKMARK_INDEXES <= indexes
 
 
 @pytest.mark.asyncio
