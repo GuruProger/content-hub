@@ -27,7 +27,7 @@ async def get_tags_page(
         .join(Article, Article.id == ArticleTag.article_id)
         .where(Article.is_published.is_(True))
         .group_by(Tag.id, Tag.name)
-        .order_by(article_count.desc(), Tag.name.asc())
+        .order_by(article_count.desc(), Tag.name.collate("C").asc())
         .limit(limit)
         .offset(offset)
     )
