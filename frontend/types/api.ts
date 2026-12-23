@@ -1,0 +1,88 @@
+export interface Token {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+}
+
+export interface Me {
+  id: number;
+  username: string;
+  email: string;
+  is_admin: boolean;
+  logged_in_at: string;
+}
+
+export interface UserPublic {
+  id: number;
+  username: string;
+  bio: string | null;
+  created_at: string;
+  rating: number;
+  avatar: string | null;
+}
+
+export interface AuthorBrief {
+  id: number;
+  username: string;
+}
+
+export interface TagRead {
+  id: number;
+  name: string;
+}
+
+export interface Article {
+  id: number;
+  title: string;
+  content?: string;
+  user_id: number;
+  author: AuthorBrief;
+  created_at: string;
+  updated_at: string;
+  is_published: boolean;
+  rating: number;
+  like_count: number;
+  is_liked: boolean;
+  tags: TagRead[];
+}
+
+export interface CommentOut {
+  id: number;
+  content: string;
+  article_id: number;
+  user_id: number;
+  author: AuthorBrief;
+  created_at: string;
+  like_count: number;
+  is_liked: boolean;
+}
+
+export interface LikeOut {
+  article_id?: number;
+  comment_id?: number;
+  user_id: number;
+  created_at: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface CreateArticlePayload {
+  title: string;
+  content: string;
+  user_id: number;
+  is_published?: boolean;
+  tags?: string[];
+}
+
+export interface UpdateArticlePayload {
+  title?: string;
+  content?: string;
+  is_published?: boolean;
+  tags?: string[];
+}

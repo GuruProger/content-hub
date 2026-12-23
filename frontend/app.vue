@@ -1,7 +1,5 @@
-<script setup lang="ts"></script>
-
 <template>
-  <PrimeButton label="Verify" />
+  <NuxtLayout>
+    <NuxtPage />
+  </NuxtLayout>
 </template>
-
-<style src="./assets/global.css"></style>

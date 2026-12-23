@@ -8,6 +8,11 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     PrimeButton: typeof import('primevue/button')['default']
+    PrimeCheckbox: typeof import('primevue/checkbox')['default']
+    PrimeDialog: typeof import('primevue/dialog')['default']
+    PrimeInputText: typeof import('primevue/inputtext')['default']
+    PrimePassword: typeof import('primevue/password')['default']
+    PrimeTextarea: typeof import('primevue/textarea')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
   }

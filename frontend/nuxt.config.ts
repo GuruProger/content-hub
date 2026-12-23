@@ -1,58 +1,62 @@
-import Material from "@primeuix/themes/material"
-
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2024-11-01",
-  devtools: { enabled: true },
+  ssr: false,
+  devtools: { enabled: false },
 
-  modules: ["@primevue/nuxt-module", "@nuxtjs/google-fonts"],
+  modules: ["@primevue/nuxt-module"],
+  css: ["~/assets/css/main.css"],
 
-  googleFonts: {
-    families: {
-      "Roboto Mono": {
-        display: "block",
-        wght: "400..900"
-      }
+  runtimeConfig: {
+    public: {
+      apiBase: process.env.NUXT_PUBLIC_API_BASE || "http://localhost:8000",
     },
-    download: false
   },
 
   primevue: {
-    usePrimeVue: false,
-    autoImport: false,
     components: {
       prefix: "Prime",
       include: "*",
-      exclude: ["Form", "FormField", "Editor", "Chart"]
+      exclude: ["Form", "FormField", "Editor", "Chart"],
+    },
+    importTheme: {
+      from: "~/theme/grid-ink",
+      as: "GridInkTheme",
     },
     options: {
-      ripple: true,
-      inputVariant: "filled",
-      theme: {
-        preset: Material
-      }
-    }
+      ripple: false,
+      inputVariant: "outlined",
+    },
   },
 
-  components: {
-    dirs: []
-  },
-
-  imports: {
-    autoImport: false
+  app: {
+    head: {
+      title: "Content Hub",
+      htmlAttrs: { lang: "en" },
+      meta: [
+        { charset: "utf-8" },
+        { name: "viewport", content: "width=device-width, initial-scale=1" },
+        {
+          name: "description",
+          content:
+            "Independent journal of software craft — engineering, design, and the daily practice of shipping work that lasts.",
+        },
+      ],
+    },
   },
 
   devServer: {
-    port: 3000
+    port: 3000,
+    host: "0.0.0.0",
   },
 
   vite: {
     server: {
       watch: {
-        usePolling: true
+        usePolling: true,
       },
       allowedHosts: true,
-      strictPort: true
-    }
-  }
-})
+      strictPort: true,
+    },
+  },
+});
