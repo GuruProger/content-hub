@@ -48,3 +48,14 @@ class UserPublicSchema(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class WriterSummarySchema(BaseModel):
+    """Public writer directory entry with published story count."""
+
+    id: int
+    username: str
+    bio: str | None = None
+    avatar: str | None = None
+    created_at: datetime
+    published_article_count: int = 0

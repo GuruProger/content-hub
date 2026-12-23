@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Query, UploadFile, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import EmailStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,11 +12,13 @@ from api.auth.auth_config import (
 )
 from core.models import User, db_helper
 from core.models.user import AccountStatus
+from core.schemas.pagination import Page
 from core.schemas.user import (
     UserPublicSchema,
     UserStatusResponseSchema,
     UserStatusUpdateSchema,
     UserUpdateSchema,
+    WriterSummarySchema,
 )
 from core.schemas.validation import (
     BIO_MAX_LENGTH,
@@ -29,6 +31,33 @@ from core.schemas.validation import (
 from crud import users as users_crud
 
 router = APIRouter(tags=["Users"])
+
+
+@router.get("/", response_model=Page[WriterSummarySchema])
+async def list_writers_endpoint(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    q: str | None = Query(
+        default=None,
+        max_length=200,
+        description="Case-insensitive search in username and bio",
+    ),
+    session: AsyncSession = Depends(db_helper.session_getter),
+) -> Page[WriterSummarySchema]:
+    """Return public active writers with published story counts."""
+    search = q.strip() if q and q.strip() else None
+    items, total = await users_crud.get_writers_page(
+        session=session,
+        limit=limit,
+        offset=offset,
+        search=search,
+    )
+    return Page[WriterSummarySchema](
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/{user_id}", response_model=UserPublicSchema)

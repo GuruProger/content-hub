@@ -2,17 +2,18 @@ import base64
 from secrets import token_urlsafe
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from api.auth.auth_utils import hash_password, validate_password
-from core.models import User
+from core.models import Article, User
 from core.models.user import AccountStatus
 from core.schemas.user import (
     UserPublicSchema,
     UserUpdateSchema,
+    WriterSummarySchema,
 )
 from utils.decorators import user_error_handler
 from utils.user_utils import get_user_by_id, process_avatar
@@ -34,6 +35,85 @@ def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSch
         rating=user.rating,
         avatar=avatar,
     )
+
+
+def _escape_like(value: str) -> str:
+    return (
+        value.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+
+
+async def get_writers_page(
+    session: AsyncSession,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    search: str | None = None,
+) -> tuple[list[WriterSummarySchema], int]:
+    """Return active writers ordered by published story count and username."""
+    filters = [User.status == AccountStatus.ACTIVE]
+    normalized = search.strip() if search else ""
+    if normalized:
+        pattern = f"%{_escape_like(normalized)}%"
+        filters.append(
+            or_(
+                User.username.ilike(pattern, escape="\\"),
+                User.bio.ilike(pattern, escape="\\"),
+            )
+        )
+
+    total_stmt = select(func.count(User.id)).where(*filters)
+    total = int((await session.execute(total_stmt)).scalar_one())
+
+    published_count = func.count(Article.id)
+    stmt = (
+        select(
+            User.id,
+            User.username,
+            User.bio,
+            User.avatar,
+            User.created_at,
+            published_count.label("published_article_count"),
+        )
+        .outerjoin(
+            Article,
+            and_(Article.user_id == User.id, Article.is_published.is_(True)),
+        )
+        .where(*filters)
+        .group_by(
+            User.id,
+            User.username,
+            User.bio,
+            User.avatar,
+            User.created_at,
+        )
+        .order_by(
+            published_count.desc(),
+            User.username.collate("C").asc(),
+            User.id.asc(),
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+    rows = (await session.execute(stmt)).all()
+    items = [
+        WriterSummarySchema(
+            id=row.id,
+            username=row.username,
+            bio=row.bio,
+            avatar=(
+                base64.b64encode(bytes(row.avatar)).decode("utf-8")
+                if row.avatar is not None
+                else None
+            ),
+            created_at=row.created_at,
+            published_article_count=int(row.published_article_count or 0),
+        )
+        for row in rows
+    ]
+    return items, total
 
 
 @user_error_handler
