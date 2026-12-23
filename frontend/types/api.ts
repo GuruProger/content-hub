@@ -56,7 +56,14 @@ export interface Article {
   rating: number;
   like_count: number;
   is_liked: boolean;
+  is_saved: boolean;
   tags: TagRead[];
+}
+
+export interface BookmarkOut {
+  article_id: number;
+  user_id: number;
+  created_at: string;
 }
 
 export interface CommentOut {

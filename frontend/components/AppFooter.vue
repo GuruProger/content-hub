@@ -41,6 +41,7 @@ async function handleLogout() {
             <li v-if="auth.isAuthenticated.value && auth.user.value">
               <NuxtLink :to="`/users/${auth.user.value.id}`">Profile</NuxtLink>
             </li>
+            <li v-if="auth.isAuthenticated.value"><NuxtLink to="/saved">Saved</NuxtLink></li>
             <li v-if="!auth.isAuthenticated.value"><NuxtLink to="/login">Sign in</NuxtLink></li>
             <li v-if="!auth.isAuthenticated.value"><NuxtLink to="/register">Register</NuxtLink></li>
             <li v-if="auth.isAuthenticated.value">

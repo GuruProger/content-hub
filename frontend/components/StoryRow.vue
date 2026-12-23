@@ -7,9 +7,22 @@ const props = withDefaults(
     article: Article;
     index?: number;
     showIndex?: boolean;
+    onToggleSave?: (article: Article) => Promise<void> | void;
   }>(),
   { index: 0, showIndex: true },
 );
+
+const saving = ref(false);
+
+async function handleToggleSave() {
+  if (!props.onToggleSave || saving.value) return;
+  saving.value = true;
+  try {
+    await props.onToggleSave(props.article);
+  } finally {
+    saving.value = false;
+  }
+}
 
 const category = computed(() => props.article.tags?.[0]?.name || "Story");
 
@@ -51,6 +64,23 @@ const indexLabel = computed(() => String(props.index + 1).padStart(2, "0"));
       </NuxtLink>
       <span class="m-arrow" aria-hidden="true">→</span>
       <span class="m-stats">{{ stats }}</span>
+      <button
+        v-if="onToggleSave"
+        type="button"
+        class="save-btn is-sm story-save-btn"
+        :class="{ 'is-saved': article.is_saved }"
+        :disabled="saving"
+        :aria-pressed="article.is_saved"
+        :aria-label="
+          article.is_saved
+            ? `Remove ${article.title} from saved stories`
+            : `Save ${article.title} for later`
+        "
+        @click="handleToggleSave"
+      >
+        <span aria-hidden="true">{{ saving ? "…" : article.is_saved ? "✓" : "+" }}</span>
+        {{ article.is_saved ? "Saved" : "Save" }}
+      </button>
     </div>
   </li>
 </template>

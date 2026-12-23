@@ -35,6 +35,14 @@ async function handleLogout() {
             Stories
           </NuxtLink>
           <NuxtLink :to="writeTarget" class="nav-link">Write</NuxtLink>
+          <NuxtLink
+            v-if="auth.isAuthenticated.value"
+            to="/saved"
+            class="nav-link"
+            :class="{ 'router-link-active': route.path === '/saved' }"
+          >
+            Saved
+          </NuxtLink>
           <NuxtLink to="/about" class="nav-link">About</NuxtLink>
           <template v-if="auth.isAuthenticated.value && auth.user.value">
             <span class="nav-account">

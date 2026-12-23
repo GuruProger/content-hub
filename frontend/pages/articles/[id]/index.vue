@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { Article, CommentOut, Page, UserPublic } from "~/types/api";
+import type { Article, BookmarkOut, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { reconcileSaveError } from "~/utils/bookmarks";
 import { formatDate, readingTime, relativeTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
 
@@ -25,6 +26,8 @@ const commentsLoaded = ref(false);
 
 const likeBusy = ref(false);
 const likeError = ref("");
+const saveBusy = ref(false);
+const saveError = ref("");
 
 const newComment = ref("");
 const commentSubmitting = ref(false);
@@ -201,6 +204,38 @@ async function toggleArticleLike() {
     likeError.value = errorMessage(error);
   } finally {
     likeBusy.value = false;
+  }
+}
+
+async function toggleArticleSave() {
+  if (!article.value) return;
+  if (!(await requireAuth())) return;
+  const uid = auth.user.value?.id;
+  if (!uid || saveBusy.value) return;
+  const target = article.value;
+  const wantSaved = !target.is_saved;
+  saveBusy.value = true;
+  saveError.value = "";
+  try {
+    if (wantSaved) {
+      await api.post<BookmarkOut>("/api/v1/bookmarks/", {
+        article_id: target.id,
+        user_id: uid,
+      });
+      target.is_saved = true;
+    } else {
+      await api.del(`/api/v1/bookmarks/${target.id}`);
+      target.is_saved = false;
+    }
+  } catch (error) {
+    const reconciled = reconcileSaveError(wantSaved, error);
+    if (reconciled !== null) {
+      target.is_saved = reconciled;
+    } else {
+      saveError.value = errorMessage(error);
+    }
+  } finally {
+    saveBusy.value = false;
   }
 }
 
@@ -423,9 +458,24 @@ watch(
                 <span class="heart" aria-hidden="true">♥</span>
                 {{ article.like_count }} {{ article.like_count === 1 ? "like" : "likes" }}
               </button>
+              <button
+                type="button"
+                class="save-btn"
+                :class="{ 'is-saved': article.is_saved }"
+                :disabled="saveBusy"
+                :aria-pressed="article.is_saved"
+                :aria-label="
+                  article.is_saved ? 'Remove this story from saved' : 'Save this story for later'
+                "
+                @click="toggleArticleSave"
+              >
+                <span aria-hidden="true">{{ saveBusy ? "…" : article.is_saved ? "✓" : "+" }}</span>
+                {{ article.is_saved ? "Saved" : "Save" }}
+              </button>
             </div>
           </div>
           <p v-if="likeError" class="field-error" role="alert">{{ likeError }}</p>
+          <p v-if="saveError" class="field-error" role="alert">{{ saveError }}</p>
 
           <div class="article-author">
             <AvatarBadge :username="authorName" :avatar="author?.avatar || null" :size="56" />

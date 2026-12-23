@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { Article, Page, TagSummary } from "~/types/api";
+import type { Article, BookmarkOut, Page, TagSummary } from "~/types/api";
 import { errorMessage } from "~/utils/api-error";
+import { reconcileSaveError } from "~/utils/bookmarks";
 import {
   buildFeedApiQuery,
   buildFeedRouteQuery,
@@ -14,6 +15,7 @@ useHead({ title: "Content Hub — Independent journal of software craft" });
 const route = useRoute();
 const router = useRouter();
 const api = useApi();
+const auth = useAuth();
 
 const LIMIT = 10;
 const articles = ref<Article[]>([]);
@@ -214,6 +216,48 @@ function retry() {
   loadFeed();
 }
 
+const saveError = ref("");
+const heroSaving = ref(false);
+
+async function toggleArticleSave(article: Article) {
+  if (!auth.isAuthenticated.value || !auth.user.value) {
+    await navigateTo({ path: "/login", query: { redirect: route.fullPath } });
+    return;
+  }
+  const uid = auth.user.value.id;
+  const wantSaved = !article.is_saved;
+  saveError.value = "";
+  try {
+    if (wantSaved) {
+      await api.post<BookmarkOut>("/api/v1/bookmarks/", {
+        article_id: article.id,
+        user_id: uid,
+      });
+      article.is_saved = true;
+    } else {
+      await api.del(`/api/v1/bookmarks/${article.id}`);
+      article.is_saved = false;
+    }
+  } catch (error) {
+    const reconciled = reconcileSaveError(wantSaved, error);
+    if (reconciled !== null) {
+      article.is_saved = reconciled;
+    } else {
+      saveError.value = errorMessage(error);
+    }
+  }
+}
+
+async function toggleFeaturedSave() {
+  if (!featured.value || heroSaving.value) return;
+  heroSaving.value = true;
+  try {
+    await toggleArticleSave(featured.value);
+  } finally {
+    heroSaving.value = false;
+  }
+}
+
 onMounted(() => {
   loadFeed();
   loadTopics();
@@ -225,6 +269,13 @@ watch(activeSearch, (value) => {
 watch(activeSort, (value) => {
   sortInput.value = value;
 });
+watch(
+  () => auth.user.value?.id,
+  () => {
+    saveError.value = "";
+    loadFeed();
+  },
+);
 
 const emptyTitle = computed(() => {
   if (activeSearch.value && activeTag.value) {
@@ -297,6 +348,8 @@ const meta = computed(() => {
       </div>
     </section>
 
+    <p v-if="saveError" class="alert alert-error" role="alert">{{ saveError }}</p>
+
     <div v-if="loading" class="loading-block">Loading stories…</div>
 
     <template v-else-if="errorText">
@@ -360,9 +413,27 @@ const meta = computed(() => {
                 </template>
               </span>
             </div>
-            <NuxtLink :to="`/articles/${featured.id}`" class="link-btn">
-              Read the story <span class="arr" aria-hidden="true">→</span>
-            </NuxtLink>
+            <div class="hero-actions">
+              <NuxtLink :to="`/articles/${featured.id}`" class="link-btn">
+                Read the story <span class="arr" aria-hidden="true">→</span>
+              </NuxtLink>
+              <button
+                type="button"
+                class="save-btn"
+                :class="{ 'is-saved': featured.is_saved }"
+                :disabled="heroSaving"
+                :aria-pressed="featured.is_saved"
+                :aria-label="
+                  featured.is_saved
+                    ? `Remove ${featured.title} from saved stories`
+                    : `Save ${featured.title} for later`
+                "
+                @click="toggleFeaturedSave"
+              >
+                <span aria-hidden="true">{{ heroSaving ? "…" : featured.is_saved ? "✓" : "+" }}</span>
+                {{ featured.is_saved ? "Saved" : "Save" }}
+              </button>
+            </div>
           </div>
         </div>
         <figure class="poster">
@@ -468,6 +539,7 @@ const meta = computed(() => {
             :key="article.id"
             :article="article"
             :index="index + (featured ? 1 : 0)"
+            :on-toggle-save="toggleArticleSave"
           />
         </ol>
         <div class="pager">
