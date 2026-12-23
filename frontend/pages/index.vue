@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import type { Article, Page } from "~/types/api";
+import type { Article, Page, TagSummary } from "~/types/api";
 import { errorMessage } from "~/utils/api-error";
+import {
+  buildFeedApiQuery,
+  buildFeedRouteQuery,
+  parseFeedSort,
+  type FeedSort,
+} from "~/utils/discovery";
 import { buildExcerpt, formatDate, readingTime } from "~/utils/format";
 
 useHead({ title: "Content Hub — Independent journal of software craft" });
@@ -25,6 +31,16 @@ const activeTag = computed(() => {
   return typeof raw === "string" ? raw.trim().toLowerCase() : "";
 });
 
+const activeSearch = computed(() => {
+  const raw = route.query.q;
+  return typeof raw === "string" ? raw.trim() : "";
+});
+
+const activeSort = computed(() => parseFeedSort(route.query.sort));
+
+const searchInput = ref(activeSearch.value);
+const sortInput = ref<FeedSort>(activeSort.value);
+
 const offset = computed(() => (page.value - 1) * LIMIT);
 
 const featured = computed(() => (page.value === 1 ? articles.value[0] || null : null));
@@ -47,7 +63,7 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / LIMIT)));
 const rangeStart = computed(() => (total.value === 0 ? 0 : offset.value + 1));
 const rangeEnd = computed(() => offset.value + articles.value.length);
 
-const topics = computed(() => {
+const pageTopics = computed(() => {
   const counts = new Map<string, number>();
   for (const article of articles.value) {
     for (const tag of article.tags || []) {
@@ -56,28 +72,70 @@ const topics = computed(() => {
   }
   return [...counts.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .slice(0, 8)
     .map(([name, count]) => ({ name, count }));
 });
+
+const tagDirectory = ref<TagSummary[]>([]);
+const topicsLoading = ref(true);
+const topicsLoaded = ref(false);
+const topicsError = ref("");
+let topicsRequestId = 0;
+
+const topics = computed(() =>
+  topicsLoaded.value
+    ? tagDirectory.value.map((tag) => ({ name: tag.name, count: tag.article_count }))
+    : pageTopics.value,
+);
+
+async function loadTopics() {
+  const requestId = ++topicsRequestId;
+  topicsLoading.value = true;
+  topicsError.value = "";
+  try {
+    const response = await api.get<Page<TagSummary>>("/api/v1/tags/", {
+      query: { limit: 12 },
+      auth: false,
+    });
+    if (requestId !== topicsRequestId) return;
+    tagDirectory.value = response.items;
+    topicsLoaded.value = true;
+  } catch (error) {
+    if (requestId !== topicsRequestId) return;
+    topicsLoaded.value = false;
+    topicsError.value = errorMessage(error);
+  } finally {
+    if (requestId === topicsRequestId) {
+      topicsLoading.value = false;
+    }
+  }
+}
 
 // The auth route middleware redirects anonymous visitors to /login?redirect=…
 const writeTarget = "/articles/new";
 
 let feedRequestId = 0;
 
+function currentRouteState() {
+  return {
+    page: page.value,
+    tag: activeTag.value,
+    q: activeSearch.value,
+    sort: activeSort.value,
+  };
+}
+
 async function loadFeed() {
   const requestId = ++feedRequestId;
   loading.value = true;
   errorText.value = "";
   try {
-    const query: Record<string, string | number | boolean> = {
+    const query = buildFeedApiQuery({
       limit: LIMIT,
-      offset: offset.value,
-      sort_by: "created_at",
-      order: "desc",
-      include_content: true,
-    };
-    if (activeTag.value) query.tags = activeTag.value;
+      page: page.value,
+      tag: activeTag.value,
+      q: activeSearch.value,
+      sort: activeSort.value,
+    });
     const response = await api.get<Page<Article>>("/api/v1/articles/suggested/", { query });
     if (requestId !== feedRequestId) return;
     articles.value = response.items;
@@ -95,18 +153,97 @@ async function loadFeed() {
 }
 
 function goToPage(nextPage: number) {
-  const query: Record<string, string> = {};
-  if (activeTag.value) query.tag = activeTag.value;
-  if (nextPage > 1) query.page = String(nextPage);
+  const query = buildFeedRouteQuery({ ...currentRouteState(), page: nextPage });
   router.push({ path: "/", query });
+}
+
+function submitSearch() {
+  searchInput.value = searchInput.value.trim();
+  const query = buildFeedRouteQuery({
+    ...currentRouteState(),
+    q: searchInput.value,
+    page: 1,
+  });
+  router.push({ path: "/", query });
+}
+
+function clearSearch() {
+  searchInput.value = "";
+  const query = buildFeedRouteQuery({
+    ...currentRouteState(),
+    q: "",
+    page: 1,
+  });
+  router.push({ path: "/", query });
+}
+
+function clearFilters() {
+  searchInput.value = "";
+  const query = buildFeedRouteQuery({
+    ...currentRouteState(),
+    q: "",
+    tag: "",
+    page: 1,
+  });
+  router.push({ path: "/", query });
+}
+
+function onSortChange(event: Event) {
+  const value = (event.target as HTMLSelectElement).value;
+  sortInput.value = parseFeedSort(value);
+  const query = buildFeedRouteQuery({
+    ...currentRouteState(),
+    sort: sortInput.value,
+    page: 1,
+  });
+  router.push({ path: "/", query });
+}
+
+function topicLink(name: string) {
+  return {
+    path: "/",
+    query: buildFeedRouteQuery({
+      ...currentRouteState(),
+      tag: name,
+      page: 1,
+    }),
+  };
 }
 
 function retry() {
   loadFeed();
 }
 
-onMounted(loadFeed);
-watch([page, activeTag], loadFeed);
+onMounted(() => {
+  loadFeed();
+  loadTopics();
+});
+watch([page, activeTag, activeSearch, activeSort], loadFeed);
+watch(activeSearch, (value) => {
+  searchInput.value = value;
+});
+watch(activeSort, (value) => {
+  sortInput.value = value;
+});
+
+const emptyTitle = computed(() => {
+  if (activeSearch.value && activeTag.value) {
+    return `No stories matching “${activeSearch.value}” tagged “${activeTag.value}”`;
+  }
+  if (activeSearch.value) return `No stories matching “${activeSearch.value}”`;
+  if (activeTag.value) return `No stories tagged “${activeTag.value}”`;
+  return "No stories yet";
+});
+
+const emptyText = computed(() => {
+  if (activeSearch.value) {
+    return "Try a different phrase or clear the search to see all published stories.";
+  }
+  if (activeTag.value) {
+    return "Try another topic or clear the filter to see every published story.";
+  }
+  return "Nothing has been published yet. Be the first to write a story.";
+});
 
 const meta = computed(() => {
   const parts: string[] = [];
@@ -122,6 +259,43 @@ const meta = computed(() => {
 <template>
   <main id="main-content" tabindex="-1" class="wrap main">
     <div class="guides" aria-hidden="true"></div>
+
+    <section class="feed-tools" aria-label="Search and sort stories">
+      <form class="search-form" role="search" @submit.prevent="submitSearch">
+        <label class="sr-only" for="stories-search">Search stories</label>
+        <input
+          id="stories-search"
+          v-model="searchInput"
+          class="search-input"
+          type="search"
+          name="q"
+          maxlength="200"
+          placeholder="Search stories by title or text…"
+        />
+        <button type="submit" class="search-submit">Search</button>
+        <button
+          v-if="activeSearch"
+          type="button"
+          class="search-clear"
+          @click="clearSearch"
+        >
+          Clear
+        </button>
+      </form>
+      <div class="feed-sort">
+        <label for="stories-sort" class="sort-label">Sort</label>
+        <select
+          id="stories-sort"
+          class="sort-select"
+          :value="activeSort"
+          @change="onSortChange"
+        >
+          <option value="new">Newest</option>
+          <option value="top">Most liked</option>
+          <option value="updated">Recently updated</option>
+        </select>
+      </div>
+    </section>
 
     <div v-if="loading" class="loading-block">Loading stories…</div>
 
@@ -149,16 +323,14 @@ const meta = computed(() => {
 
     <template v-else-if="articles.length === 0">
       <section class="page-shell">
-        <EmptyState
-          :title="activeTag ? `No stories tagged “${activeTag}”` : 'No stories yet'"
-          :text="
-            activeTag
-              ? 'Try another topic or clear the filter to see every published story.'
-              : 'Nothing has been published yet. Be the first to write a story.'
-          "
-        >
+        <EmptyState :title="emptyTitle" :text="emptyText">
           <div class="form-actions">
-            <NuxtLink v-if="activeTag" to="/" class="link-btn">All stories <span class="arr">→</span></NuxtLink>
+            <PrimeButton
+              v-if="activeSearch || activeTag"
+              label="Clear filters"
+              class="btn-ghost"
+              @click="clearFilters"
+            />
             <PrimeButton label="Start writing" @click="navigateTo(writeTarget)" />
           </div>
         </EmptyState>
@@ -278,8 +450,16 @@ const meta = computed(() => {
           <p class="section-note">
             {{ total }} published {{ total === 1 ? "story" : "stories" }}
             <template v-if="activeTag"> · Tag: {{ activeTag }}</template>
+            <template v-if="activeSearch"> · Search: “{{ activeSearch }}”</template>
           </p>
-          <NuxtLink v-if="activeTag" to="/" class="section-link">Clear filter ×</NuxtLink>
+          <NuxtLink
+            v-if="activeTag || activeSearch"
+            to="/"
+            class="section-link"
+            @click.prevent="clearFilters"
+          >
+            Clear filters ×
+          </NuxtLink>
           <NuxtLink v-else to="/" class="section-link">All stories <span aria-hidden="true">→</span></NuxtLink>
         </div>
         <ol class="stories">
@@ -318,13 +498,18 @@ const meta = computed(() => {
             <div class="band-head">
               <h2>Topics</h2>
               <span>
-                Tags on this page — {{ topics.length ? String(topics.length).padStart(2, "0") : "00" }}
+                {{ topicsLoaded ? "Published topics" : "Tags on this page" }} —
+                {{ topics.length ? String(topics.length).padStart(2, "0") : "00" }}
                 {{ topics.length === 1 ? "topic" : "topics" }}
               </span>
             </div>
-            <ol v-if="topics.length" class="topics-list">
+            <p v-if="topicsError" class="field-hint">
+              Could not load all topics.
+              <button type="button" class="comment-action" @click="loadTopics">Retry</button>
+            </p>
+            <ol v-if="topics.length" class="topics-list" :aria-busy="topicsLoading">
               <li v-for="(topic, index) in topics" :key="topic.name" class="topic">
-                <NuxtLink :to="{ path: '/', query: { tag: topic.name } }">
+                <NuxtLink :to="topicLink(topic.name)">
                   <span class="topic-rank" aria-hidden="true">{{ String(index + 1).padStart(2, "0") }}</span>
                   <span class="topic-name">{{ topic.name }}</span>
                   <span class="topic-count">
@@ -333,8 +518,8 @@ const meta = computed(() => {
                 </NuxtLink>
               </li>
             </ol>
-            <p v-else class="field-hint">
-              No tags on this page yet. Tags appear as authors file their stories.
+            <p v-else-if="!topicsLoading" class="field-hint">
+              No tags yet. Tags appear as authors file their stories.
             </p>
           </div>
           <aside class="red-panel">

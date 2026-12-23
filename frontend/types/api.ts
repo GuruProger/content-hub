@@ -38,6 +38,12 @@ export interface TagRead {
   name: string;
 }
 
+export interface TagSummary {
+  id: number;
+  name: string;
+  article_count: number;
+}
+
 export interface Article {
   id: number;
   title: string;
