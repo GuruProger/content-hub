@@ -44,6 +44,8 @@ services:
       dockerfile: DockerFile
     ports:
       - "3000:3000"
+    environment:
+      NUXT_PUBLIC_API_BASE: "${NUXT_PUBLIC_API_BASE:-http://localhost:${BACKEND_PORT:-8000}}"
     depends_on:
       - backend
 
