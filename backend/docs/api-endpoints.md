@@ -6,6 +6,7 @@ Base URL for local development: `http://127.0.0.1:8000`
 |------|--------|
 | Health | `/health` |
 | RSS feed | `/feed.xml` |
+| SEO | `/sitemap.xml`, `/robots.txt` |
 | JWT authentication | `/jwt` |
 | Users | `/api/v1/users` |
 | Articles | `/api/v1/articles` |
@@ -193,6 +194,50 @@ XML special characters (`&`, `<`, `>`, quotes) are escaped by the serializer. In
     </item>
   </channel>
 </rss>
+```
+
+---
+
+## SEO
+
+### GET `/sitemap.xml`
+
+Public XML sitemap (`Content-Type: application/xml; charset=utf-8`, `Cache-Control: public, max-age=300`) listing indexable frontend URLs built from `SITE_URL`:
+
+- Static pages: `${SITE_URL}/`, `${SITE_URL}/writers`, `${SITE_URL}/about`.
+- Published articles: `${SITE_URL}/articles/{article_id}` with `<lastmod>` set to `updated_at` in W3C datetime format (`YYYY-MM-DDTHH:MM:SSZ`, naive UTC treated as UTC). Drafts are never included.
+- Active writer profiles: `${SITE_URL}/users/{user_id}` for users whose status is `active` (soft-deleted and banned accounts are excluded).
+
+URLs are unique; `lastmod` is only emitted for articles. Non-GET methods return `405`.
+
+```xml
+<?xml version='1.0' encoding='utf-8'?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>http://localhost:3000/</loc></url>
+  <url><loc>http://localhost:3000/writers</loc></url>
+  <url><loc>http://localhost:3000/about</loc></url>
+  <url>
+    <loc>http://localhost:3000/articles/13</loc>
+    <lastmod>2026-12-23T11:30:00Z</lastmod>
+  </url>
+  <url><loc>http://localhost:3000/users/1</loc></url>
+</urlset>
+```
+
+### GET `/robots.txt`
+
+Public crawler rules (`Content-Type: text/plain; charset=utf-8`, `Cache-Control: public, max-age=300`). Allows public pages, blocks private/authenticated routes and the API, and points at the sitemap on `SITE_URL`:
+
+```text
+User-agent: *
+Allow: /
+Disallow: /login
+Disallow: /register
+Disallow: /saved
+Disallow: /articles/new
+Disallow: /api/
+
+Sitemap: http://localhost:3000/sitemap.xml
 ```
 
 ---
@@ -1244,7 +1289,7 @@ Removes the authenticated user's bookmark for the article.
 | `LOG_LEVEL` | `INFO` | Logging level; case-insensitive, validated to `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` (other values fail configuration loading at startup) |
 | `DISABLE_AUTH` | `false` | Development/test auth bypass; **startup fails** when `true` and `APP_ENV` is not `development`/`test`. Requests run as the persisted `dev` user; if that user is not `active`, requests fail closed with `403 Disabled-auth dev user is not active`. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins. Each entry is trimmed and empty entries ignored; an entry equal to `*` is rejected at configuration load (credentials are enabled, so explicit origins are required). |
-| `SITE_URL` | `http://localhost:3000` | Public frontend origin used to build article links in the RSS feed (`GET /feed.xml`). Must be an `http` or `https` URL with a host and no query, fragment, or whitespace; trailing slashes are stripped at configuration load. |
+| `SITE_URL` | `http://localhost:3000` | Public frontend origin used to build links in the RSS feed (`GET /feed.xml`), sitemap (`GET /sitemap.xml`), and robots file (`GET /robots.txt`). Must be an `http` or `https` URL with a host and no query, fragment, or whitespace; trailing slashes are stripped at configuration load. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes; must be `> 0` and `<= 43200` (30 days) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days; must be `> 0` and `<= 3650` (10 years) |
 | `POSTGRES_HOST` | `localhost` | Application database host |
