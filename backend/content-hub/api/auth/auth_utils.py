@@ -1,4 +1,3 @@
-import os
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -11,26 +10,19 @@ from core.config import settings
 BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
 
 
-def _resolve_key_path(env_var: str, fallback: Path) -> Path:
-    raw_path = os.environ.get(env_var)
-    if raw_path:
-        path = Path(raw_path).expanduser()
-        if not path.is_absolute():
-            path = BACKEND_DIR / path
-        return path
-    return fallback
+def _resolve_key_path(path: Path) -> Path:
+    resolved = Path(path).expanduser()
+    if not resolved.is_absolute():
+        resolved = BACKEND_DIR / resolved
+    return resolved
 
 
 def _get_private_key_path() -> Path:
-    return _resolve_key_path(
-        "JWT_PRIVATE_KEY_PATH", settings.auth_jwt.private_key_path
-    )
+    return _resolve_key_path(settings.auth_jwt.private_key_path)
 
 
 def _get_public_key_path() -> Path:
-    return _resolve_key_path(
-        "JWT_PUBLIC_KEY_PATH", settings.auth_jwt.public_key_path
-    )
+    return _resolve_key_path(settings.auth_jwt.public_key_path)
 
 
 @lru_cache

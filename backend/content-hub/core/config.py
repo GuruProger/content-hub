@@ -1,7 +1,7 @@
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field, PostgresDsn, field_validator
+from pydantic import BaseModel, Field, PostgresDsn, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -81,8 +81,8 @@ class DatabaseConfig(BaseModel):
     test_url_configured: PostgresDsn | None = Field(default=None, exclude=True)
     echo: bool = False
     echo_pool: bool = False
-    max_overflow: int = Field(default=20, ge=0)
-    pool_size: int = Field(default=10, ge=0)
+    max_overflow: int = Field(default=20, gt=0)
+    pool_size: int = Field(default=10, gt=0)
     naming_convention: dict[str, str] = {
         "ix": "ix_%(column_0_label)s",
         "uq": "uq_%(table_name)s_%(column_0_N_name)s",
@@ -157,6 +157,12 @@ class Settings(BaseSettings):
     backend_host: str = "0.0.0.0"
     backend_port: int = Field(default=8000, ge=MIN_PORT, le=MAX_PORT)
 
+    pool_size: int = Field(default=10, gt=0)
+    max_overflow: int = Field(default=20, gt=0)
+
+    jwt_private_key_path: Path | None = None
+    jwt_public_key_path: Path | None = None
+
     app_env: Literal["development", "test", "production"] = "production"
     log_level: LogLevel = "INFO"
     disable_auth: bool = False
@@ -188,6 +194,14 @@ class Settings(BaseSettings):
                 "credentials are allowed; list explicit origins instead"
             )
         return value
+
+    @model_validator(mode="after")
+    def _apply_jwt_key_path_overrides(self) -> Self:
+        if self.jwt_private_key_path is not None:
+            self.auth_jwt.private_key_path = self.jwt_private_key_path
+        if self.jwt_public_key_path is not None:
+            self.auth_jwt.public_key_path = self.jwt_public_key_path
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -231,6 +245,8 @@ class Settings(BaseSettings):
             test_url_configured=(
                 PostgresDsn(test_url) if test_url is not None else None
             ),
+            max_overflow=self.max_overflow,
+            pool_size=self.pool_size,
         )
 
 

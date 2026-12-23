@@ -1,11 +1,11 @@
 """Keep the environment template and the API documentation in sync.
 
-Pure file parsing: these tests never touch a database, the network or the
-application settings object, so they stay fast and run before any fixture that
-needs PostgreSQL. They fail when ``backend/.env.example`` stops advertising a
-documented setting, when ``backend/docs/api-endpoints.md`` forgets a variable
-the template exposes, or when the test database stops being isolated from the
-application database.
+Pure file parsing plus ``Settings.model_fields`` inspection: these tests never
+open a database connection or touch the network, so they stay fast and run
+without PostgreSQL fixtures. They fail when ``backend/.env.example`` stops
+advertising a documented setting, when ``backend/docs/api-endpoints.md``
+forgets a variable the template exposes, or when the test database stops being
+isolated from the application database.
 """
 
 import re
@@ -21,11 +21,16 @@ API_DOCS_PATH = REPO_ROOT / "backend" / "docs" / "api-endpoints.md"
 # CLI-only setting, so the template ships it commented out on purpose.
 EXPECTED_ENV_VARS = (
     "APP_ENV",
+    "BACKEND_HOST",
     "LOG_LEVEL",
     "DISABLE_AUTH",
     "CORS_ORIGINS",
     "BACKEND_PORT",
+    "POOL_SIZE",
+    "MAX_OVERFLOW",
     "MIGRATE_TIMEOUT_SECONDS",
+    "JWT_PRIVATE_KEY_PATH",
+    "JWT_PUBLIC_KEY_PATH",
     "ACCESS_TOKEN_EXPIRE_MINUTES",
     "REFRESH_TOKEN_EXPIRE_DAYS",
     "POSTGRES_HOST",
@@ -40,6 +45,8 @@ EXPECTED_ENV_VARS = (
     "TEST_POSTGRES_PASSWORD",
     "ADMIN_PASSWORD",
 )
+
+NESTED_SETTINGS_FIELDS = {"api", "auth_jwt", "article"}
 
 ASSIGNMENT_PATTERN = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=(?P<value>.*)$")
 
@@ -95,6 +102,35 @@ def test_api_docs_mention_documented_variable(variable: str):
     pattern = re.compile(rf"\b{re.escape(variable)}\b")
     assert pattern.search(docs) is not None, (
         f"{API_DOCS_PATH.relative_to(REPO_ROOT)} does not mention {variable}"
+    )
+
+
+def test_env_example_and_docs_cover_all_settings_fields():
+    from core.config import Settings
+
+    expected = {
+        name.upper()
+        for name in Settings.model_fields
+        if name not in NESTED_SETTINGS_FIELDS
+    }
+    expected.add("ADMIN_PASSWORD")
+
+    declared_keys = _parse_declared_keys(_read(ENV_EXAMPLE_PATH))
+    missing_env = sorted(expected - declared_keys)
+    assert not missing_env, (
+        f"{ENV_EXAMPLE_PATH.relative_to(REPO_ROOT)} does not declare Settings "
+        f"fields: {missing_env}"
+    )
+
+    docs = _read(API_DOCS_PATH)
+    missing_docs = sorted(
+        variable
+        for variable in expected
+        if re.search(rf"\b{re.escape(variable)}\b", docs) is None
+    )
+    assert not missing_docs, (
+        f"{API_DOCS_PATH.relative_to(REPO_ROOT)} does not mention Settings "
+        f"fields: {missing_docs}"
     )
 
 

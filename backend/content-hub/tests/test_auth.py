@@ -373,7 +373,7 @@ def test_missing_jwt_private_key_raises_runtime_error(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_disabled_auth_uses_persisted_dev_user(monkeypatch):
+async def test_disabled_auth_uses_persisted_dev_user(monkeypatch, prepare_database):
     from uuid import uuid4
 
     from httpx import ASGITransport, AsyncClient
@@ -750,13 +750,14 @@ async def test_refresh_token_missing_iat_or_exp_returns_401(
         assert response.json()["detail"] == "Invalid refresh token"
 
 
-def test_missing_jwt_private_key_env_path_raises_runtime_error(
+def test_missing_jwt_private_key_settings_path_raises_runtime_error(
     monkeypatch, tmp_path
 ):
     from api.auth import auth_utils
+    from core.config import settings
 
     missing = tmp_path / "missing-private.pem"
-    monkeypatch.setenv("JWT_PRIVATE_KEY_PATH", str(missing))
+    monkeypatch.setattr(settings.auth_jwt, "private_key_path", missing)
     auth_utils._get_private_key.cache_clear()
     try:
         with pytest.raises(RuntimeError, match="JWT private key") as exc_info:
@@ -766,13 +767,14 @@ def test_missing_jwt_private_key_env_path_raises_runtime_error(
         auth_utils._get_private_key.cache_clear()
 
 
-def test_missing_jwt_public_key_env_path_raises_runtime_error(
+def test_missing_jwt_public_key_settings_path_raises_runtime_error(
     monkeypatch, tmp_path
 ):
     from api.auth import auth_utils
+    from core.config import settings
 
     missing = tmp_path / "missing-public.pem"
-    monkeypatch.setenv("JWT_PUBLIC_KEY_PATH", str(missing))
+    monkeypatch.setattr(settings.auth_jwt, "public_key_path", missing)
     auth_utils._get_public_key.cache_clear()
     try:
         with pytest.raises(RuntimeError, match="JWT public key") as exc_info:
@@ -780,6 +782,36 @@ def test_missing_jwt_public_key_env_path_raises_runtime_error(
         assert str(missing) in str(exc_info.value)
     finally:
         auth_utils._get_public_key.cache_clear()
+
+
+def test_jwt_key_paths_resolve_relative_to_backend_root(monkeypatch):
+    from api.auth import auth_utils
+    from core.config import settings
+
+    monkeypatch.setattr(
+        settings.auth_jwt,
+        "private_key_path",
+        Path("keys/jwt-private.pem"),
+    )
+    monkeypatch.setattr(
+        settings.auth_jwt,
+        "public_key_path",
+        Path("keys/jwt-public.pem"),
+    )
+    assert auth_utils._get_private_key_path() == (
+        auth_utils.BACKEND_DIR / "keys" / "jwt-private.pem"
+    )
+    assert auth_utils._get_public_key_path() == (
+        auth_utils.BACKEND_DIR / "keys" / "jwt-public.pem"
+    )
+    assert auth_utils.BACKEND_DIR == Path(__file__).resolve().parent.parent
+
+    monkeypatch.setattr(
+        settings.auth_jwt, "private_key_path", Path("~/jwt-private.pem")
+    )
+    assert auth_utils._get_private_key_path() == (
+        Path.home() / "jwt-private.pem"
+    )
 
 
 def test_auth_utils_import_validates_jwt_keys(tmp_path):

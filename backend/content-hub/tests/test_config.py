@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import PostgresDsn, ValidationError
@@ -197,15 +199,134 @@ def test_cors_wildcard_is_rejected(origins):
     assert "wildcard" in str(exc_info.value).lower()
 
 
-def test_database_pool_settings_are_non_negative():
+def test_database_pool_settings_require_positive_values():
     assert DatabaseConfig.model_fields["pool_size"].default == 10
     assert DatabaseConfig.model_fields["max_overflow"].default == 20
     url = PostgresDsn("postgresql://user:password@localhost:5432/db")
     for field in ("pool_size", "max_overflow"):
-        with pytest.raises(ValidationError):
-            DatabaseConfig.model_validate({"url": url, field: -1})
-        zero_config = DatabaseConfig.model_validate({"url": url, field: 0})
-        assert getattr(zero_config, field) == 0
+        for value in (0, -1):
+            with pytest.raises(ValidationError):
+                DatabaseConfig.model_validate({"url": url, field: value})
+
+
+def test_settings_pool_fields_require_positive_values():
+    assert Settings.model_fields["pool_size"].default == 10
+    assert Settings.model_fields["max_overflow"].default == 20
+    values = _base_settings_kwargs()
+    for field in ("pool_size", "max_overflow"):
+        for value in (0, -1):
+            custom_values = {**values, field: value}
+            with pytest.raises(ValidationError) as exc_info:
+                Settings(_env_file=None, **custom_values)  # pyright: ignore[reportCallIssue]
+            assert field in {error["loc"][0] for error in exc_info.value.errors()}
+
+
+def test_pool_settings_from_env(monkeypatch):
+    monkeypatch.setenv("POSTGRES_DB", "env_pool_db")
+    monkeypatch.setenv("POSTGRES_USER", "env_pool_user")
+    monkeypatch.setenv("POSTGRES_PASSWORD", "env_pool_password")
+    monkeypatch.setenv("POOL_SIZE", "7")
+    monkeypatch.setenv("MAX_OVERFLOW", "9")
+    custom = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
+    assert custom.pool_size == 7
+    assert custom.max_overflow == 9
+    assert custom.db.pool_size == 7
+    assert custom.db.max_overflow == 9
+
+
+def test_pool_settings_from_dotenv(tmp_path, monkeypatch):
+    for name in (
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "POOL_SIZE",
+        "MAX_OVERFLOW",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "POSTGRES_DB=dotenv_pool_db\n"
+        "POSTGRES_USER=dotenv_pool_user\n"
+        "POSTGRES_PASSWORD=dotenv_pool_password\n"
+        "POOL_SIZE=7\n"
+        "MAX_OVERFLOW=9\n",
+        encoding="utf-8",
+    )
+    custom = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
+    assert custom.pool_size == 7
+    assert custom.max_overflow == 9
+    assert custom.db.pool_size == 7
+    assert custom.db.max_overflow == 9
+
+
+@pytest.mark.asyncio
+async def test_database_helper_receives_configured_pool_settings(monkeypatch):
+    import importlib
+
+    db_helper_module = importlib.import_module("core.models.db_helper")
+    captured: dict[str, object] = {}
+    real_create_async_engine = db_helper_module.create_async_engine
+
+    def spy(*args, **kwargs):
+        captured.update(kwargs)
+        return real_create_async_engine(*args, **kwargs)
+
+    monkeypatch.setattr(db_helper_module, "create_async_engine", spy)
+    custom = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        **_base_settings_kwargs(),
+        pool_size=7,
+        max_overflow=9,
+    )
+    db_config = custom.db
+    helper = db_helper_module.DatabaseHelper(
+        url=str(db_config.url),
+        echo=db_config.echo,
+        echo_pool=db_config.echo_pool,
+        max_overflow=db_config.max_overflow,
+        pool_size=db_config.pool_size,
+    )
+    try:
+        assert captured["pool_size"] == 7
+        assert captured["max_overflow"] == 9
+    finally:
+        await helper.dispose()
+
+
+def test_jwt_key_paths_from_dotenv_and_env_precedence(tmp_path, monkeypatch):
+    for name in (
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "JWT_PRIVATE_KEY_PATH",
+        "JWT_PUBLIC_KEY_PATH",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "POSTGRES_DB=dotenv_jwt_db\n"
+        "POSTGRES_USER=dotenv_jwt_user\n"
+        "POSTGRES_PASSWORD=dotenv_jwt_password\n"
+        "JWT_PRIVATE_KEY_PATH=keys/dotenv-private.pem\n"
+        "JWT_PUBLIC_KEY_PATH=keys/dotenv-public.pem\n",
+        encoding="utf-8",
+    )
+    custom = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
+    assert custom.jwt_private_key_path == Path("keys/dotenv-private.pem")
+    assert custom.jwt_public_key_path == Path("keys/dotenv-public.pem")
+    assert custom.auth_jwt.private_key_path == Path("keys/dotenv-private.pem")
+    assert custom.auth_jwt.public_key_path == Path("keys/dotenv-public.pem")
+
+    monkeypatch.setenv("JWT_PRIVATE_KEY_PATH", "/tmp/env-private.pem")
+    env_override = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
+    assert env_override.auth_jwt.private_key_path == Path("/tmp/env-private.pem")
+    assert env_override.auth_jwt.public_key_path == Path(
+        "keys/dotenv-public.pem"
+    )
 
 
 @pytest.mark.asyncio
