@@ -27,6 +27,8 @@ const commentsOffset = ref(0);
 const commentsLoading = ref(false);
 const commentsError = ref("");
 const commentsLoaded = ref(false);
+const commentOrder = ref<"asc" | "desc">("asc");
+let commentsRequestId = 0;
 
 const likeBusy = ref(false);
 const likeError = ref("");
@@ -82,6 +84,17 @@ function compareComments(a: CommentOut, b: CommentOut): number {
   return a.id - b.id;
 }
 
+function sortComments(items: CommentOut[]): CommentOut[] {
+  const direction = commentOrder.value === "desc" ? -1 : 1;
+  return [...items].sort((a, b) => direction * compareComments(a, b));
+}
+
+function setCommentOrder(order: "asc" | "desc") {
+  if (commentOrder.value === order) return;
+  commentOrder.value = order;
+  void loadComments(true);
+}
+
 useHead({
   title: computed(() => (article.value ? `${article.value.title} — Content Hub` : "Story — Content Hub")),
 });
@@ -119,6 +132,8 @@ async function loadRelated() {
 
 async function loadComments(reset = true) {
   if (!articleId.value) return;
+  const requestId = ++commentsRequestId;
+  const order = commentOrder.value;
   commentsLoading.value = true;
   commentsError.value = "";
   if (reset) commentsOffset.value = 0;
@@ -130,26 +145,28 @@ async function loadComments(reset = true) {
           limit: COMMENTS_LIMIT,
           offset: reset ? 0 : commentsOffset.value,
           sort_by: "created_at",
-          order: "asc",
+          order,
         },
       },
     );
+    if (requestId !== commentsRequestId || order !== commentOrder.value) return;
     if (reset) {
-      comments.value = [...response.items].sort(compareComments);
+      comments.value = sortComments(response.items);
       commentsOffset.value = response.items.length;
     } else {
       const merged = new Map<number, CommentOut>();
       for (const item of comments.value) merged.set(item.id, item);
       for (const item of response.items) merged.set(item.id, item);
-      comments.value = [...merged.values()].sort(compareComments);
+      comments.value = sortComments([...merged.values()]);
       commentsOffset.value += response.items.length;
     }
     commentsTotal.value = response.total;
     commentsLoaded.value = true;
   } catch (error) {
+    if (requestId !== commentsRequestId || order !== commentOrder.value) return;
     commentsError.value = errorMessage(error);
   } finally {
-    commentsLoading.value = false;
+    if (requestId === commentsRequestId) commentsLoading.value = false;
   }
 }
 
@@ -161,6 +178,8 @@ async function loadArticle() {
   author.value = null;
   relatedRequestId += 1;
   related.value = [];
+  commentsRequestId += 1;
+  commentOrder.value = "asc";
   comments.value = [];
   commentsTotal.value = 0;
   commentsOffset.value = 0;
@@ -325,7 +344,7 @@ async function submitComment() {
       user_id: uid,
     });
     if (!comments.value.some((item) => item.id === created.id)) {
-      comments.value = [...comments.value, created].sort(compareComments);
+      comments.value = sortComments([...comments.value, created]);
     }
     commentsTotal.value += 1;
     newComment.value = "";
@@ -553,9 +572,34 @@ watch(
           <section id="comments" class="comments-section" aria-labelledby="comments-title">
             <div class="comments-head">
               <h2 id="comments-title">Comments</h2>
-              <span>
-                {{ commentsTotal }} {{ commentsTotal === 1 ? "reply" : "replies" }} · oldest first
-              </span>
+              <div class="comments-head-tools">
+                <span>
+                  {{ commentsTotal }} {{ commentsTotal === 1 ? "reply" : "replies" }} ·
+                  {{ commentOrder === "asc" ? "oldest first" : "newest first" }}
+                </span>
+                <div class="comment-sort" role="group" aria-label="Sort comments">
+                  <button
+                    type="button"
+                    class="comment-sort-btn"
+                    :class="{ 'is-active': commentOrder === 'asc' }"
+                    :aria-pressed="commentOrder === 'asc'"
+                    :disabled="commentsLoading"
+                    @click="setCommentOrder('asc')"
+                  >
+                    Oldest
+                  </button>
+                  <button
+                    type="button"
+                    class="comment-sort-btn"
+                    :class="{ 'is-active': commentOrder === 'desc' }"
+                    :aria-pressed="commentOrder === 'desc'"
+                    :disabled="commentsLoading"
+                    @click="setCommentOrder('desc')"
+                  >
+                    Newest
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div v-if="commentsError" class="alert alert-error" role="alert">
