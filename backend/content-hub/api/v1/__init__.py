@@ -6,6 +6,7 @@ from .articles import router as articles_router
 from .comment import router as comments_router
 from .like_article import router as like_articles_router
 from .like_comment import router as like_comments_router
+from .tags import router as tags_router
 from .users import router as users_router
 
 router = APIRouter(
@@ -31,4 +32,8 @@ router.include_router(
 router.include_router(
     like_comments_router,
     prefix=settings.api.v1.like_comments,
+)
+router.include_router(
+    tags_router,
+    prefix=settings.api.v1.tags,
 )
