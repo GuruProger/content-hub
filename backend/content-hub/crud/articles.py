@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from typing import Sequence
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
@@ -207,7 +207,25 @@ ARTICLE_SORT_COLUMNS = {
 }
 
 
+def _escape_like(value: str) -> str:
+    """Escape SQL LIKE wildcards so user input is matched literally."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _apply_article_ordering(query, sort_by: str, order: str):
+    if sort_by == "like_count":
+        like_count = (
+            select(func.count(LikeArticle.user_id))
+            .where(LikeArticle.article_id == Article.id)
+            .scalar_subquery()
+        )
+        if order == "desc":
+            return query.order_by(
+                like_count.desc(), Article.created_at.desc(), Article.id.desc()
+            )
+        return query.order_by(
+            like_count.asc(), Article.created_at.asc(), Article.id.asc()
+        )
     column = ARTICLE_SORT_COLUMNS[sort_by]
     if order == "desc":
         return query.order_by(column.desc(), Article.id.desc())
@@ -270,6 +288,7 @@ async def get_user_articles_page(
 async def get_suggested_articles_page(
     session: AsyncSession,
     tags: list[str] | None = None,
+    search: str | None = None,
     start_date: datetime | None = None,
     end_date: datetime | None = None,
     user_id: int | None = None,
@@ -308,6 +327,15 @@ async def get_suggested_articles_page(
 
     if user_id is not None:
         base_query = base_query.where(Article.user_id == user_id)
+
+    if search:
+        pattern = f"%{_escape_like(search)}%"
+        base_query = base_query.where(
+            or_(
+                Article.title.ilike(pattern, escape="\\"),
+                Article.content.ilike(pattern, escape="\\"),
+            )
+        )
 
     total = await _count_articles(session, base_query)
 

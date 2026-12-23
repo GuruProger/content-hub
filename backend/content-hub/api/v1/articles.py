@@ -20,7 +20,7 @@ from crud import articles as articles_crud
 
 router = APIRouter(tags=["Articles"])
 
-ArticleSortBy = Literal["created_at", "updated_at", "rating"]
+ArticleSortBy = Literal["created_at", "updated_at", "rating", "like_count"]
 SortOrder = Literal["asc", "desc"]
 
 
@@ -64,6 +64,11 @@ async def get_suggested_articles_endpoint(
     ),
     order: SortOrder = Query(description="Sort order", default="desc"),
     tags: List[str] = Query(default=None, description="Filter by tag names"),
+    q: Optional[str] = Query(
+        default=None,
+        max_length=200,
+        description="Case-insensitive search in article title and content",
+    ),
     start_date: Optional[str] = Query(
         default=None,
         description="Filter articles created after this date (format: yyyy-mm-dd)",
@@ -109,9 +114,11 @@ async def get_suggested_articles_endpoint(
                 detail="Invalid end_date format. Use yyyy-mm-dd (e.g., 2022-02-22)",
             )
 
+    search = q.strip() if q and q.strip() else None
     articles, total = await articles_crud.get_suggested_articles_page(
         session=session,
         tags=tags,
+        search=search,
         start_date=parsed_start_date,
         end_date=parsed_end_date,
         user_id=user_id,
