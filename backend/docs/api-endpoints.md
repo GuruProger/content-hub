@@ -94,7 +94,7 @@ All list endpoints return a page envelope:
 
 | Status | Meaning / examples |
 |--------|--------------------|
-| `400` | Duplicate like (`Like already exists`), duplicate comment race (`Comment already exists`), self-ban (`Cannot ban yourself`), invalid tags (`Validation error`), invalid avatar content type/dimensions/decompression bomb or oversized re-encoded avatar (`Avatar file is too large`), article DB integrity error (`Database integrity error`), comment/other DB integrity errors (`Database integrity error`) |
+| `400` | Duplicate like (`Like already exists`), self-ban (`Cannot ban yourself`), invalid tags (`Validation error`), invalid avatar content type/dimensions/decompression bomb or oversized re-encoded avatar (`Avatar file is too large`), article DB integrity error (`Database integrity error`), comment/other DB integrity errors (`Database integrity error`) |
 | `401` | Bad credentials, `Invalid token` (including tokens missing `exp`/`iat`), `Invalid refresh token`, `Inactive user`, missing token on the admin status endpoint (`Not authenticated`) |
 | `403` | Missing/non-Bearer auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`), wrong/missing current password on credential change (`Invalid current password`), inactive `dev` user under `DISABLE_AUTH` (`Disabled-auth dev user is not active`), non-admin on the admin status endpoint (`Admin access required`) |
 | `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), soft-deleted user profile (`User not found`), hidden draft (`Article not found`/`Comment not found`/`Like not found`), missing related object on create (`Related object not found`), unmatched route or non-numeric path segment on an `int`-converter route (`Not Found`) |
@@ -747,7 +747,7 @@ The target article must be visible to the author: published articles and the aut
 | Code | Description |
 |------|-------------|
 | `201` | `CommentOut` |
-| `400` | `Comment already exists` (SQLSTATE `23505` duplicate-key race); `Database integrity error` for other integrity failures |
+| `400` | `Database integrity error` for integrity failures other than foreign-key races |
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` or `Not authenticated` |
 | `404` | `Article not found` (missing or hidden draft); `Related object not found` for a foreign-key race (SQLSTATE `23503`) |
@@ -960,6 +960,8 @@ Optional authentication. Lists likes created by a user on comments attached to v
 | `POSTGRES_DB` | — (required) | Application database name |
 | `POSTGRES_USER` | — (required) | Application database user |
 | `POSTGRES_PASSWORD` | — (required) | Application database password |
+| `POOL_SIZE` | `10` | SQLAlchemy connection pool size; must be `> 0` (zero or negative values fail configuration loading) |
+| `MAX_OVERFLOW` | `20` | Maximum overflow connections above `POOL_SIZE`; must be `> 0` (zero or negative values fail configuration loading) |
 | `TEST_POSTGRES_HOST` | none | Test database host (`TEST_POSTGRES_*` are optional for the app and required by the test suite) |
 | `TEST_POSTGRES_PORT` | none | Test database port; valid range `1`–`65535` when set |
 | `TEST_POSTGRES_DB` | none | Test database name; must differ from `POSTGRES_DB` (tests also fail fast when host/port/database resolve to the same target as the application database) |
@@ -970,7 +972,7 @@ Optional authentication. Lists likes created by a user on comments attached to v
 | `MIGRATE_TIMEOUT_SECONDS` | `60` | Timeout for `scripts/migrate.py`/the Docker entrypoint while waiting for PostgreSQL and the migration advisory lock; failure exits non-zero |
 | `ADMIN_PASSWORD` | — (unset) | CLI-only password source for `scripts/create_admin.py` (never an application setting; the template ships it commented out) |
 
-All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. Database URLs are built with proper URL escaping for credentials containing special characters. Configuration is validated at startup: invalid ports, non-positive or over-limit token TTLs, invalid `LOG_LEVEL`, `CORS_ORIGINS` wildcard entries, or non-positive pool sizes (`pool_size`/`max_overflow`) fail loading. Database pool settings default to `pool_size=10`, `max_overflow=20`; the async engine sets `pool_pre_ping=True`, `hide_parameters=True`, and a 10-second connection timeout.
+All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. This includes `POOL_SIZE`, `MAX_OVERFLOW`, `BACKEND_HOST`, and `JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH`, so key paths configured in `.env` are honored. Database URLs are built with proper URL escaping for credentials containing special characters. Configuration is validated at startup: invalid ports, non-positive or over-limit token TTLs, invalid `LOG_LEVEL`, `CORS_ORIGINS` wildcard entries, or non-positive pool sizes (`POOL_SIZE`/`MAX_OVERFLOW`) fail loading. Database pool settings default to `pool_size=10`, `max_overflow=20`; the async engine sets `pool_pre_ping=True`, `hide_parameters=True`, and a 10-second connection timeout.
 
 The test suite refuses to run against the application database: `tests/conftest.py` calls `ensure_test_database_isolated` before creating the engine, requiring all `TEST_POSTGRES_*` values and a distinct `(host, port, database)` target, then drops and recreates the schema.
 
@@ -985,7 +987,7 @@ Admin CLI: `scripts/create_admin.py` never accepts a password in argv. It reads 
 - An empty value produces an empty allow-list, so no cross-origin browser access is allowed.
 - The parsed list configures `CORSMiddleware` with credentials enabled and all methods/headers allowed.
 
-Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTIONS` preflight requests); disallowed origins receive no CORS allow header. See `backend/.env.example` for the full environment template (database and test database with distinct `TEST_POSTGRES_DB=content-hub-test`, port, `MIGRATE_TIMEOUT_SECONDS=60`, the variables above, and a commented `# ADMIN_PASSWORD=` placeholder).
+Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTIONS` preflight requests); disallowed origins receive no CORS allow header. See `backend/.env.example` for the full environment template (database and test database with distinct `TEST_POSTGRES_DB=content-hub-test`, `POOL_SIZE`/`MAX_OVERFLOW`, `BACKEND_HOST`/`BACKEND_PORT`, JWT key paths, `MIGRATE_TIMEOUT_SECONDS=60`, the variables above, and a commented `# ADMIN_PASSWORD=` placeholder).
 
 ### Authentication and revocation notes
 
