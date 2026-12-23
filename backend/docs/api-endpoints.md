@@ -354,7 +354,50 @@ Returns the authenticated user's account information.
 
 Prefix: `/api/v1/users`
 
-There is no user-list endpoint and no unauthenticated user-creation endpoint (`POST /api/v1/users/` was removed; register via `POST /jwt/register/`). The available endpoints are get, update, delete, and admin status management.
+The available endpoints are the public writer directory (`GET /`), profile get, update, delete, and admin status management. There is no unauthenticated user-creation endpoint (`POST /api/v1/users/` was removed; register via `POST /jwt/register/`).
+
+### GET `/api/v1/users/`
+
+Anonymous. Returns a page of active writers with their published story counts. Soft-deleted accounts and banned users are omitted.
+
+| Query | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | integer | `20` | Page size, `1..100` (outside returns `422`) |
+| `offset` | integer | `0` | Offset, `>= 0` (`0..1000000`, outside returns `422`) |
+| `q` | string | — | Optional case-insensitive substring search in `username` or `bio`; trimmed, blank ignored, max 200 characters (`422` if longer); `%`, `_`, and `\` are matched literally |
+
+Ordering is `published_article_count` descending, then `username` ascending in deterministic C/byte order, then `id` ascending. `published_article_count` counts only published articles (drafts are excluded).
+
+Response: `Page[WriterSummarySchema]` — `items`, `total`, `limit`, `offset`.
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | User ID |
+| `username` | string | Username |
+| `bio` | string \| null | Biography |
+| `avatar` | string \| null | Base64 avatar, or `null` when none |
+| `created_at` | string | ISO 8601 UTC timestamp |
+| `published_article_count` | integer | Number of published articles by this writer |
+
+```json
+{
+  "items": [
+    {
+      "id": 2,
+      "username": "disco.bob",
+      "bio": "Systems writer",
+      "avatar": null,
+      "created_at": "2026-12-23T10:15:30.123456",
+      "published_article_count": 3
+    }
+  ],
+  "total": 1,
+  "limit": 20,
+  "offset": 0
+}
+```
+
+Responses: `200`; `422` for invalid pagination or `q` length. `POST /api/v1/users/` is not supported (`405`).
 
 ### User response (`UserPublicSchema`)
 
