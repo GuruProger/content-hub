@@ -4,10 +4,12 @@ from email.utils import parsedate_to_datetime
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import update
 
 from api.auth.auth_utils import decode_jwt
 from api.feed import build_excerpt
 from core.config import settings
+from core.models import Article, Tag
 
 ARTICLES_URL = "/api/v1/articles/"
 FEED_URL = "/feed.xml"
@@ -324,3 +326,52 @@ async def test_feed_author_filter_and_validation(async_client):
     for value in ("0", "-1", "abc"):
         invalid = await async_client.get(FEED_URL, params={"user_id": value})
         assert invalid.status_code == 422, (value, invalid.text)
+
+
+@pytest.mark.asyncio
+async def test_feed_sanitizes_legacy_invalid_xml_characters(
+    async_client, get_async_session
+):
+    user_id, token = await _create_user(async_client)
+    suffix = uuid4().hex[:10]
+    tag_name = f"legacy-tag-{suffix}"
+    article = await _create_article(
+        async_client,
+        user_id,
+        token,
+        title=f"Legacy title {suffix}",
+        content=f"Legacy body {suffix}.",
+        tags=[tag_name],
+    )
+    bad_title = f"Legacy\x01\x0b title <{suffix}> & more"
+    bad_content = f"Legacy\x02\x1f body {suffix} <script>"
+    bad_tag = f"legacy\x0c-tag-{suffix}"
+
+    # Simulate rows persisted before validation rejected XML-invalid text.
+    async with get_async_session as session:
+        await session.execute(
+            update(Article)
+            .where(Article.id == article["id"])
+            .values(title=bad_title, content=bad_content)
+        )
+        await session.execute(
+            update(Tag).where(Tag.name == tag_name).values(name=bad_tag)
+        )
+        await session.commit()
+
+    response = await async_client.get(FEED_URL)
+    assert response.status_code == 200, response.text
+    for forbidden in (b"\x01", b"\x02", b"\x0b", b"\x0c", b"\x1f"):
+        assert forbidden not in response.content
+
+    channel = _channel(ET.fromstring(response.content))
+    link = f"{settings.site_url}/articles/{article['id']}"
+    item = next(
+        item for item in channel.findall("item") if item.findtext("link") == link
+    )
+    assert item.findtext("title") == bad_title.replace("\x01", "").replace("\x0b", "")
+    categories = [category.text for category in item.findall("category")]
+    assert bad_tag.replace("\x0c", "") in categories
+    description = item.findtext("description") or ""
+    assert "\x02" not in description and "\x1f" not in description
+    assert f"body {suffix}" in description

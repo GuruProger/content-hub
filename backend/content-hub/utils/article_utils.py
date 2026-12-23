@@ -1,11 +1,12 @@
 from typing import Iterable, List
 
+from fastapi import HTTPException, status
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import Article, ArticleTag, Tag
-from core.schemas.validation import TAG_MAX_LENGTH
+from core.schemas.validation import TAG_MAX_LENGTH, contains_invalid_xml_char
 
 
 def validate_tags(tags: List[str], max_tags: int) -> list[str]:
@@ -16,6 +17,11 @@ def validate_tags(tags: List[str], max_tags: int) -> list[str]:
         name = tag.strip().lower()
         if not name:
             raise ValueError("Empty tags are not allowed")
+        if contains_invalid_xml_char(name):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tag name contains characters that are invalid in XML",
+            )
         if len(name) > TAG_MAX_LENGTH:
             raise ValueError(
                 f"Tag length must not exceed {TAG_MAX_LENGTH} characters."

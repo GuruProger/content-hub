@@ -10,6 +10,7 @@ from core.schemas.validation import (
     ARTICLE_TITLE_MAX_LENGTH,
     ARTICLE_TITLE_MIN_LENGTH,
     TAG_MAX_LENGTH,
+    validate_xml_text,
 )
 
 
@@ -70,8 +71,9 @@ class ArticleCreateSchema(ArticleBaseSchema):
     @field_validator("title", "content")
     @classmethod
     def reject_blank_text(cls, value: str) -> str:
-        """Reject title/content that are empty after ``strip()``."""
-        return _reject_blank_text(value)
+        """Reject blank title/content or text invalid in XML."""
+        _reject_blank_text(value)
+        return validate_xml_text(value, "Article text")
 
 
 class ArticleUpdateSchema(BaseModel, ConfigMixin):
@@ -100,8 +102,9 @@ class ArticleUpdateSchema(BaseModel, ConfigMixin):
     @field_validator("title", "content")
     @classmethod
     def reject_blank_text(cls, value: str) -> str:
-        """Reject title/content that are empty after ``strip()``."""
-        return _reject_blank_text(value)
+        """Reject blank title/content or text invalid in XML."""
+        _reject_blank_text(value)
+        return validate_xml_text(value, "Article text")
 
 
 class ArticleReadSchema(ArticleBaseSchema):

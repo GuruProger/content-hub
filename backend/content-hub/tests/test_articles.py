@@ -1331,3 +1331,112 @@ async def test_update_and_delete_foreign_article_returns_403(
     assert get_response.status_code == 200, get_response.text
     assert get_response.json()["title"] == article_data["title"]
     assert get_response.json()["user_id"] == test_user_id
+
+
+@pytest.mark.asyncio
+async def test_article_inputs_reject_xml_invalid_control_characters(
+    async_client, test_user_id, article_data, auth_token
+):
+    """Control characters forbidden by XML 1.0 are rejected with 422."""
+    from core.schemas.validation import validate_xml_text
+
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    invalid_chars = ("\x01", "\x07", "\x0b", "\x0c", "\x1f", "\ufffe", "\uffff")
+
+    for invalid in invalid_chars:
+        for field in ("title", "content"):
+            response = await async_client.post(
+                BASE_URL,
+                json={
+                    **article_data,
+                    "user_id": test_user_id,
+                    field: f"Valid prefix {invalid} suffix",
+                },
+                headers=headers,
+            )
+            assert response.status_code == 422, (
+                field,
+                repr(invalid),
+                response.text,
+            )
+
+        tag_response = await async_client.post(
+            BASE_URL,
+            json={
+                **article_data,
+                "user_id": test_user_id,
+                "tags": [f"bad{invalid}tag"],
+            },
+            headers=headers,
+        )
+        assert tag_response.status_code == 422, (repr(invalid), tag_response.text)
+
+    article_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, article_data, auth_token
+    )
+    for invalid in invalid_chars:
+        for field in ("title", "content"):
+            patch_response = await async_client.patch(
+                f"{BASE_URL}{article_id}",
+                json={field: f"Updated {invalid} value"},
+                headers=headers,
+            )
+            assert patch_response.status_code == 422, (
+                field,
+                repr(invalid),
+                patch_response.text,
+            )
+        tag_patch = await async_client.patch(
+            f"{BASE_URL}{article_id}",
+            json={"tags": [f"bad{invalid}tag"]},
+            headers=headers,
+        )
+        assert tag_patch.status_code == 422, (repr(invalid), tag_patch.text)
+
+    # Surrogates are rejected by the shared helper as well.
+    for surrogate in ("\ud800", "\udfff"):
+        with pytest.raises(ValueError):
+            validate_xml_text(f"text{surrogate}", "Test")
+
+
+@pytest.mark.asyncio
+async def test_article_inputs_accept_xml_valid_whitespace_and_unicode(
+    async_client, test_user_id, article_data, auth_token
+):
+    """Tab/newline/carriage return and Unicode/emoji remain valid."""
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    suffix = uuid4().hex[:8]
+    title = f"Tab\tNewline\nCarriage\rEmoji 🚀 {suffix}"
+    content = f"Body\twith\nwhitespace\rand 🎉 emoji {suffix}."
+    tags = [f"emoji-🚀-{suffix}", f"line\tbreak-{suffix}"]
+
+    created = await async_client.post(
+        BASE_URL,
+        json={
+            **article_data,
+            "user_id": test_user_id,
+            "title": title,
+            "content": content,
+            "tags": tags,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    created_data = created.json()
+    assert created_data["title"] == title
+    assert created_data["content"] == content
+    assert [tag["name"] for tag in created_data["tags"]] == [
+        tag.lower() for tag in tags
+    ]
+
+    updated_title = f"Updated\tTitle\nWith\rUnicode 🚀 {suffix}"
+    patched = await async_client.patch(
+        f"{BASE_URL}{created_data['id']}",
+        json={"title": updated_title, "tags": tags},
+        headers=headers,
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["title"] == updated_title
+    assert [tag["name"] for tag in patched.json()["tags"]] == [
+        tag.lower() for tag in tags
+    ]

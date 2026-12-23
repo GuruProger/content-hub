@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
 from core.models import Article, db_helper
-from core.schemas.validation import TAG_MAX_LENGTH
+from core.schemas.validation import TAG_MAX_LENGTH, sanitize_xml_text
 from crud import articles as articles_crud
 
 router = APIRouter(tags=["Feed"])
@@ -72,16 +72,18 @@ def render_rss(
     """Serialize published articles as an RSS 2.0 document."""
     rss = ET.Element("rss", {"version": "2.0"})
     channel = ET.SubElement(rss, "channel")
-    ET.SubElement(channel, "title").text = FEED_TITLE
-    ET.SubElement(channel, "link").text = site_url
-    ET.SubElement(channel, "description").text = FEED_DESCRIPTION
+    ET.SubElement(channel, "title").text = sanitize_xml_text(FEED_TITLE)
+    ET.SubElement(channel, "link").text = sanitize_xml_text(site_url)
+    ET.SubElement(channel, "description").text = sanitize_xml_text(
+        FEED_DESCRIPTION
+    )
     ET.SubElement(channel, "language").text = FEED_LANGUAGE
     ET.SubElement(channel, "lastBuildDate").text = format_rfc822(last_build)
     ET.SubElement(
         channel,
         f"{{{ATOM_NAMESPACE}}}link",
         {
-            "href": self_url,
+            "href": sanitize_xml_text(self_url),
             "rel": "self",
             "type": "application/rss+xml",
         },
@@ -90,18 +92,22 @@ def render_rss(
     for article in articles:
         item = ET.SubElement(channel, "item")
         link = article_link(site_url, article.id)
-        ET.SubElement(item, "title").text = article.title
-        ET.SubElement(item, "link").text = link
-        ET.SubElement(item, "guid", {"isPermaLink": "true"}).text = link
+        ET.SubElement(item, "title").text = sanitize_xml_text(article.title)
+        ET.SubElement(item, "link").text = sanitize_xml_text(link)
+        ET.SubElement(item, "guid", {"isPermaLink": "true"}).text = (
+            sanitize_xml_text(link)
+        )
         ET.SubElement(item, "pubDate").text = format_rfc822(article.created_at)
         ET.SubElement(item, f"{{{DC_NAMESPACE}}}creator").text = (
-            article.author.username
+            sanitize_xml_text(article.author.username)
         )
         for tag_name in sorted(
             article_tag.tag.name for article_tag in article.article_tags
         ):
-            ET.SubElement(item, "category").text = tag_name
-        ET.SubElement(item, "description").text = build_excerpt(article.content)
+            ET.SubElement(item, "category").text = sanitize_xml_text(tag_name)
+        ET.SubElement(item, "description").text = sanitize_xml_text(
+            build_excerpt(article.content)
+        )
 
     return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
 

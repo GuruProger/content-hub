@@ -20,6 +20,43 @@ TAG_MIN_LENGTH = 1
 TAG_MAX_LENGTH = 50
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _is_xml_10_char(char: str) -> bool:
+    """Return True when ``char`` is allowed in an XML 1.0 document."""
+    code = ord(char)
+    return (
+        code in (0x9, 0xA, 0xD)
+        or 0x20 <= code <= 0xD7FF
+        or 0xE000 <= code <= 0xFFFD
+        or 0x10000 <= code <= 0x10FFFF
+    )
+
+
+def contains_invalid_xml_char(value: str) -> bool:
+    """Return True when ``value`` contains characters forbidden by XML 1.0.
+
+    XML 1.0 forbids C0 control characters except tab (U+0009), line feed
+    (U+000A), and carriage return (U+000D), as well as U+FFFE, U+FFFF, and
+    UTF-16 surrogate code points.
+    """
+    return any(not _is_xml_10_char(char) for char in value)
+
+
+def sanitize_xml_text(value: str) -> str:
+    """Remove characters that cannot be represented in XML 1.0."""
+    if not contains_invalid_xml_char(value):
+        return value
+    return "".join(char for char in value if _is_xml_10_char(char))
+
+
+def validate_xml_text(value: str, field_name: str = "Text") -> str:
+    """Reject XML-invalid characters in text (raises ``ValueError``)."""
+    if contains_invalid_xml_char(value):
+        raise ValueError(
+            f"{field_name} contains characters that are invalid in XML"
+        )
+    return value
 RESERVED_USERNAMES = frozenset({"dev"})
 RESERVED_USERNAME_PREFIXES = ("deleted_",)
 

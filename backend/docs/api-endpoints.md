@@ -105,7 +105,7 @@ All list endpoints return a page envelope:
 | `409` | Duplicate username/email on `POST /jwt/register/` (`Username or email already exists.`) or `PATCH /api/v1/users/{user_id}` (`{"loc": "username" \| "email", "msg": "..."}`); status change for a deleted user (`Cannot change status of deleted user`) |
 | `413` | Uploaded avatar file exceeds 5 MB before processing |
 | `415` | Avatar has an unsupported/corrupt image format or cannot be decoded as an image |
-| `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; explicit `null` in article `PATCH`; whitespace-only article `title`/`content`; whitespace-only comment `content` or NUL bytes; invalid username characters or reserved username `dev`/`deleted_*`; password over 72 UTF-8 bytes; out-of-range lengths; `offset` above `1,000,000` on article lists; invalid date format) |
+| `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; explicit `null` in article `PATCH`; whitespace-only article `title`/`content`; XML-invalid control characters — C0 controls other than tab/newline/carriage return, `U+FFFE`, `U+FFFF`, and surrogates — in article `title`/`content`/tags; whitespace-only comment `content` or NUL bytes; invalid username characters or reserved username `dev`/`deleted_*`; password over 72 UTF-8 bytes; out-of-range lengths; `offset` above `1,000,000` on article lists; invalid date format) |
 | `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}`; article CRUD maps database failures to `{"detail": "Database error"}` and unhandled failures to `{"detail": "Internal server error"}`. Internal exception details are never returned. |
 
 Standard validation errors use FastAPI's `{"detail": [...]}` format. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
@@ -139,7 +139,7 @@ Public liveness/readiness check. Does not require authentication and does not in
 
 ### GET `/feed.xml`
 
-Public RSS 2.0 feed of published articles, newest first by `created_at` then `id` descending. Does not require authentication and never includes drafts, even when a valid `Authorization` header is sent. Responses carry `Content-Type: application/rss+xml; charset=utf-8` and `Cache-Control: public, max-age=300`.
+Public RSS 2.0 feed of published articles, newest first by `created_at` then `id` descending. Does not require authentication and never includes drafts, even when a valid `Authorization` header is sent. Responses carry `Content-Type: application/rss+xml; charset=utf-8` and `Cache-Control: public, max-age=300`. Article text, tag names, and other XML text are sanitized by dropping XML 1.0-invalid characters from legacy rows so the document always stays well-formed.
 
 **Query parameters**
 
@@ -172,7 +172,7 @@ Public RSS 2.0 feed of published articles, newest first by `created_at` then `id
 | `category` | One element per article tag (sorted by name) |
 | `description` | Plain-text excerpt of the article content: markdown heading/quote markers and code fences removed, whitespace collapsed, truncated to 280 characters with `…` |
 
-XML special characters (`&`, `<`, `>`, quotes) are escaped by the serializer. Invalid query parameters return `422`; other HTTP methods return `405`.
+XML special characters (`&`, `<`, `>`, quotes) are escaped by the serializer, and characters forbidden by XML 1.0 (C0 controls other than tab/newline/carriage return, `U+FFFE`, `U+FFFF`, surrogates) are dropped from legacy article/tag text before serialization. Invalid query parameters return `422`; other HTTP methods return `405`.
 
 ```xml
 <?xml version='1.0' encoding='utf-8'?>
@@ -621,9 +621,9 @@ Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`r
 - `author`, `like_count`, `comment_count`, `is_liked`, and `is_saved` are present on every article response, including create and update. Tag and author loading, like and comment counts, and bookmark flags are batched/eager-loaded rather than lazy-loaded per article.
 - `rating` is independent of article likes and `like_count`; it is not computed from likes.
 - Client-supplied `rating` is ignored on create/update via the request schemas.
-- Tag rules on create/update: each tag is stripped and lowercased; empty/whitespace-only tags are rejected (`400 Validation error`); names longer than 50 characters are rejected (`400 Validation error`); duplicates are removed preserving first-occurrence order; at most 20 unique tags are allowed. Tag order is persisted (`article_tag.position`) and returned in the same order on all article responses.
+- Tag rules on create/update: each tag is stripped and lowercased; empty/whitespace-only tags are rejected (`400 Validation error`); names longer than 50 characters are rejected (`400 Validation error`); duplicates are removed preserving first-occurrence order; at most 20 unique tags are allowed. Tag names containing XML-invalid control characters (C0 controls other than tab/newline/carriage return, `U+FFFE`, `U+FFFF`, surrogates) are rejected with `422`. Tag order is persisted (`article_tag.position`) and returned in the same order on all article responses.
 - `POST` creates any missing tag rows using an upsert (`INSERT ... ON CONFLICT DO NOTHING`, then re-select), which is safe for concurrent creation of the same tag. `PATCH` with `tags` replaces the article's tag links, preserves/reorders the order of existing and newly attached tags to match the supplied list, and deletes any detached tag rows that became unused (single scoped `DELETE ... WHERE NOT EXISTS` over the detached ids). `DELETE` also deletes tag rows detached by that article if they became unused.
-- `PATCH` rejects explicit `null` for `title`, `content`, `is_published`, and `tags` with `422`; omitted fields are unchanged. `title` and `content` that are empty or whitespace-only are rejected with `422` on create and `PATCH`; supplied text is stored verbatim (it is not stripped).
+- `PATCH` rejects explicit `null` for `title`, `content`, `is_published`, and `tags` with `422`; omitted fields are unchanged. `title` and `content` that are empty or whitespace-only, or that contain XML-invalid control characters, are rejected with `422` on create and `PATCH`; supplied text is stored verbatim (it is not stripped), while tab, newline, carriage return, and Unicode/emoji characters remain valid.
 - Article CRUD maps `ValueError` to `400 Validation error`, `IntegrityError` to `400 Database integrity error`, other `SQLAlchemyError` to `500 Database error`, and unexpected exceptions to `500 Internal server error`.
 
 ### POST `/api/v1/articles/`
@@ -636,11 +636,11 @@ Creates an article as the authenticated user.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `title` | string | yes | 1–255 characters; whitespace-only values are rejected (`422`); stored verbatim |
-| `content` | string | yes | 1–100000 characters; whitespace-only values are rejected (`422`); stored verbatim |
+| `title` | string | yes | 1–255 characters; whitespace-only values and XML-invalid control characters are rejected (`422`); stored verbatim |
+| `content` | string | yes | 1–100000 characters; whitespace-only values and XML-invalid control characters are rejected (`422`); stored verbatim |
 | `user_id` | integer | yes | Author ID (must be the authenticated user) |
 | `is_published` | boolean | no | Default `false` |
-| `tags` | string[] | no | Default `[]`; normalized, deduplicated, max 20 unique names, each non-empty and ≤50 characters; order is persisted |
+| `tags` | string[] | no | Default `[]`; normalized, deduplicated, max 20 unique names, each non-empty and ≤50 characters; XML-invalid control characters return `422`; order is persisted |
 
 **Responses**
 
@@ -650,7 +650,7 @@ Creates an article as the authenticated user.
 | `400` | Tag validation error (`Validation error`) or database integrity error |
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` or `Not authenticated` (authentication errors) |
-| `422` | Validation error (title/content blanks, bounds, or types; tags types) |
+| `422` | Validation error (title/content blanks or XML-invalid control characters, bounds, or types; tags types or XML-invalid tag characters) |
 | `500` | `Database error` / `Internal server error` |
 
 ### GET `/api/v1/articles/suggested/`
@@ -839,10 +839,10 @@ Partially updates an article. Only the author may update it.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `title` | string | 1–255 characters; whitespace-only values are rejected (`422`); stored verbatim |
-| `content` | string | 1–100000 characters; whitespace-only values are rejected (`422`); stored verbatim |
+| `title` | string | 1–255 characters; whitespace-only values and XML-invalid control characters are rejected (`422`); stored verbatim |
+| `content` | string | 1–100000 characters; whitespace-only values and XML-invalid control characters are rejected (`422`); stored verbatim |
 | `is_published` | boolean | New publication status |
-| `tags` | string[] | Replacement tag list (normalized, deduplicated, max 20; `[]` clears tags); persisted order follows this list and can reorder existing tags |
+| `tags` | string[] | Replacement tag list (normalized, deduplicated, max 20; `[]` clears tags; XML-invalid tag characters return `422`; persisted order follows this list and can reorder existing tags) |
 
 Explicit `null` for `title`, `content`, `is_published`, or `tags` returns `422` (`Field cannot be null`). `rating` and `user_id` are not accepted schema fields and client-supplied values are ignored.
 
@@ -855,7 +855,7 @@ Explicit `null` for `title`, `content`, `is_published`, or `tags` returns `422` 
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` or `Not authenticated` |
 | `404` | `Article not found` |
-| `422` | Validation error (including explicit `null`, whitespace-only `title`/`content`, bounds, or wrong types) |
+| `422` | Validation error (including explicit `null`, whitespace-only or XML-invalid `title`/`content`, XML-invalid tags, bounds, or wrong types) |
 | `500` | `Database error` / `Internal server error` |
 
 ### DELETE `/api/v1/articles/{article_id}`
