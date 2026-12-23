@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Article, BookmarkOut, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { buildTableOfContents } from "~/utils/article";
 import { reconcileSaveError } from "~/utils/bookmarks";
 import { formatDate, readingTime, relativeTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
@@ -56,6 +57,9 @@ const authorName = computed(
 const authorBio = computed(() => author.value?.bio || "");
 
 const tagNames = computed(() => (article.value?.tags || []).map((tag) => tag.name));
+const tableOfContents = computed(() =>
+  article.value ? buildTableOfContents(article.value.content || "") : [],
+);
 
 const kicker = computed(() => {
   const tag = tagNames.value[0];
@@ -445,6 +449,16 @@ watch(
 
       <div class="article-layout">
         <aside class="article-rail article-rail-left" aria-label="Story details">
+          <div v-if="tableOfContents.length >= 2" class="rail-block toc-block">
+            <span class="rail-label">In this story</span>
+            <nav aria-label="Table of contents">
+              <ol class="toc-nav">
+                <li v-for="entry in tableOfContents" :key="entry.id">
+                  <a :href="`#${entry.id}`">{{ entry.text }}</a>
+                </li>
+              </ol>
+            </nav>
+          </div>
           <div class="rail-block">
             <span class="rail-label">Published</span>
             <div class="rail-value">{{ formatDate(article.created_at) }}</div>

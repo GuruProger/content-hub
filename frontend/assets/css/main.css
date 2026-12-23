@@ -1587,6 +1587,31 @@ main#main-content:focus {
   overflow-wrap: anywhere;
 }
 
+.toc-nav {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 10px;
+  border-left: 1px solid var(--hairline);
+  display: grid;
+  gap: 6px;
+}
+
+.toc-nav a {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+  transition: color 0.15s ease;
+}
+
+.toc-nav a:hover {
+  color: var(--red);
+}
+
+.prose h2 {
+  scroll-margin-top: 24px;
+}
+
 .rail-stats {
   display: grid;
   gap: 12px;

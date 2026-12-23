@@ -4,6 +4,46 @@ export type ArticleBlock =
   | { type: "quote"; text: string }
   | { type: "code"; text: string; lang: string };
 
+export interface TableOfContentsEntry {
+  id: string;
+  text: string;
+  blockIndex: number;
+}
+
+/** Turn heading text into a stable, URL-safe anchor id. */
+export function slugifyHeading(text: string): string {
+  const slug = (text || "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "section";
+}
+
+/**
+ * Collect heading anchors for an article body. Duplicate headings get a
+ * deterministic `-2`, `-3`, … suffix so every table-of-contents link has a
+ * unique target matching the rendered `ArticleBody` headings.
+ */
+export function buildTableOfContents(
+  content: string | null | undefined,
+  blocks: ArticleBlock[] = parseArticleContent(content),
+): TableOfContentsEntry[] {
+  const used = new Map<string, number>();
+  const entries: TableOfContentsEntry[] = [];
+  blocks.forEach((block, blockIndex) => {
+    if (block.type !== "heading") return;
+    const base = slugifyHeading(block.text);
+    const count = used.get(base) || 0;
+    used.set(base, count + 1);
+    const id = count === 0 ? base : `${base}-${count + 1}`;
+    entries.push({ id, text: block.text, blockIndex });
+  });
+  return entries;
+}
+
 /**
  * Safe, dependency-free block parser for article bodies.
  * Supports blank-line paragraphs, `## headings`, `> quotes` and ``` fenced code.

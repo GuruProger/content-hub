@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseArticleContent } from "./article";
+import { buildTableOfContents, parseArticleContent, slugifyHeading } from "./article";
 
 describe("parseArticleContent", () => {
   it("splits paragraphs on blank lines", () => {
@@ -32,5 +32,56 @@ describe("parseArticleContent", () => {
   it("returns no blocks for empty input", () => {
     expect(parseArticleContent("")).toEqual([]);
     expect(parseArticleContent(null)).toEqual([]);
+  });
+});
+
+describe("slugifyHeading", () => {
+  it("normalizes punctuation, case and whitespace", () => {
+    expect(slugifyHeading("  Where We Started  ")).toBe("where-we-started");
+    expect(slugifyHeading("Q&A: Rust + Python!")).toBe("qa-rust-python");
+    expect(slugifyHeading("!!!")).toBe("section");
+    expect(slugifyHeading("Привет мир")).toBe("привет-мир");
+  });
+});
+
+describe("buildTableOfContents", () => {
+  const content = [
+    "# Intro",
+    "",
+    "Body text.",
+    "",
+    "## Setup & Config",
+    "",
+    "> quote",
+    "",
+    "## Setup & Config",
+    "",
+    "```python",
+    "## not a heading",
+    "```",
+    "",
+    "### Summary",
+  ].join("\n");
+
+  it("collects headings with block indexes and unique ids", () => {
+    const blocks = parseArticleContent(content);
+    const toc = buildTableOfContents(content, blocks);
+    expect(toc).toEqual([
+      { id: "intro", text: "Intro", blockIndex: 0 },
+      { id: "setup-config", text: "Setup & Config", blockIndex: 2 },
+      { id: "setup-config-2", text: "Setup & Config", blockIndex: 4 },
+      { id: "summary", text: "Summary", blockIndex: 6 },
+    ]);
+    for (const entry of toc) {
+      const block = blocks[entry.blockIndex];
+      expect(block?.type).toBe("heading");
+      expect(block?.text).toBe(entry.text);
+    }
+  });
+
+  it("returns an empty list when there are no headings", () => {
+    expect(buildTableOfContents("Just text.\n\nAnother paragraph.")).toEqual([]);
+    expect(buildTableOfContents("")).toEqual([]);
+    expect(buildTableOfContents(null)).toEqual([]);
   });
 });
