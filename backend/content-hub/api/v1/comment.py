@@ -10,6 +10,7 @@ from api.auth.auth_config import (
 from core.models import Comment, User, db_helper
 from core.schemas.comment import CommentCreate, CommentOut, CommentUpdate
 from core.schemas.pagination import Page
+from core.schemas.validation import contains_nul_byte
 from crud.comment import (
     CommentManager,
     attach_comment_article_titles,
@@ -40,7 +41,7 @@ def _validate_comment_content(content: str) -> None:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Comment content must not be blank",
         )
-    if "\x00" in content:
+    if contains_nul_byte(content):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Comment content must not contain null characters",

@@ -1440,3 +1440,51 @@ async def test_article_inputs_accept_xml_valid_whitespace_and_unicode(
     assert [tag["name"] for tag in patched.json()["tags"]] == [
         tag.lower() for tag in tags
     ]
+
+
+@pytest.mark.asyncio
+async def test_article_inputs_reject_nul_bytes(
+    async_client, test_user_id, article_data, auth_token
+):
+    """NUL bytes in title, content, or tag names are rejected with 422."""
+    headers = {"Authorization": f"Bearer {auth_token}"}
+    for field in ("title", "content"):
+        response = await async_client.post(
+            BASE_URL,
+            json={
+                **article_data,
+                "user_id": test_user_id,
+                field: f"bad\x00{field}",
+            },
+            headers=headers,
+        )
+        assert response.status_code == 422, (field, response.text)
+
+    tag_response = await async_client.post(
+        BASE_URL,
+        json={
+            **article_data,
+            "user_id": test_user_id,
+            "tags": ["bad\x00tag"],
+        },
+        headers=headers,
+    )
+    assert tag_response.status_code == 422, tag_response.text
+
+    article_id = await TestArticleAPI._create_article(
+        async_client, test_user_id, article_data, auth_token
+    )
+    for field in ("title", "content"):
+        patch_response = await async_client.patch(
+            f"{BASE_URL}{article_id}",
+            json={field: f"bad\x00{field}"},
+            headers=headers,
+        )
+        assert patch_response.status_code == 422, (field, patch_response.text)
+
+    tag_patch = await async_client.patch(
+        f"{BASE_URL}{article_id}",
+        json={"tags": ["bad\x00tag"]},
+        headers=headers,
+    )
+    assert tag_patch.status_code == 422, tag_patch.text

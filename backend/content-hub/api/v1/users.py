@@ -27,6 +27,7 @@ from core.schemas.validation import (
     PASSWORD_MIN_LENGTH,
     USERNAME_MAX_LENGTH,
     USERNAME_MIN_LENGTH,
+    contains_nul_byte,
 )
 from crud import users as users_crud
 
@@ -45,6 +46,11 @@ async def list_writers_endpoint(
     session: AsyncSession = Depends(db_helper.session_getter),
 ) -> Page[WriterSummarySchema]:
     """Return public active writers with published story counts."""
+    if q is not None and contains_nul_byte(q):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Query parameter q must not contain NUL bytes",
+        )
     search = q.strip() if q and q.strip() else None
     items, total = await users_crud.get_writers_page(
         session=session,

@@ -57,6 +57,18 @@ def validate_xml_text(value: str, field_name: str = "Text") -> str:
             f"{field_name} contains characters that are invalid in XML"
         )
     return value
+
+
+def contains_nul_byte(value: str) -> bool:
+    """Return True when ``value`` contains a NUL (U+0000) character."""
+    return "\x00" in value
+
+
+def validate_no_nul(value: str, field_name: str = "Value") -> str:
+    """Reject strings containing a NUL byte (raises ``ValueError``)."""
+    if contains_nul_byte(value):
+        raise ValueError(f"{field_name} must not contain NUL bytes")
+    return value
 RESERVED_USERNAMES = frozenset({"dev"})
 RESERVED_USERNAME_PREFIXES = ("deleted_",)
 

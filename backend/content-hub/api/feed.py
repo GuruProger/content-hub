@@ -3,12 +3,16 @@ from datetime import datetime, timezone
 from email.utils import format_datetime
 from typing import Optional, Sequence
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import settings
 from core.models import Article, db_helper
-from core.schemas.validation import TAG_MAX_LENGTH, sanitize_xml_text
+from core.schemas.validation import (
+    TAG_MAX_LENGTH,
+    contains_nul_byte,
+    sanitize_xml_text,
+)
 from crud import articles as articles_crud
 
 router = APIRouter(tags=["Feed"])
@@ -121,6 +125,11 @@ async def rss_feed_endpoint(
     session: AsyncSession = Depends(db_helper.session_getter),
 ) -> Response:
     """Public RSS 2.0 feed of published articles, newest first."""
+    if tag is not None and contains_nul_byte(tag):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Query parameter tag must not contain NUL bytes",
+        )
     tag_name = tag.strip().lower() if tag else None
     articles, _ = await articles_crud.get_suggested_articles_page(
         session=session,

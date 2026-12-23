@@ -16,6 +16,7 @@ from core.schemas.article import (
     ArticleUpdateSchema,
 )
 from core.schemas.pagination import Page
+from core.schemas.validation import contains_nul_byte
 from crud import articles as articles_crud
 
 router = APIRouter(tags=["Articles"])
@@ -93,6 +94,18 @@ async def get_suggested_articles_endpoint(
     current_user: User | None = Depends(get_current_auth_user_optional),
 ):
     """Get a page of published articles with optional filters."""
+    if q is not None and contains_nul_byte(q):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Query parameter q must not contain NUL bytes",
+        )
+    for tag_filter in tags or []:
+        if contains_nul_byte(tag_filter):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Query parameter tags must not contain NUL bytes",
+            )
+
     parsed_start_date = None
     parsed_end_date = None
 

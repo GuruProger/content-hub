@@ -6,7 +6,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import Article, ArticleTag, Tag
-from core.schemas.validation import TAG_MAX_LENGTH, contains_invalid_xml_char
+from core.schemas.validation import (
+    TAG_MAX_LENGTH,
+    contains_invalid_xml_char,
+    contains_nul_byte,
+)
 
 
 def validate_tags(tags: List[str], max_tags: int) -> list[str]:
@@ -17,6 +21,11 @@ def validate_tags(tags: List[str], max_tags: int) -> list[str]:
         name = tag.strip().lower()
         if not name:
             raise ValueError("Empty tags are not allowed")
+        if contains_nul_byte(name):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Tag name must not contain NUL bytes",
+            )
         if contains_invalid_xml_char(name):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

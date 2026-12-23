@@ -43,3 +43,19 @@ async def test_int_converter_routes_return_404(async_client, url):
     """Routes declared with `:int` never match a non-integer segment."""
     response = await async_client.get(url)
     assert response.status_code == 404, response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"{ARTICLES_URL}/suggested/?q=bad%00query",
+        f"{ARTICLES_URL}/suggested/?tags=bad%00tag",
+        "/feed.xml?tag=bad%00tag",
+        f"{USERS_URL}/?q=bad%00writer",
+    ],
+)
+async def test_query_filters_reject_percent_encoded_nul_bytes(async_client, url):
+    """NUL bytes in query filters return 422 instead of a database error."""
+    response = await async_client.get(url)
+    assert response.status_code == 422, (url, response.text)

@@ -10,6 +10,7 @@ from core.schemas.validation import (
     ARTICLE_TITLE_MAX_LENGTH,
     ARTICLE_TITLE_MIN_LENGTH,
     TAG_MAX_LENGTH,
+    validate_no_nul,
     validate_xml_text,
 )
 
@@ -73,6 +74,7 @@ class ArticleCreateSchema(ArticleBaseSchema):
     def reject_blank_text(cls, value: str) -> str:
         """Reject blank title/content or text invalid in XML."""
         _reject_blank_text(value)
+        validate_no_nul(value, "Article text")
         return validate_xml_text(value, "Article text")
 
 
@@ -104,6 +106,7 @@ class ArticleUpdateSchema(BaseModel, ConfigMixin):
     def reject_blank_text(cls, value: str) -> str:
         """Reject blank title/content or text invalid in XML."""
         _reject_blank_text(value)
+        validate_no_nul(value, "Article text")
         return validate_xml_text(value, "Article text")
 
 
