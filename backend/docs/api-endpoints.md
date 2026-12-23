@@ -11,6 +11,7 @@ Base URL for local development: `http://127.0.0.1:8000`
 | Comments | `/api/v1/comments` |
 | Article likes | `/api/v1/like_articles` |
 | Comment likes | `/api/v1/like_comments` |
+| Tags | `/api/v1/tags` |
 
 Request/response bodies are JSON unless a section says otherwise. Timestamps are ISO 8601. Path parameters annotated as integers return `422` when they do not parse as integers (for example `/api/v1/users/abc`); routes with an `int` path converter return `404` when a non-numeric segment does not match the route.
 
@@ -508,9 +509,10 @@ Returns a page of **published** articles only (`is_published = true`). Optional 
 |-----------|------|---------|-------------|
 | `limit` | integer | `20` | 1–100 |
 | `offset` | integer | `0` | `>= 0` and `<= 1,000,000` (larger values return `422`) |
-| `sort_by` | string | `created_at` | `created_at`, `updated_at`, or `rating` |
+| `sort_by` | string | `created_at` | `created_at`, `updated_at`, `rating`, or `like_count` |
 | `order` | string | `desc` | `asc` or `desc` |
 | `tags` | string[] | none | Repeat parameter (`?tags=python&tags=fastapi`); article must have all listed tags |
+| `q` | string | none | Case-insensitive search in `title` and `content` (max 200 characters); wildcard characters `%`, `_`, and `\` match literally; blank values are ignored |
 | `start_date` | string | none | `yyyy-mm-dd`; includes articles created on/after `00:00:00` |
 | `end_date` | string | none | `yyyy-mm-dd`; inclusive day boundary — matches `created_at < end_date + 1 day`, so timestamps through `23:59:59.999999` are included |
 | `user_id` | integer | none | Filter by author ID |
@@ -565,7 +567,7 @@ Returns a page of a user's articles. Optional authentication. Each item is an `A
 | Owner (`viewer.id == user_id`) | All articles (published + drafts) | Published only | Drafts only |
 | Another user or anonymous | Published only | Published only | `403 {"detail": "No access."}` |
 
-**Query parameters:** `published` (boolean, optional), plus `limit` (`1`–`100`, default `20`), `offset` (`0`–`1,000,000`, default `0`; values above return `422`), `sort_by` (`created_at`/`updated_at`/`rating`, default `created_at`), `order` (`asc`/`desc`, default `desc`).
+**Query parameters:** `published` (boolean, optional), plus `limit` (`1`–`100`, default `20`), `offset` (`0`–`1,000,000`, default `0`; values above return `422`), `sort_by` (`created_at`/`updated_at`/`rating`/`like_count`, default `created_at`), `order` (`asc`/`desc`, default `desc`).
 
 **Responses**
 
@@ -940,6 +942,48 @@ Optional authentication. Lists likes created by a user on comments attached to v
 ```
 
 ---
+
+## Tags API
+
+Prefix: `/api/v1/tags`
+
+### `TagSummarySchema`
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | Tag ID |
+| `name` | string | Stored tag name |
+| `article_count` | integer | Number of published articles attached to the tag |
+
+### GET `/api/v1/tags/`
+
+Anonymous. Returns tags attached to at least one **published** article (tags used only by drafts are omitted), ordered by `article_count` descending, then `name` ascending.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `limit` | integer | `20` | 1–100 |
+| `offset` | integer | `0` | `>= 0` and `<= 1,000,000` |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | `Page[TagSummarySchema]` |
+| `422` | Invalid pagination parameters |
+
+```json
+{
+  "items": [
+    {"id": 2, "name": "python", "article_count": 12},
+    {"id": 5, "name": "fastapi", "article_count": 8}
+  ],
+  "total": 2,
+  "limit": 20,
+  "offset": 0
+}
+```
 
 ## CORS and Environment Configuration
 
