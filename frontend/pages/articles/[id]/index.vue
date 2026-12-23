@@ -1,0 +1,548 @@
+<script setup lang="ts">
+import type { Article, CommentOut, Page, UserPublic } from "~/types/api";
+import { errorMessage, isApiError } from "~/utils/api-error";
+import { formatDate, readingTime, relativeTime } from "~/utils/format";
+
+const route = useRoute();
+const api = useApi();
+const auth = useAuth();
+
+const COMMENTS_LIMIT = 20;
+
+const article = ref<Article | null>(null);
+const author = ref<UserPublic | null>(null);
+const loading = ref(true);
+const errorStatus = ref(0);
+const errorText = ref("");
+
+const comments = ref<CommentOut[]>([]);
+const commentsTotal = ref(0);
+const commentsLoading = ref(false);
+const commentsError = ref("");
+const commentsLoaded = ref(false);
+
+const likeBusy = ref(false);
+const likeError = ref("");
+
+const newComment = ref("");
+const commentSubmitting = ref(false);
+const commentFormError = ref("");
+
+const showDeleteDialog = ref(false);
+const deletingArticle = ref(false);
+const deleteError = ref("");
+
+const articleId = computed(() => {
+  const raw = Number(route.params.id);
+  return Number.isInteger(raw) && raw > 0 ? raw : 0;
+});
+
+const isOwner = computed(
+  () => Boolean(article.value && auth.user.value && article.value.user_id === auth.user.value.id),
+);
+
+const authorName = computed(
+  () => author.value?.username || article.value?.author?.username || "Unknown",
+);
+
+const authorBio = computed(() => author.value?.bio || "");
+
+const tagNames = computed(() => (article.value?.tags || []).map((tag) => tag.name));
+
+const kicker = computed(() => {
+  const tag = tagNames.value[0];
+  return tag ? `Editorial · ${tag}` : "Editorial";
+});
+
+const readLabel = computed(() => readingTime(article.value?.content || ""));
+
+const hasMoreComments = computed(() => comments.value.length < commentsTotal.value);
+
+useHead({
+  title: computed(() => (article.value ? `${article.value.title} — Content Hub` : "Story — Content Hub")),
+});
+
+async function requireAuth() {
+  if (auth.isAuthenticated.value) return true;
+  await navigateTo({ path: "/login", query: { redirect: route.fullPath } });
+  return false;
+}
+
+async function loadAuthor(userId: number) {
+  try {
+    author.value = await api.get<UserPublic>(`/api/v1/users/${userId}`, { auth: false });
+  } catch {
+    author.value = null;
+  }
+}
+
+async function loadComments(reset = true) {
+  if (!articleId.value) return;
+  commentsLoading.value = true;
+  commentsError.value = "";
+  try {
+    const response = await api.get<Page<CommentOut>>(
+      `/api/v1/comments/article/${articleId.value}`,
+      {
+        query: {
+          limit: COMMENTS_LIMIT,
+          offset: reset ? 0 : comments.value.length,
+          sort_by: "created_at",
+          order: "asc",
+        },
+      },
+    );
+    comments.value = reset ? response.items : [...comments.value, ...response.items];
+    commentsTotal.value = response.total;
+    commentsLoaded.value = true;
+  } catch (error) {
+    commentsError.value = errorMessage(error);
+  } finally {
+    commentsLoading.value = false;
+  }
+}
+
+async function loadArticle() {
+  loading.value = true;
+  errorStatus.value = 0;
+  errorText.value = "";
+  article.value = null;
+  author.value = null;
+  comments.value = [];
+  commentsTotal.value = 0;
+  commentsLoaded.value = false;
+
+  if (!articleId.value) {
+    errorStatus.value = 404;
+    errorText.value = "Article not found.";
+    loading.value = false;
+    return;
+  }
+
+  try {
+    const loaded = await api.get<Article>(`/api/v1/articles/${articleId.value}`);
+    article.value = loaded;
+    loading.value = false;
+    void loadAuthor(loaded.user_id);
+    await loadComments(true);
+  } catch (error) {
+    if (isApiError(error)) {
+      errorStatus.value = error.status;
+      errorText.value = error.message;
+    } else {
+      errorText.value = errorMessage(error);
+    }
+    loading.value = false;
+  }
+}
+
+async function toggleArticleLike() {
+  if (!article.value) return;
+  if (!(await requireAuth())) return;
+  const uid = auth.user.value?.id;
+  if (!uid || likeBusy.value) return;
+  const target = article.value;
+  likeBusy.value = true;
+  likeError.value = "";
+  try {
+    if (target.is_liked) {
+      try {
+        await api.del(`/api/v1/like_articles/${target.id}/${uid}`);
+        target.is_liked = false;
+        target.like_count = Math.max(0, target.like_count - 1);
+      } catch (error) {
+        if (isApiError(error) && error.status === 404) {
+          target.is_liked = false;
+        } else {
+          throw error;
+        }
+      }
+    } else {
+      try {
+        await api.post("/api/v1/like_articles/", { article_id: target.id, user_id: uid });
+        target.is_liked = true;
+        target.like_count += 1;
+      } catch (error) {
+        if (isApiError(error) && error.status === 400 && /already exists/i.test(error.message)) {
+          target.is_liked = true;
+        } else {
+          throw error;
+        }
+      }
+    }
+  } catch (error) {
+    likeError.value = errorMessage(error);
+  } finally {
+    likeBusy.value = false;
+  }
+}
+
+async function toggleCommentLike(comment: CommentOut) {
+  if (!(await requireAuth())) return;
+  const uid = auth.user.value?.id;
+  if (!uid) return;
+  try {
+    if (comment.is_liked) {
+      try {
+        await api.del(`/api/v1/like_comments/${comment.id}/${uid}`);
+        comment.is_liked = false;
+        comment.like_count = Math.max(0, comment.like_count - 1);
+      } catch (error) {
+        if (isApiError(error) && error.status === 404) {
+          comment.is_liked = false;
+        } else {
+          throw error;
+        }
+      }
+    } else {
+      try {
+        await api.post("/api/v1/like_comments/", { comment_id: comment.id, user_id: uid });
+        comment.is_liked = true;
+        comment.like_count += 1;
+      } catch (error) {
+        if (isApiError(error) && error.status === 400 && /already exists/i.test(error.message)) {
+          comment.is_liked = true;
+        } else {
+          throw error;
+        }
+      }
+    }
+  } catch (error) {
+    throw error;
+  }
+}
+
+async function submitComment() {
+  if (!article.value) return;
+  if (!(await requireAuth())) return;
+  const uid = auth.user.value?.id;
+  if (!uid) return;
+  const content = newComment.value;
+  commentFormError.value = "";
+  if (!content.trim()) {
+    commentFormError.value = "Write something before posting.";
+    return;
+  }
+  if (content.length > 10000) {
+    commentFormError.value = "Comment must be at most 10000 characters.";
+    return;
+  }
+  if (content.includes("\u0000")) {
+    commentFormError.value = "Comment contains an invalid character.";
+    return;
+  }
+  commentSubmitting.value = true;
+  try {
+    const created = await api.post<CommentOut>("/api/v1/comments/", {
+      content,
+      article_id: article.value.id,
+      user_id: uid,
+    });
+    comments.value = [...comments.value, created];
+    commentsTotal.value += 1;
+    newComment.value = "";
+  } catch (error) {
+    commentFormError.value = errorMessage(error);
+  } finally {
+    commentSubmitting.value = false;
+  }
+}
+
+async function updateComment(comment: CommentOut, content: string) {
+  const updated = await api.put<CommentOut>(`/api/v1/comments/${comment.id}`, { content });
+  const index = comments.value.findIndex((item) => item.id === comment.id);
+  if (index >= 0) comments.value[index] = updated;
+}
+
+async function deleteComment(comment: CommentOut) {
+  try {
+    await api.del(`/api/v1/comments/${comment.id}`);
+  } catch (error) {
+    if (!(isApiError(error) && error.status === 404)) throw error;
+  }
+  comments.value = comments.value.filter((item) => item.id !== comment.id);
+  commentsTotal.value = Math.max(0, commentsTotal.value - 1);
+}
+
+async function deleteArticle() {
+  if (!article.value) return;
+  deletingArticle.value = true;
+  deleteError.value = "";
+  try {
+    await api.del(`/api/v1/articles/${article.value.id}`);
+    showDeleteDialog.value = false;
+    const uid = auth.user.value?.id;
+    await navigateTo(uid ? `/users/${uid}` : "/");
+  } catch (error) {
+    deleteError.value = errorMessage(error);
+  } finally {
+    deletingArticle.value = false;
+  }
+}
+
+function goEdit() {
+  if (article.value) navigateTo(`/articles/${article.value.id}/edit`);
+}
+
+watch(
+  () => route.params.id,
+  () => {
+    loadArticle();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => auth.user.value?.id,
+  () => {
+    if (!loading.value) loadArticle();
+  },
+);
+</script>
+
+<template>
+  <main class="wrap">
+    <div v-if="loading" class="loading-block">Loading story…</div>
+
+    <template v-else-if="errorText || !article">
+      <section class="page-shell">
+        <EmptyState
+          :title="errorStatus === 404 ? 'Article not found' : 'Could not load this story'"
+          :text="
+            errorStatus === 404
+              ? 'This story does not exist, or it is a private draft belonging to another writer.'
+              : errorText
+          "
+        >
+          <div class="form-actions">
+            <NuxtLink to="/" class="link-btn">All stories <span class="arr">→</span></NuxtLink>
+            <PrimeButton
+              v-if="errorStatus !== 404"
+              label="Try again"
+              class="btn-ghost"
+              @click="loadArticle"
+            />
+          </div>
+        </EmptyState>
+      </section>
+    </template>
+
+    <template v-else>
+      <div class="article-topbar">
+        <NuxtLink to="/">← All stories</NuxtLink>
+        <span>{{ kicker }}</span>
+        <span>{{ formatDate(article.created_at) }}</span>
+      </div>
+
+      <header class="article-head">
+        <div class="article-head-grid">
+          <div class="article-title-block">
+            <span v-if="!article.is_published" class="draft-banner">
+              Draft — visible only to you
+            </span>
+            <p class="kicker">{{ kicker }}</p>
+            <h1>{{ article.title }}</h1>
+            <div class="article-byline">
+              <AvatarBadge :username="authorName" :avatar="author?.avatar || null" :size="34" />
+              <span class="author">
+                <NuxtLink :to="`/users/${article.user_id}`">{{ authorName }}</NuxtLink>
+              </span>
+              <span class="meta">
+                {{ formatDate(article.created_at) }} · {{ readLabel }}
+                <template v-if="article.updated_at !== article.created_at">
+                  · Updated {{ formatDate(article.updated_at) }}
+                </template>
+              </span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div class="article-layout">
+        <aside class="article-rail article-rail-left" aria-label="Story details">
+          <div class="rail-block">
+            <span class="rail-label">Published</span>
+            <div class="rail-value">{{ formatDate(article.created_at) }}</div>
+          </div>
+          <div class="rail-block">
+            <span class="rail-label">Reading time</span>
+            <div class="rail-value">{{ readLabel }}</div>
+          </div>
+          <div class="rail-block">
+            <span class="rail-label">Status</span>
+            <div class="rail-value">{{ article.is_published ? "Published" : "Private draft" }}</div>
+          </div>
+          <div v-if="tagNames.length" class="rail-block">
+            <span class="rail-label">Filed under</span>
+            <TagList :names="tagNames" class="rail-tags" />
+          </div>
+        </aside>
+
+        <div class="article-body-col">
+          <ArticleBody :content="article.content || ''" />
+
+          <div class="article-tags-row">
+            <TagList v-if="tagNames.length" :names="tagNames" />
+            <div class="article-actions">
+              <button
+                type="button"
+                class="like-btn"
+                :class="{ 'is-liked': article.is_liked }"
+                :disabled="likeBusy"
+                :aria-pressed="article.is_liked"
+                :aria-label="article.is_liked ? 'Unlike this story' : 'Like this story'"
+                @click="toggleArticleLike"
+              >
+                <span class="heart" aria-hidden="true">♥</span>
+                {{ article.like_count }} {{ article.like_count === 1 ? "like" : "likes" }}
+              </button>
+            </div>
+          </div>
+          <p v-if="likeError" class="field-error" role="alert">{{ likeError }}</p>
+
+          <div class="article-author">
+            <AvatarBadge :username="authorName" :avatar="author?.avatar || null" :size="56" />
+            <div>
+              <p class="author-label">About the author</p>
+              <h2>
+                <NuxtLink :to="`/users/${article.user_id}`">{{ authorName }}</NuxtLink>
+              </h2>
+              <p v-if="authorBio">{{ authorBio }}</p>
+              <p v-else>
+                {{ authorName }} has not written a bio yet.
+              </p>
+              <NuxtLink :to="`/users/${article.user_id}`" class="link-btn">
+                More by {{ authorName }} <span class="arr">→</span>
+              </NuxtLink>
+            </div>
+          </div>
+
+          <section class="comments-section" aria-labelledby="comments-title">
+            <div class="comments-head">
+              <h2 id="comments-title">Comments</h2>
+              <span>
+                {{ commentsTotal }} {{ commentsTotal === 1 ? "reply" : "replies" }} · oldest first
+              </span>
+            </div>
+
+            <div v-if="commentsError" class="alert alert-error" role="alert">
+              {{ commentsError }}
+            </div>
+
+            <p v-if="commentsLoading && !comments.length" class="field-hint">Loading comments…</p>
+
+            <ol v-if="comments.length" class="comment-list">
+              <CommentItem
+                v-for="comment in comments"
+                :key="comment.id"
+                :comment="comment"
+                :current-user-id="auth.user.value?.id ?? null"
+                :on-toggle-like="toggleCommentLike"
+                :on-update="updateComment"
+                :on-delete="deleteComment"
+              />
+            </ol>
+            <p v-else-if="commentsLoaded && !commentsError" class="field-hint">
+              No comments yet. Start the conversation below.
+            </p>
+
+            <div v-if="hasMoreComments" class="comments-more">
+              <PrimeButton
+                :label="commentsLoading ? 'Loading…' : `Load more comments (${commentsTotal - comments.length})`"
+                class="btn-ghost btn-sm"
+                :disabled="commentsLoading"
+                @click="loadComments(false)"
+              />
+            </div>
+
+            <form v-if="auth.isAuthenticated.value" class="comment-form" @submit.prevent="submitComment">
+              <h3>Leave a comment</h3>
+              <div v-if="commentFormError" class="alert alert-error" role="alert">
+                {{ commentFormError }}
+              </div>
+              <PrimeTextarea
+                v-model="newComment"
+                rows="4"
+                placeholder="Write a comment…"
+                aria-label="Write a comment"
+                :invalid="Boolean(commentFormError)"
+              />
+              <div class="comment-form-actions">
+                <span class="field-hint">{{ newComment.length }} / 10000 characters.</span>
+                <PrimeButton type="submit" label="Post comment" :loading="commentSubmitting" />
+              </div>
+            </form>
+            <p v-else class="comment-signin">
+              <NuxtLink :to="{ path: '/login', query: { redirect: route.fullPath } }">
+                Sign in
+              </NuxtLink>
+              to leave a comment or like this story.
+            </p>
+          </section>
+        </div>
+
+        <aside class="article-rail article-rail-right" aria-label="Story actions">
+          <div class="rail-block">
+            <span class="rail-label">At a glance</span>
+            <div class="rail-stats">
+              <div class="rail-stat">
+                <b>{{ article.like_count }}</b>
+                <span>{{ article.like_count === 1 ? "like" : "likes" }}</span>
+              </div>
+              <div class="rail-stat">
+                <b>{{ article.rating > 0 ? article.rating.toFixed(1) : "—" }}</b>
+                <span>rating</span>
+              </div>
+              <div class="rail-stat">
+                <b>{{ commentsTotal }}</b>
+                <span>{{ commentsTotal === 1 ? "comment" : "comments" }}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="rail-block">
+            <span class="rail-label">Author</span>
+            <div class="rail-author">
+              <AvatarBadge :username="authorName" :avatar="author?.avatar || null" :size="38" />
+              <NuxtLink :to="`/users/${article.user_id}`">{{ authorName }}</NuxtLink>
+            </div>
+          </div>
+
+          <div v-if="isOwner" class="rail-block">
+            <span class="rail-label">Owner actions</span>
+            <div class="owner-actions">
+              <PrimeButton label="Edit story" class="btn-ghost btn-sm" @click="goEdit" />
+              <PrimeButton
+                label="Delete story"
+                class="btn-danger btn-sm"
+                @click="showDeleteDialog = true"
+              />
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <PrimeDialog v-model:visible="showDeleteDialog" modal header="Delete this story?">
+        <p>
+          “{{ article.title }}” will be removed permanently along with its comments and likes.
+          This cannot be undone.
+        </p>
+        <div v-if="deleteError" class="alert alert-error" role="alert">{{ deleteError }}</div>
+        <div class="form-actions">
+          <PrimeButton
+            label="Yes, delete"
+            class="btn-danger"
+            :loading="deletingArticle"
+            @click="deleteArticle"
+          />
+          <PrimeButton
+            label="Cancel"
+            class="btn-ghost"
+            :disabled="deletingArticle"
+            @click="showDeleteDialog = false"
+          />
+        </div>
+      </PrimeDialog>
+    </template>
+  </main>
+</template>
