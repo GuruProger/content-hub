@@ -670,11 +670,11 @@ Returns a page of **published** articles only (`is_published = true`). Optional 
 | `tags` | string[] | none | Repeat parameter (`?tags=python&tags=fastapi`); article must have all listed tags; values containing NUL bytes return `422` |
 | `q` | string | none | Case-insensitive search in `title` and `content` (max 200 characters); wildcard characters `%`, `_`, and `\` match literally; blank values are ignored; values containing a NUL byte return `422` |
 | `start_date` | string | none | `yyyy-mm-dd`; includes articles created on/after `00:00:00` |
-| `end_date` | string | none | `yyyy-mm-dd`; inclusive day boundary — matches `created_at < end_date + 1 day`, so timestamps through `23:59:59.999999` are included |
+| `end_date` | string | none | `yyyy-mm-dd`; inclusive day boundary — matches `created_at < end_date + 1 day`, so timestamps through `23:59:59.999999` are included. `9999-12-31` is rejected with `422` because adding one day would overflow; the latest accepted date is `9999-12-30` |
 | `user_id` | integer | none | Filter by author ID |
 | `include_content` | boolean | `false` | Include `content` in each preview item |
 
-Tag names are matched as stored (stored lowercase). Invalid dates return `422` with messages such as `Invalid start_date format. Use yyyy-mm-dd (e.g., 2022-02-22)`.
+Tag names are matched as stored (stored lowercase). Invalid dates (including out-of-range `end_date`) return `422` with messages such as `Invalid start_date format. Use yyyy-mm-dd (e.g., 2022-02-22)`.
 
 **Responses**
 

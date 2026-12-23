@@ -126,6 +126,14 @@ async def get_suggested_articles_endpoint(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail="Invalid end_date format. Use yyyy-mm-dd (e.g., 2022-02-22)",
             )
+        if parsed_end_date.date() == date.max:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=(
+                    "end_date is out of range; the latest supported date is "
+                    "9999-12-30"
+                ),
+            )
 
     search = q.strip() if q and q.strip() else None
     articles, total = await articles_crud.get_suggested_articles_page(

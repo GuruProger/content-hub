@@ -1195,6 +1195,20 @@ async def test_suggested_end_date_includes_sub_second_last_row(
 
 
 @pytest.mark.asyncio
+async def test_suggested_end_date_out_of_range_returns_422(async_client):
+    """9999-12-31 cannot be incremented by one day, so it is rejected."""
+    rejected = await async_client.get(f"{BASE_URL}suggested/?end_date=9999-12-31")
+    assert rejected.status_code == 422, rejected.text
+    detail = rejected.json()["detail"]
+    assert isinstance(detail, str)
+    assert "end_date" in detail
+    assert "9999-12-30" in detail
+
+    accepted = await async_client.get(f"{BASE_URL}suggested/?end_date=9999-12-30")
+    assert accepted.status_code == 200, accepted.text
+
+
+@pytest.mark.asyncio
 async def test_pagination_offset_upper_bound(async_client, test_user_id):
     endpoints = [
         f"{BASE_URL}user/{test_user_id}",
