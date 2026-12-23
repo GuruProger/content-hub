@@ -38,6 +38,8 @@ const stats = computed(() => {
   const parts: string[] = [];
   if (props.article.content) parts.push(readingTime(props.article.content));
   parts.push(`${props.article.like_count} ${props.article.like_count === 1 ? "like" : "likes"}`);
+  const comments = props.article.comment_count || 0;
+  if (comments > 0) parts.push(`${comments} ${comments === 1 ? "comment" : "comments"}`);
   if (props.article.rating > 0) parts.push(`Rating ${props.article.rating.toFixed(1)}`);
   return parts.join(" · ");
 });

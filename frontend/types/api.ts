@@ -64,6 +64,7 @@ export interface Article {
   is_published: boolean;
   rating: number;
   like_count: number;
+  comment_count?: number;
   is_liked: boolean;
   is_saved: boolean;
   tags: TagRead[];
