@@ -196,7 +196,7 @@ watch(activeQuery, (value) => {
         <ol class="writers-list">
           <li v-for="(writer, index) in writers" :key="writer.id" class="writer-row">
             <span class="writer-rank" aria-hidden="true">{{ String(offset + index + 1).padStart(2, "0") }}</span>
-            <AvatarBadge :username="writer.username" :avatar="writer.avatar" :size="52" />
+            <AvatarBadge :username="writer.username" :size="52" />
             <div class="writer-body">
               <h3 class="writer-name">
                 <NuxtLink :to="`/users/${writer.id}`">{{ writer.username }}</NuxtLink>

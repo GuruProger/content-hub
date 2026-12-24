@@ -48,7 +48,6 @@ export interface WriterSummary {
   id: number;
   username: string;
   bio: string | null;
-  avatar: string | null;
   created_at: string;
   published_article_count: number;
 }
