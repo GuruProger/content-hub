@@ -4,7 +4,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - ./backend/content-hub/keys:/app/content-hub/keys:ro
     restart: always
@@ -18,14 +18,15 @@ services:
         condition: service_healthy
 
   postgres_db:
-    image: postgres:17
+    # postgres:17
+    image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
     restart: always
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?POSTGRES_DB is required; start compose with --env-file ./backend/.env}
       POSTGRES_USER: ${POSTGRES_USER:?POSTGRES_USER is required; start compose with --env-file ./backend/.env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required; start compose with --env-file ./backend/.env}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -36,18 +37,24 @@ services:
       start_period: 5s
 
   frontend:
-    container_name: frontend-content-hub
-    image: frontend-image
     restart: always
     build:
       context: ./frontend
       dockerfile: DockerFile
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
       NUXT_PUBLIC_API_BASE: "${NUXT_PUBLIC_API_BASE:-http://localhost:${BACKEND_PORT:-8000}}"
+      NUXT_API_INTERNAL_BASE: http://backend:8000
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   postgres_data:
