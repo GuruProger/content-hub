@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { buildFeedUrl } from "~/utils/feed";
+import { scrollToTopBehavior } from "~/utils/motion";
 
 const auth = useAuth();
 const config = useRuntimeConfig();
@@ -7,7 +8,7 @@ const feedUrl = computed(() => buildFeedUrl(String(config.public.apiBase || ""))
 
 function scrollToTop() {
   if (!import.meta.client) return;
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.scrollTo({ top: 0, behavior: scrollToTopBehavior() });
 }
 
 async function handleLogout() {

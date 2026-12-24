@@ -562,7 +562,7 @@ main#main-content:focus {
 
 .p-inputtext::placeholder,
 .p-textarea::placeholder {
-  color: #8a867f !important;
+  color: var(--muted) !important;
   opacity: 1 !important;
 }
 
