@@ -53,6 +53,16 @@ REMOVED_REDUNDANT_INDEXES = {
 }
 BOOKMARK_REVISION = "b7e4c2a9f610"
 BOOKMARK_PREVIOUS_REVISION = "4f1c8b7d2e90"
+HOT_QUERY_INDEXES = {
+    "ix_comment_article_id_created_at",
+    "ix_comment_user_id_created_at",
+    "ix_like_article_article_id_created_at",
+    "ix_like_article_user_id_created_at",
+    "ix_like_comment_comment_id_created_at",
+    "ix_like_comment_user_id_created_at",
+    "ix_article_published_created_at",
+}
+HOT_QUERY_PREVIOUS_REVISION = "9b4e7c2a6d18"
 
 
 @dataclass(frozen=True)
@@ -238,6 +248,20 @@ async def _fetch_indexes(database: MigrationDatabase) -> set[str]:
         await connection.close()
 
 
+async def _fetch_index_defs(database: MigrationDatabase) -> dict[str, str]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        rows = await connection.fetch(
+            "SELECT indexname, indexdef FROM pg_indexes "
+            "WHERE schemaname = 'public'"
+        )
+        return {
+            str(row["indexname"]): str(row["indexdef"]) for row in rows
+        }
+    finally:
+        await connection.close()
+
+
 async def _fetch_fk_delete_rules(
     database: MigrationDatabase,
 ) -> dict[str, str]:
@@ -326,12 +350,31 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
     _run_alembic(migration_database, "upgrade", "head")
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES | BOOKMARK_INDEXES <= indexes
+    assert EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES <= indexes
     assert REMOVED_REDUNDANT_INDEXES.isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert set(delete_rules) == EXPECTED_CASCADING_FKS | BOOKMARK_CASCADING_FKS
     assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+
+def test_hot_query_indexes_and_downgrade(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    index_defs = asyncio.run(_fetch_index_defs(migration_database))
+    assert HOT_QUERY_INDEXES <= set(index_defs)
+    published_def = index_defs["ix_article_published_created_at"]
+    assert "is_published" in published_def
+    assert "WHERE is_published" in published_def
+
+    _run_alembic(migration_database, "downgrade", HOT_QUERY_PREVIOUS_REVISION)
+
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert HOT_QUERY_INDEXES.isdisjoint(indexes)
+
+    _run_alembic(migration_database, "upgrade", "head")
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert HOT_QUERY_INDEXES <= indexes
 
 
 def test_drop_redundant_indexes_downgrade_restores_them(migration_database):
@@ -356,7 +399,9 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
     _run_alembic(migration_database, "downgrade", PREVIOUS_HEAD_REVISION)
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert (EXPECTED_INDEXES | BOOKMARK_INDEXES).isdisjoint(indexes)
+    assert (
+        EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES
+    ).isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert set(delete_rules) == EXPECTED_CASCADING_FKS
@@ -385,7 +430,7 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
 
     _run_alembic(migration_database, "upgrade", "head")
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES | BOOKMARK_INDEXES <= indexes
+    assert EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES <= indexes
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
