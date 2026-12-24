@@ -594,7 +594,7 @@ def test_migrate_script_applies_head_and_releases_lock(migration_database):
     assert asyncio.run(lock_is_free())
 
 
-@pytest.mark.parametrize("timeout", ["nan", "inf", "-inf"])
+@pytest.mark.parametrize("timeout", ["nan", "inf", "-inf", "0", "-1", "abc"])
 def test_migrate_script_rejects_non_finite_timeout(timeout: str):
     database = MigrationDatabase(
         name="unused_database",

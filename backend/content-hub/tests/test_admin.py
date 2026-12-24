@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_utils import encode_jwt, hash_password, validate_password
+from core.config import Settings
 from core.models import User
 from core.models.user import AccountStatus
 from crud import users as users_crud
@@ -493,11 +494,57 @@ async def test_admin_cli_rejects_password_argument():
     assert exc.value.code == 2
 
 
+def _resolve_settings() -> Settings:
+    return Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        postgres_db="db",
+        postgres_user="user",
+        postgres_password="password",
+    )
+
+
 def test_resolve_password_from_env(monkeypatch):
     monkeypatch.setenv("ADMIN_PASSWORD", "env_password_123")
     password = resolve_password(
         password_stdin=False,
         stdin=io.StringIO(""),
+        settings=_resolve_settings(),
+    )
+    assert password == "env_password_123"
+
+
+def test_resolve_password_from_dotenv(tmp_path, monkeypatch):
+    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text("ADMIN_PASSWORD=file_password_123\n", encoding="utf-8")
+    settings = Settings(
+        _env_file=env_file,  # pyright: ignore[reportCallIssue]
+        postgres_db="db",
+        postgres_user="user",
+        postgres_password="password",
+    )
+    password = resolve_password(
+        password_stdin=False,
+        stdin=io.StringIO(""),
+        settings=settings,
+    )
+    assert password == "file_password_123"
+
+
+def test_resolve_password_process_env_precedes_dotenv(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text("ADMIN_PASSWORD=file_password_123\n", encoding="utf-8")
+    monkeypatch.setenv("ADMIN_PASSWORD", "env_password_123")
+    settings = Settings(
+        _env_file=env_file,  # pyright: ignore[reportCallIssue]
+        postgres_db="db",
+        postgres_user="user",
+        postgres_password="password",
+    )
+    password = resolve_password(
+        password_stdin=False,
+        stdin=io.StringIO(""),
+        settings=settings,
     )
     assert password == "env_password_123"
 
@@ -507,6 +554,7 @@ def test_resolve_password_from_stdin_prefers_stdin_over_env(monkeypatch):
     password = resolve_password(
         password_stdin=True,
         stdin=io.StringIO("stdin_password_123\nsecond line\n"),
+        settings=_resolve_settings(),
     )
     assert password == "stdin_password_123"
 
@@ -525,6 +573,7 @@ def test_resolve_password_interactive_prompt(monkeypatch):
     password = resolve_password(
         password_stdin=False,
         stdin=TTY(""),
+        settings=_resolve_settings(),
     )
     assert password == "interactive_password_123"
 
@@ -535,6 +584,7 @@ def test_resolve_password_requires_input(monkeypatch):
         resolve_password(
             password_stdin=False,
             stdin=io.StringIO(""),
+            settings=_resolve_settings(),
         )
 
 
@@ -544,6 +594,7 @@ def test_resolve_password_rejects_empty_env(monkeypatch):
         resolve_password(
             password_stdin=False,
             stdin=io.StringIO(""),
+            settings=_resolve_settings(),
         )
 
 
@@ -596,6 +647,9 @@ async def test_admin_cli_reads_password_from_env_and_stdin(
 @pytest.mark.asyncio
 async def test_admin_cli_reports_missing_password(monkeypatch, capsys):
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
+    monkeypatch.setattr(
+        create_admin_module, "Settings", lambda: _resolve_settings()
+    )
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
 
     exit_code = await admin_main(

@@ -4,7 +4,14 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, PostgresDsn, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PostgresDsn,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -215,6 +222,10 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = Field(
         default=7, gt=0, le=MAX_REFRESH_TOKEN_EXPIRE_DAYS
     )
+    migrate_timeout_seconds: float = Field(
+        default=60.0, gt=0, allow_inf_nan=False
+    )
+    admin_password: SecretStr | None = None
 
     api: ApiPrefix = ApiPrefix()
     auth_jwt: AuthJWT = AuthJWT()

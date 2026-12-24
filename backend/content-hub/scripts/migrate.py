@@ -1,31 +1,38 @@
 """Run Alembic upgrades on startup after waiting for PostgreSQL.
 
 The advisory lock serializes concurrent replicas so only one of them applies
-migrations at a time. A single absolute deadline (``MIGRATE_TIMEOUT_SECONDS``)
-bounds the whole sequence: waiting for PostgreSQL, acquiring the advisory lock
-and running ``alembic upgrade head``.
+migrations at a time. A single absolute deadline (``MIGRATE_TIMEOUT_SECONDS``
+from Settings) bounds the whole sequence: waiting for PostgreSQL, acquiring
+the advisory lock and running ``alembic upgrade head``.
 """
 
 import asyncio
 import math
-import os
 import sys
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 import asyncpg
+from pydantic import ValidationError
 from sqlalchemy.engine import make_url
+
+if TYPE_CHECKING:
+    from core.config import Settings
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     # Allow ``python scripts/migrate.py`` to import the application package.
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from core.config import settings  # noqa: E402
-
 MIGRATION_LOCK_ID = 0x434F4E48  # "CONH"
-DEFAULT_TIMEOUT_SECONDS = 60.0
 CONNECT_ATTEMPT_TIMEOUT_SECONDS = 5.0
+
+
+def _load_settings() -> "Settings":
+    """Import the application settings lazily so config errors are reportable."""
+    from core.config import settings
+
+    return settings
 
 
 def _loop_time() -> float:
@@ -46,7 +53,7 @@ def _connect_kwargs() -> _ConnectParams:
     This mirrors Alembic's configuration so ``backend/.env`` and the process
     environment resolve the same way (process environment wins).
     """
-    parsed = make_url(str(settings.db.url))
+    parsed = make_url(str(_load_settings().db.url))
     return {
         "host": parsed.host or "localhost",
         "port": parsed.port or 5432,
@@ -146,23 +153,33 @@ async def _migrate(timeout: float) -> int:
         await connection.close()
 
 
-def main() -> int:
-    raw_timeout = os.environ.get(
-        "MIGRATE_TIMEOUT_SECONDS",
-        str(DEFAULT_TIMEOUT_SECONDS),
-    )
-    try:
-        timeout = float(raw_timeout)
-    except ValueError as exc:
-        print(f"Invalid MIGRATE_TIMEOUT_SECONDS: {exc}", file=sys.stderr)
-        return 2
-    if not math.isfinite(timeout) or timeout <= 0:
+def _report_settings_error(exc: ValidationError) -> int:
+    errors = exc.errors(include_input=False, include_url=False)
+    if any(
+        error["loc"] and error["loc"][0] == "migrate_timeout_seconds"
+        for error in errors
+    ):
         print(
             "Invalid MIGRATE_TIMEOUT_SECONDS: timeout must be a finite positive number",
             file=sys.stderr,
         )
         return 2
+    details = "; ".join(
+        f"{'.'.join(str(part) for part in error['loc']) or 'config'}: "
+        f"{error['msg']}"
+        for error in errors
+    )
+    print(f"Migration failed: invalid configuration ({details})", file=sys.stderr)
+    return 1
 
+
+def main() -> int:
+    try:
+        app_settings = _load_settings()
+    except ValidationError as exc:
+        return _report_settings_error(exc)
+
+    timeout = app_settings.migrate_timeout_seconds
     try:
         return asyncio.run(_migrate(timeout))
     except Exception as exc:

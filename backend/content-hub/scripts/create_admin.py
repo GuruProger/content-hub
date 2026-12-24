@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import getpass
-import os
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -19,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from api.auth.auth_utils import hash_password  # noqa: E402
 from api.auth.schemas import UserCreateInput  # noqa: E402
+from core.config import Settings  # noqa: E402
 from core.models.db_helper import db_helper  # noqa: E402
 from core.models.user import AccountStatus, User  # noqa: E402
 
@@ -95,19 +95,31 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _admin_password_from_settings(settings: Settings) -> str | None:
+    secret = settings.admin_password
+    if secret is None:
+        return None
+    value = secret.get_secret_value()
+    if not value:
+        raise PasswordInputError("ADMIN_PASSWORD is empty")
+    return value
+
+
 def resolve_password(
     *,
     password_stdin: bool,
     env: Mapping[str, str] | None = None,
     stdin: TextIO | None = None,
     prompt_fn: Callable[[str], str] | None = None,
+    settings: Settings | None = None,
 ) -> str:
     """Read the password from stdin, ADMIN_PASSWORD, or an interactive prompt.
 
+    Precedence: ``--password-stdin`` > ``ADMIN_PASSWORD`` (process environment
+    overrides ``backend/.env`` through Settings) > interactive TTY prompt.
     The password is never accepted as a command-line argument because argv is
     visible in process listings and shell history.
     """
-    env_source = os.environ if env is None else env
     stdin_source = sys.stdin if stdin is None else stdin
 
     if password_stdin:
@@ -116,11 +128,17 @@ def resolve_password(
             raise PasswordInputError("No password provided on stdin")
         return password
 
-    env_password = env_source.get("ADMIN_PASSWORD")
-    if env_password is not None:
-        if not env_password:
-            raise PasswordInputError("ADMIN_PASSWORD is empty")
-        return env_password
+    if env is not None:
+        env_password = env.get("ADMIN_PASSWORD")
+        if env_password is not None:
+            if not env_password:
+                raise PasswordInputError("ADMIN_PASSWORD is empty")
+            return env_password
+    else:
+        settings_source = settings if settings is not None else Settings()
+        env_password = _admin_password_from_settings(settings_source)
+        if env_password is not None:
+            return env_password
 
     if stdin_source.isatty():
         prompt = getpass.getpass if prompt_fn is None else prompt_fn

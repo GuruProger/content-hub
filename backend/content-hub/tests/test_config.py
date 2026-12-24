@@ -335,6 +335,68 @@ async def test_database_helper_receives_configured_pool_settings(monkeypatch):
         await helper.dispose()
 
 
+def test_migrate_timeout_and_admin_password_settings_validation():
+    assert Settings.model_fields["migrate_timeout_seconds"].default == 60.0
+    values = _base_settings_kwargs()
+    configured = Settings(
+        _env_file=None,  # pyright: ignore[reportCallIssue]
+        **values,
+        migrate_timeout_seconds=5,
+        admin_password="s3cr3t-password",
+    )
+    assert configured.migrate_timeout_seconds == 5.0
+    assert configured.admin_password is not None
+    assert configured.admin_password.get_secret_value() == "s3cr3t-password"
+    assert "s3cr3t-password" not in repr(configured)
+
+    for invalid_timeout in (0, -1, float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValidationError) as exc_info:
+            Settings(
+                _env_file=None,  # pyright: ignore[reportCallIssue]
+                **{**values, "migrate_timeout_seconds": invalid_timeout},
+            )
+        assert "migrate_timeout_seconds" in {
+            error["loc"][0] for error in exc_info.value.errors()
+        }
+
+
+def test_migrate_timeout_dotenv_and_env_precedence(tmp_path, monkeypatch):
+    for name in (
+        "POSTGRES_DB",
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_HOST",
+        "POSTGRES_PORT",
+        "MIGRATE_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "POSTGRES_DB=dotenv_timeout_db\n"
+        "POSTGRES_USER=dotenv_timeout_user\n"
+        "POSTGRES_PASSWORD=dotenv_timeout_password\n"
+        "MIGRATE_TIMEOUT_SECONDS=5\n",
+        encoding="utf-8",
+    )
+    custom = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
+    assert custom.migrate_timeout_seconds == 5.0
+
+    monkeypatch.setenv("MIGRATE_TIMEOUT_SECONDS", "7")
+    override = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
+    assert override.migrate_timeout_seconds == 7.0
+
+
+def test_invalid_migrate_timeout_env_fails_settings(monkeypatch):
+    monkeypatch.setenv("MIGRATE_TIMEOUT_SECONDS", "not-a-number")
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(  # pyright: ignore[reportCallIssue]
+            _env_file=None, **_base_settings_kwargs()
+        )
+    assert "migrate_timeout_seconds" in {
+        error["loc"][0] for error in exc_info.value.errors()
+    }
+
+
 def test_jwt_key_paths_from_dotenv_and_env_precedence(tmp_path, monkeypatch):
     for name in (
         "POSTGRES_DB",
