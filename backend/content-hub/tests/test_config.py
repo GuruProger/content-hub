@@ -177,16 +177,29 @@ def test_site_url_default_and_normalization():
     custom = Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
     assert custom.site_url == "https://blog.example.com"
 
+    values["site_url"] = "https://blog.example.com:8443/"
+    custom = Settings(_env_file=None, **values)  # pyright: ignore[reportCallIssue]
+    assert custom.site_url == "https://blog.example.com:8443"
+
 
 @pytest.mark.parametrize(
     "site_url",
     [
         "",
         "not-a-url",
+        "blog.example.com",
         "/relative/path",
         "ftp://blog.example.com",
         "https://blog.example.com/?a=1",
         "https://blog.example.com/#frag",
+        "https://blog.example.com/some/path",
+        "https://blog.example.com/path/",
+        "https://user:pass@blog.example.com",
+        "https://user@blog.example.com",
+        "https:///path",
+        "http://",
+        "https://blog.example.com/ /",
+        "https://blog.example.com:notaport",
     ],
 )
 def test_invalid_site_url_is_rejected(site_url):

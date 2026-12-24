@@ -193,14 +193,24 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_site_url(cls, value: str) -> str:
         raw = value.strip()
+        if any(char.isspace() for char in raw):
+            raise ValueError("SITE_URL must not contain whitespace")
         parsed = urlsplit(raw)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("SITE_URL must be an http(s) URL with a host")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("SITE_URL must be a bare origin without credentials")
+        if not parsed.hostname:
+            raise ValueError("SITE_URL must be a bare origin with a host")
+        try:
+            parsed.port
+        except ValueError as exc:
+            raise ValueError("SITE_URL must be a bare origin with a valid port") from exc
         if parsed.query or parsed.fragment:
             raise ValueError("SITE_URL must not include a query or fragment")
-        if any(char.isspace() for char in raw):
-            raise ValueError("SITE_URL must not contain whitespace")
-        return raw.rstrip("/")
+        if parsed.path not in {"", "/"}:
+            raise ValueError("SITE_URL must be a bare origin without a path")
+        return f"{parsed.scheme}://{parsed.netloc}"
 
     @field_validator("cors_origins")
     @classmethod
