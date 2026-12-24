@@ -1041,6 +1041,13 @@
   resolved "https://registry.yarnpkg.com/@pkgjs/parseargs/-/parseargs-0.11.0.tgz#a77ea742fab25775145434eb1d2328cf5013ac33"
   integrity sha512-+1VkjdD0QBLPodGrJUeqarH8VAIvQODIbwh9XpP5Syisf7YoQgsJKPNFoqqLQlu+VQ/tVSshMR6loPMn8U+dPg==
 
+"@playwright/test@^1.66.1":
+  version "1.66.1"
+  resolved "https://registry.yarnpkg.com/@playwright/test/-/test-1.66.1.tgz#c82bbc7d2e377c35086a4bf6ef65b9d76048e6b2"
+  integrity sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==
+  dependencies:
+    playwright "1.66.1"
+
 "@polka/url@^1.0.0-next.24":
   version "1.0.0-next.28"
   resolved "https://registry.yarnpkg.com/@polka/url/-/url-1.0.0-next.28.tgz#d45e01c4a56f143ee69c54dd6b12eade9e270a73"
@@ -4307,6 +4314,18 @@ pkg-types@^2.0.0, pkg-types@^2.0.1, pkg-types@^2.1.0:
     confbox "^0.2.1"
     exsolve "^1.0.1"
     pathe "^2.0.3"
+
+playwright-core@1.66.1:
+  version "1.66.1"
+  resolved "https://registry.yarnpkg.com/playwright-core/-/playwright-core-1.66.1.tgz#4517860d083771a4db40385c87cdf79653671a97"
+  integrity sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==
+
+playwright@1.66.1:
+  version "1.66.1"
+  resolved "https://registry.yarnpkg.com/playwright/-/playwright-1.66.1.tgz#600bf92f7a15438315f75430575968a6005de125"
+  integrity sha512-dc9JMi1mUPTn0lNKkxLZQBFbFV3pU2xJjjCKx6mNi20ipII36WjWGsf+Yh/J7HrL5dxl4QtR3G892K/FLabMPw==
+  dependencies:
+    playwright-core "1.66.1"
 
 pluralize@^8.0.0:
   version "8.0.0"
