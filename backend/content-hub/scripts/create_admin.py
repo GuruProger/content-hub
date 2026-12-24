@@ -135,7 +135,11 @@ def resolve_password(
                 raise PasswordInputError("ADMIN_PASSWORD is empty")
             return env_password
     else:
-        settings_source = settings if settings is not None else Settings()
+        settings_source = (
+            settings
+            if settings is not None
+            else Settings()  # pyright: ignore[reportCallIssue]
+        )
         env_password = _admin_password_from_settings(settings_source)
         if env_password is not None:
             return env_password

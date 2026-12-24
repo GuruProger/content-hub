@@ -389,8 +389,9 @@ def test_migrate_timeout_dotenv_and_env_precedence(tmp_path, monkeypatch):
 def test_invalid_migrate_timeout_env_fails_settings(monkeypatch):
     monkeypatch.setenv("MIGRATE_TIMEOUT_SECONDS", "not-a-number")
     with pytest.raises(ValidationError) as exc_info:
-        Settings(  # pyright: ignore[reportCallIssue]
-            _env_file=None, **_base_settings_kwargs()
+        Settings(
+            _env_file=None,  # pyright: ignore[reportCallIssue]
+            **_base_settings_kwargs(),
         )
     assert "migrate_timeout_seconds" in {
         error["loc"][0] for error in exc_info.value.errors()
