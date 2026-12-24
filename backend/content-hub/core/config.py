@@ -1,3 +1,5 @@
+import socket
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
@@ -30,10 +32,46 @@ def parse_cors_origins(raw: str | None) -> list[str]:
     return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
+def _normalise_postgres_host(host: str) -> str:
+    """Canonicalise hosts so loopback aliases compare equal."""
+    normalised = host.strip().lower()
+    if normalised.startswith("[") and normalised.endswith("]"):
+        normalised = normalised[1:-1]
+    if normalised.rstrip(".") in {"", "localhost"}:
+        return "localhost"
+
+    try:
+        address = ip_address(normalised.split("%", 1)[0])
+    except ValueError:
+        pass
+    else:
+        if address.is_loopback or address.is_unspecified:
+            return "localhost"
+        return str(address)
+
+    hostname = normalised.rstrip(".")
+    try:
+        infos = socket.getaddrinfo(
+            hostname, None, proto=socket.IPPROTO_TCP
+        )
+    except OSError:
+        return hostname
+    resolved_loopback = False
+    for info in infos:
+        try:
+            address = ip_address(str(info[4][0]).split("%", 1)[0])
+        except ValueError:
+            return hostname
+        if not (address.is_loopback or address.is_unspecified):
+            return hostname
+        resolved_loopback = True
+    return "localhost" if resolved_loopback else hostname
+
+
 def _normalise_postgres_target(url: str) -> tuple[str, int, str]:
     """Return (host, port, database) for a PostgreSQL URL, ignoring the scheme."""
     parsed = make_url(url)
-    host = (parsed.host or "localhost").lower()
+    host = _normalise_postgres_host(parsed.host or "localhost")
     port = parsed.port or 5432
     database = parsed.database or ""
     return host, port, database
