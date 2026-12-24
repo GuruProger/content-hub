@@ -229,6 +229,49 @@ async def test_suggested_search_excludes_drafts_and_combines_with_tags(async_cli
 
 
 @pytest.mark.asyncio
+async def test_suggested_tag_filters_are_validated_and_deduplicated(async_client):
+    user_id, token = await _create_user(async_client)
+    suffix = uuid4().hex[:10]
+    mixed_case_tag = f"MixedTag-{suffix}"
+    stored_tag = mixed_case_tag.lower()
+    article = await _create_article(
+        async_client,
+        user_id,
+        token,
+        title=f"Tag validation {suffix}",
+        tags=[stored_tag],
+    )
+
+    # Stored tags are lowercase; matching is case-sensitive against stored values.
+    case_mismatch = await async_client.get(
+        SUGGESTED_URL, params={"tags": mixed_case_tag, "q": suffix}
+    )
+    assert case_mismatch.status_code == 200, case_mismatch.text
+    assert case_mismatch.json()["total"] == 0, case_mismatch.text
+
+    padded = await async_client.get(
+        SUGGESTED_URL, params={"tags": [f"  {stored_tag}  ", stored_tag], "q": suffix}
+    )
+    assert padded.status_code == 200, padded.text
+    assert [item["id"] for item in padded.json()["items"]] == [article["id"]]
+
+    for bad_tags in (
+        [""],
+        ["   "],
+        ["x" * 51],
+        [f"tag-{i}-{suffix}" for i in range(21)],
+    ):
+        response = await async_client.get(SUGGESTED_URL, params={"tags": bad_tags})
+        assert response.status_code == 422, (bad_tags, response.text)
+
+    max_tags = await async_client.get(
+        SUGGESTED_URL, params={"tags": [f"tag-{i}-{suffix}" for i in range(20)]}
+    )
+    assert max_tags.status_code == 200, max_tags.text
+    assert max_tags.json()["total"] == 0
+
+
+@pytest.mark.asyncio
 async def test_suggested_sort_by_like_count_desc_and_asc(async_client):
     author_id, author_token = await _create_user(async_client)
     fan1_id, fan1_token = await _create_user(async_client)

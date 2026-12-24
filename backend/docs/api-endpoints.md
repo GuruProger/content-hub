@@ -667,7 +667,7 @@ Returns a page of **published** articles by **active** authors only (`is_publish
 | `offset` | integer | `0` | `>= 0` and `<= 1,000,000` (larger values return `422`) |
 | `sort_by` | string | `created_at` | `created_at`, `updated_at`, `rating`, or `like_count` |
 | `order` | string | `desc` | `asc` or `desc` |
-| `tags` | string[] | none | Repeat parameter (`?tags=python&tags=fastapi`); article must have all listed tags; values containing NUL bytes return `422` |
+| `tags` | string[] | none | Repeat parameter (`?tags=python&tags=fastapi`); article must have all listed tags. At most 20 values; each value is trimmed, must be 1–50 characters, must not be empty/blank and must not contain NUL bytes, otherwise `422`. Duplicates are removed preserving first-occurrence order. Values are matched case-sensitively as stored (stored lowercase) |
 | `q` | string | none | Case-insensitive search in `title` and `content` (max 200 characters); wildcard characters `%`, `_`, and `\` match literally; blank values are ignored; values containing a NUL byte return `422` |
 | `start_date` | string | none | `yyyy-mm-dd`; includes articles created on/after `00:00:00` |
 | `end_date` | string | none | `yyyy-mm-dd`; inclusive day boundary — matches `created_at < end_date + 1 day`, so timestamps through `23:59:59.999999` are included. `9999-12-31` is rejected with `422` because adding one day would overflow; the latest accepted date is `9999-12-30` |
@@ -682,7 +682,7 @@ Tag names are matched as stored (stored lowercase). Invalid dates (including out
 |------|-------------|
 | `200` | `Page[ArticlePreviewSchema]` with `content` key omitted unless `include_content=true` |
 | `401` | Invalid/expired/inactive optional-auth token |
-| `422` | Invalid pagination, sort, filter, or date parameter |
+| `422` | Invalid pagination, sort, filter, or date parameter (including more than 20 `tags`, empty/blank or over-50-character tag filters) |
 
 The canonical path includes the trailing slash. `GET /api/v1/articles/suggested` redirects (`307`) to `/api/v1/articles/suggested/`.
 

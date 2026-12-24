@@ -8,6 +8,7 @@ from api.auth.auth_config import (
     get_current_auth_user,
     get_current_auth_user_optional,
 )
+from core.config import settings
 from core.models import User, db_helper
 from core.schemas.article import (
     ArticleCreateSchema,
@@ -16,7 +17,7 @@ from core.schemas.article import (
     ArticleUpdateSchema,
 )
 from core.schemas.pagination import Page
-from core.schemas.validation import contains_nul_byte
+from core.schemas.validation import TAG_MAX_LENGTH, contains_nul_byte
 from crud import articles as articles_crud
 from crud.visibility import is_article_visible_to
 
@@ -100,12 +101,39 @@ async def get_suggested_articles_endpoint(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Query parameter q must not contain NUL bytes",
         )
-    for tag_filter in tags or []:
-        if contains_nul_byte(tag_filter):
+    normalized_tags: list[str] | None = None
+    if tags:
+        if len(tags) > settings.article.max_tags:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="Query parameter tags must not contain NUL bytes",
+                detail=(
+                    "Query parameter tags accepts at most "
+                    f"{settings.article.max_tags} values"
+                ),
             )
+        normalized_tags = []
+        for raw_tag in tags:
+            if contains_nul_byte(raw_tag):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Query parameter tags must not contain NUL bytes",
+                )
+            tag_name = raw_tag.strip()
+            if not tag_name:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Query parameter tags must not contain empty values",
+                )
+            if len(tag_name) > TAG_MAX_LENGTH:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        "Query parameter tags values must be at most "
+                        f"{TAG_MAX_LENGTH} characters"
+                    ),
+                )
+            if tag_name not in normalized_tags:
+                normalized_tags.append(tag_name)
 
     parsed_start_date = None
     parsed_end_date = None
@@ -139,7 +167,7 @@ async def get_suggested_articles_endpoint(
     search = q.strip() if q and q.strip() else None
     articles, total = await articles_crud.get_suggested_articles_page(
         session=session,
-        tags=tags,
+        tags=normalized_tags,
         search=search,
         start_date=parsed_start_date,
         end_date=parsed_end_date,
