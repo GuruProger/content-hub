@@ -7,14 +7,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   quality:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
           cache: pip
@@ -36,12 +39,21 @@ jobs:
         working-directory: backend/content-hub
         run: pyright
 
+      # Informational: the pinned dependency set currently has open advisories.
+      # Keep the signal visible without blocking unrelated changes until the
+      # dependencies are upgraded.
+      - name: Audit Python dependencies (informational)
+        continue-on-error: true
+        working-directory: backend
+        run: pip-audit -r requirements.txt
+
   tests:
     runs-on: ubuntu-latest
 
     services:
+      # postgres:17
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
         env:
           POSTGRES_DB: content-hub-test
           POSTGRES_USER: user
@@ -55,9 +67,9 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
           cache: pip
@@ -112,17 +124,25 @@ jobs:
         working-directory: frontend
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
 
       - name: Enable Corepack
         run: corepack enable
 
       - name: Install dependencies
         run: yarn install --frozen-lockfile
+
+      # Informational: transitive Nuxt build dependencies include open
+      # advisories; surface them without blocking unrelated changes.
+      - name: Audit frontend dependencies (informational)
+        continue-on-error: true
+        run: corepack yarn audit --groups dependencies --level high
 
       - name: Typecheck
         run: yarn typecheck
@@ -137,7 +157,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Create backend/.env for Compose
         working-directory: backend
@@ -160,6 +180,7 @@ jobs:
           LOG_LEVEL=INFO
           DISABLE_AUTH=False
           MIGRATE_TIMEOUT_SECONDS=60
+          SITE_URL=http://localhost:3000
           CORS_ORIGINS=http://localhost:3000
           ACCESS_TOKEN_EXPIRE_MINUTES=10
           REFRESH_TOKEN_EXPIRE_DAYS=7
@@ -224,6 +245,16 @@ jobs:
               ;;
           esac
 
+      - name: Verify backend SEO endpoints
+        run: |
+          curl -fsS http://127.0.0.1:8000/feed.xml -o /tmp/backend-feed.xml
+          grep -q "<rss" /tmp/backend-feed.xml || { echo "::error::/feed.xml is missing <rss"; exit 1; }
+          curl -fsS http://127.0.0.1:8000/sitemap.xml -o /tmp/backend-sitemap.xml
+          grep -q "<urlset" /tmp/backend-sitemap.xml || { echo "::error::/sitemap.xml is missing <urlset"; exit 1; }
+          curl -fsS http://127.0.0.1:8000/robots.txt -o /tmp/backend-robots.txt
+          grep -q "^Sitemap: " /tmp/backend-robots.txt || { echo "::error::/robots.txt is missing a Sitemap line"; exit 1; }
+          echo "backend feed, sitemap and robots.txt look valid"
+
       - name: Wait for frontend HTTP 200
         run: |
           for attempt in $(seq 1 60); do
@@ -246,6 +277,51 @@ jobs:
             docker compose --env-file ./backend/.env logs frontend
             exit 1
           fi
+
+      - name: Verify frontend SEO proxy endpoints
+        run: |
+          robots_status="$(curl -sS -D /tmp/frontend-robots.headers -o /tmp/frontend-robots.txt -w '%{http_code}' http://127.0.0.1:3000/robots.txt)"
+          if [ "${robots_status}" != "200" ]; then
+            echo "::error::frontend /robots.txt returned HTTP ${robots_status}"
+            exit 1
+          fi
+          grep -qi '^content-type: text/plain' /tmp/frontend-robots.headers || { echo "::error::frontend /robots.txt has unexpected Content-Type"; exit 1; }
+          grep -q 'User-agent: \*' /tmp/frontend-robots.txt || { echo "::error::frontend /robots.txt is missing User-agent"; exit 1; }
+          grep -q '^Sitemap: ' /tmp/frontend-robots.txt || { echo "::error::frontend /robots.txt is missing a Sitemap line"; exit 1; }
+
+          sitemap_status="$(curl -sS -D /tmp/frontend-sitemap.headers -o /tmp/frontend-sitemap.xml -w '%{http_code}' http://127.0.0.1:3000/sitemap.xml)"
+          if [ "${sitemap_status}" != "200" ]; then
+            echo "::error::frontend /sitemap.xml returned HTTP ${sitemap_status}"
+            exit 1
+          fi
+          grep -qi '^content-type: application/xml' /tmp/frontend-sitemap.headers || { echo "::error::frontend /sitemap.xml has unexpected Content-Type"; exit 1; }
+          grep -q '<urlset' /tmp/frontend-sitemap.xml || { echo "::error::frontend /sitemap.xml is missing <urlset"; exit 1; }
+          grep -q '/writers' /tmp/frontend-sitemap.xml || { echo "::error::frontend /sitemap.xml is missing the writers page"; exit 1; }
+          echo "frontend robots.txt and sitemap.xml proxy correctly"
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Enable Corepack for Playwright
+        working-directory: frontend
+        run: corepack enable
+
+      - name: Install frontend dependencies for Playwright
+        working-directory: frontend
+        run: yarn install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: yarn playwright install --with-deps chromium
+
+      - name: Run Playwright smoke tests
+        working-directory: frontend
+        env:
+          E2E_BASE_URL: http://localhost:3000
+        run: yarn test:e2e
 
       - name: Tear down
         if: always()
