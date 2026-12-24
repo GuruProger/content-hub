@@ -1,8 +1,8 @@
 import json
-from typing import Any
 
 import pytest
 from fastapi import FastAPI, Request
+from starlette.types import ASGIApp, Message, Scope
 
 from core.middleware import (
     MAX_REQUEST_BODY_BYTES,
@@ -17,7 +17,7 @@ def _scope(
     method: str = "POST",
     path: str = "/jwt/register/",
     headers: list[tuple[bytes, bytes]] | None = None,
-) -> dict[str, Any]:
+) -> Scope:
     return {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.3"},
@@ -36,19 +36,19 @@ def _scope(
 
 
 async def _call_asgi(
-    asgi_app: Any,
-    scope: dict[str, Any],
-    incoming: list[dict[str, Any]] | None = None,
+    asgi_app: ASGIApp,
+    scope: Scope,
+    incoming: list[Message] | None = None,
 ) -> tuple[int | None, bytes]:
-    messages = list(incoming or [])
-    sent: list[dict[str, Any]] = []
+    messages: list[Message] = list(incoming or [])
+    sent: list[Message] = []
 
-    async def receive() -> dict[str, Any]:
+    async def receive() -> Message:
         if messages:
             return messages.pop(0)
         return {"type": "http.disconnect"}
 
-    async def send(message: dict[str, Any]) -> None:
+    async def send(message: Message) -> None:
         sent.append(message)
 
     await asgi_app(scope, receive, send)
@@ -92,14 +92,14 @@ async def test_oversized_content_length_rejected_without_reading_body():
     )
     receive_called = False
 
-    async def receive() -> dict[str, Any]:
+    async def receive() -> Message:
         nonlocal receive_called
         receive_called = True
         return {"type": "http.request", "body": b"", "more_body": False}
 
-    sent: list[dict[str, Any]] = []
+    sent: list[Message] = []
 
-    async def send(message: dict[str, Any]) -> None:
+    async def send(message: Message) -> None:
         sent.append(message)
 
     await app(scope, receive, send)
@@ -122,7 +122,7 @@ async def test_oversized_content_length_rejected_without_reading_body():
 @pytest.mark.asyncio
 async def test_chunked_raw_asgi_body_over_limit_returns_413():
     chunk = b"x" * (1024 * 1024)
-    incoming = [
+    incoming: list[Message] = [
         {"type": "http.request", "body": chunk, "more_body": True}
         for _ in range(10)
     ]

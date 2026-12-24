@@ -1,14 +1,9 @@
-from collections.abc import Awaitable, Callable
-from typing import Any
-
-from starlette.requests import Headers
+from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024
 REQUEST_BODY_TOO_LARGE_DETAIL = "Request body too large"
-
-ASGIReceive = Callable[[], Awaitable[dict[str, Any]]]
-ASGISend = Callable[[dict[str, Any]], Awaitable[None]]
 
 
 class RequestBodySizeLimitMiddleware:
@@ -21,7 +16,7 @@ class RequestBodySizeLimitMiddleware:
 
     def __init__(
         self,
-        app: Callable[..., Awaitable[None]],
+        app: ASGIApp,
         *,
         max_body_size: int = MAX_REQUEST_BODY_BYTES,
     ) -> None:
@@ -30,9 +25,9 @@ class RequestBodySizeLimitMiddleware:
 
     async def __call__(
         self,
-        scope: dict[str, Any],
-        receive: ASGIReceive,
-        send: ASGISend,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
     ) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -58,7 +53,7 @@ class RequestBodySizeLimitMiddleware:
             if message_type == "http.disconnect":
                 disconnect_message = message
 
-                async def disconnected_receive() -> dict[str, Any]:
+                async def disconnected_receive() -> Message:
                     return disconnect_message
 
                 await self.app(scope, disconnected_receive, send)
@@ -77,7 +72,7 @@ class RequestBodySizeLimitMiddleware:
         buffered_body = bytes(body)
         replay_pending = True
 
-        async def replay_receive() -> dict[str, Any]:
+        async def replay_receive() -> Message:
             nonlocal replay_pending
             if replay_pending:
                 replay_pending = False
@@ -92,9 +87,9 @@ class RequestBodySizeLimitMiddleware:
 
     async def _send_too_large(
         self,
-        scope: dict[str, Any],
-        receive: ASGIReceive,
-        send: ASGISend,
+        scope: Scope,
+        receive: Receive,
+        send: Send,
     ) -> None:
         response = JSONResponse(
             status_code=413,

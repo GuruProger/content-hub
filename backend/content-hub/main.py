@@ -32,8 +32,10 @@ from core.models import db_helper
 
 
 async def request_validation_exception_handler(
-    _request: Request, exc: RequestValidationError
+    _request: Request, exc: Exception
 ) -> JSONResponse:
+    if not isinstance(exc, RequestValidationError):
+        raise exc
     detail = []
     for error in exc.errors():
         if not isinstance(error, dict):

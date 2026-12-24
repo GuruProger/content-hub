@@ -673,7 +673,12 @@ class TestUserAPI:
                 await users_crud.update_user(
                     session=session,
                     user_id=user_id,
-                    user_update=UserUpdateSchema(bio="Blocked update"),
+                    user_update=UserUpdateSchema(
+                        username=None,
+                        email=None,
+                        bio="Blocked update",
+                        password=None,
+                    ),
                 )
             assert exc_info.value.status_code == 403
             assert exc_info.value.detail == "No access."
@@ -710,7 +715,12 @@ class TestUserAPI:
             updated = await users_crud.update_user(
                 session=session,
                 user_id=user_id,
-                user_update=UserUpdateSchema(),
+                user_update=UserUpdateSchema(
+                    username=None,
+                    email=None,
+                    bio=None,
+                    password=None,
+                ),
                 avatar=avatar,
             )
 
