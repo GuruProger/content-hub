@@ -1,14 +1,18 @@
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException, UploadFile
 
 from api.auth import auth_utils
 from api.auth.auth_config import get_current_auth_user
 from api.auth.auth_utils import decode_jwt
 from core.models import User
 from core.models.user import AccountStatus
+from core.schemas.user import UserUpdateSchema
+from crud import users as users_crud
 from main import app
 
 BASE_URL = "/api/v1/users/"
@@ -651,3 +655,64 @@ class TestUserAPI:
         detail = response.json()["detail"]
         assert isinstance(detail, dict), detail
         assert detail["loc"] == "email"
+
+    @pytest.mark.asyncio
+    async def test_update_user_locks_row_and_rejects_inactive_account(
+        self, async_client, user_data: dict, get_async_session
+    ):
+        user_id = await self._create_user(async_client, user_data)
+
+        async with get_async_session as session:
+            stored = await session.get(User, user_id)
+            assert stored is not None
+            stored.status = AccountStatus.BANNED
+            await session.commit()
+
+        async with get_async_session as session:
+            with pytest.raises(HTTPException) as exc_info:
+                await users_crud.update_user(
+                    session=session,
+                    user_id=user_id,
+                    user_update=UserUpdateSchema(bio="Blocked update"),
+                )
+            assert exc_info.value.status_code == 403
+            assert exc_info.value.detail == "No access."
+            await session.rollback()
+
+        async with get_async_session as session:
+            stored = await session.get(User, user_id)
+            assert stored is not None
+            assert stored.bio is None
+
+    @pytest.mark.asyncio
+    async def test_update_user_processes_avatar_before_locking_row(
+        self, async_client, user_data: dict, get_async_session, monkeypatch
+    ):
+        user_id = await self._create_user(async_client, user_data)
+        events: list[str] = []
+        original_get_user = users_crud.get_user_by_id
+
+        async def recording_get_user(session, target_id, *, for_update=False):
+            events.append(f"get:{for_update}")
+            return await original_get_user(
+                session, target_id, for_update=for_update
+            )
+
+        async def fake_process_avatar(upload):
+            events.append("avatar")
+            return b"processed-avatar"
+
+        monkeypatch.setattr(users_crud, "get_user_by_id", recording_get_user)
+        monkeypatch.setattr(users_crud, "process_avatar", fake_process_avatar)
+
+        avatar = UploadFile(file=BytesIO(b"raw"), filename="avatar.png")
+        async with get_async_session as session:
+            updated = await users_crud.update_user(
+                session=session,
+                user_id=user_id,
+                user_update=UserUpdateSchema(),
+                avatar=avatar,
+            )
+
+        assert events == ["avatar", "get:True"]
+        assert updated.avatar == b"processed-avatar"

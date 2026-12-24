@@ -497,7 +497,7 @@ Returns a public user profile. No authentication required. Soft-deleted users re
 
 Partially updates the authenticated user's profile. Only the user with `id == user_id` may update it.
 
-**Authentication:** required. A non-owner receives `403 {"detail": "No access."}`.
+**Authentication:** required. A non-owner receives `403 {"detail": "No access."}`. The profile row is locked for update and must still be `active`; if the account was banned or soft-deleted concurrently, the update is rejected with `403 {"detail": "No access."}` before any mutation.
 
 **Content-Type:** `multipart/form-data`. All fields are optional; omitted fields are unchanged.
 

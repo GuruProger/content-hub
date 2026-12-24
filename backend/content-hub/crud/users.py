@@ -161,7 +161,13 @@ async def update_user(
         Avatar updates completely replace any existing avatar.
         Email and password changes require the current password.
     """
-    user = await get_user_by_id(session, user_id)
+    processed_avatar = await process_avatar(avatar) if avatar else None
+    user = await get_user_by_id(session, user_id, for_update=True)
+    if user.status != AccountStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No access.",
+        )
     update_data = user_update.model_dump(exclude_unset=True)
     password_changed = False
 
@@ -186,8 +192,8 @@ async def update_user(
         )
         password_changed = True
 
-    if avatar:
-        update_data["avatar"] = await process_avatar(avatar)
+    if processed_avatar is not None:
+        update_data["avatar"] = processed_avatar
 
     for field, value in update_data.items():
         if value is not None:
