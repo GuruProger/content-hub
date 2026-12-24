@@ -1,15 +1,38 @@
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.models import Article, Comment
+from core.models import Article, Comment, User
+from core.models.user import AccountStatus
+
+
+def article_author_active_clause():
+    """SQL condition: the article's author account is active."""
+    return Article.author.has(User.status == AccountStatus.ACTIVE)
+
+
+def comment_author_active_clause():
+    """SQL condition: the comment's author account is active."""
+    return Comment.user.has(User.status == AccountStatus.ACTIVE)
 
 
 def article_visibility_clause(viewer_id: int | None):
-    """SQL condition: published articles or the viewer's own drafts."""
-    clause = Article.is_published.is_(True)
+    """SQL condition: published articles by active authors, or the viewer's own drafts."""
+    clause = and_(Article.is_published.is_(True), article_author_active_clause())
     if viewer_id is not None:
-        return or_(clause, Article.user_id == viewer_id)
+        return and_(
+            article_author_active_clause(),
+            or_(Article.is_published.is_(True), Article.user_id == viewer_id),
+        )
     return clause
+
+
+def is_article_visible_to(article: Article, viewer_id: int | None) -> bool:
+    """In-memory mirror of ``article_visibility_clause`` for a loaded article."""
+    if article.author.status != AccountStatus.ACTIVE:
+        return False
+    return article.is_published or (
+        viewer_id is not None and article.user_id == viewer_id
+    )
 
 
 async def is_article_visible(
@@ -32,6 +55,7 @@ async def is_comment_visible(
         .where(
             Comment.id == comment_id,
             article_visibility_clause(viewer_id),
+            comment_author_active_clause(),
         )
     )
     result = await session.execute(stmt)

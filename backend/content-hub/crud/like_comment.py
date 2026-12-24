@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import Article, Comment
 from core.models.like_comment import LikeComment
-from crud.visibility import article_visibility_clause
+from crud.visibility import article_visibility_clause, comment_author_active_clause
 from utils.db_errors import get_sqlstate
 
 LIKE_COMMENT_SORT_COLUMNS = {"created_at": LikeComment.created_at}
@@ -119,6 +119,7 @@ class LikeCommentManager:
             .filter(
                 LikeComment.user_id == user_id,
                 article_visibility_clause(viewer_id),
+                comment_author_active_clause(),
             )
         )
         total = (

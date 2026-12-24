@@ -8,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from core.config import settings
-from core.models import Article, ArticleTag, Bookmark, Comment, LikeArticle, Tag
+from core.models import Article, ArticleTag, Bookmark, Comment, LikeArticle, Tag, User
 from core.models.mixins.timestamp_mixin import utc_now
+from core.models.user import AccountStatus
 from core.schemas.article import (
     ArticleCreateSchema,
     ArticlePreviewSchema,
@@ -18,6 +19,7 @@ from core.schemas.article import (
     TagReadSchema,
 )
 from core.schemas.common import AuthorBriefSchema
+from crud.visibility import article_author_active_clause
 from utils.article_utils import (
     delete_unused_tags,
     process_tags,
@@ -269,7 +271,10 @@ async def get_user_articles_page(
     offset: int = 0,
 ) -> tuple[Sequence[Article], int]:
     """Retrieve a page of a user's articles with tags and author."""
-    base_query = select(Article).where(Article.user_id == user_id)
+    base_query = select(Article).where(
+        Article.user_id == user_id,
+        article_author_active_clause(),
+    )
     if published_filter is not None:
         base_query = base_query.where(Article.is_published.is_(published_filter))
 
@@ -311,7 +316,10 @@ async def get_suggested_articles_page(
     half-open range ``created_at < end_date + 1 day`` so sub-second timestamps
     on that day are not dropped.
     """
-    base_query = select(Article).where(Article.is_published.is_(True))
+    base_query = select(Article).where(
+        Article.is_published.is_(True),
+        article_author_active_clause(),
+    )
 
     if start_date:
         base_query = base_query.where(Article.created_at >= start_date)
@@ -366,7 +374,10 @@ async def get_published_article_sitemap_entries(
     """Return ``(id, updated_at)`` pairs for published articles, newest first."""
     result = await session.execute(
         select(Article.id, Article.updated_at)
-        .where(Article.is_published.is_(True))
+        .where(
+            Article.is_published.is_(True),
+            article_author_active_clause(),
+        )
         .order_by(Article.created_at.desc(), Article.id.desc())
     )
     return [(row.id, row.updated_at) for row in result.all()]
@@ -397,6 +408,7 @@ async def get_related_articles(
         .join(ArticleTag, ArticleTag.article_id == Article.id)
         .where(
             Article.is_published.is_(True),
+            article_author_active_clause(),
             Article.id != article_id,
             ArticleTag.tag_id.in_(list(tag_ids)),
         )
@@ -473,7 +485,11 @@ async def get_article_stats(
 
     comment_counts_result = await session.execute(
         select(Comment.article_id, func.count(Comment.id))
-        .where(Comment.article_id.in_(ids))
+        .join(User, Comment.user_id == User.id)
+        .where(
+            Comment.article_id.in_(ids),
+            User.status == AccountStatus.ACTIVE,
+        )
         .group_by(Comment.article_id)
     )
     comment_counts = {

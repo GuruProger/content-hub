@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from core.models import Article, Comment, LikeComment
-from crud.visibility import article_visibility_clause
+from crud.visibility import article_visibility_clause, comment_author_active_clause
 from utils.db_errors import get_sqlstate
 
 COMMENT_SORT_COLUMNS = {
@@ -164,7 +164,13 @@ class CommentManager:
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[Comment], int]:
-        base = select(Comment).filter(Comment.article_id == article_id)
+        base = (
+            select(Comment)
+            .filter(
+                Comment.article_id == article_id,
+                comment_author_active_clause(),
+            )
+        )
         total = (
             await self.db_session.execute(
                 select(func.count()).select_from(base.subquery())
@@ -191,6 +197,7 @@ class CommentManager:
             .filter(
                 Comment.user_id == user_id,
                 article_visibility_clause(viewer_id),
+                comment_author_active_clause(),
             )
         )
         total = (

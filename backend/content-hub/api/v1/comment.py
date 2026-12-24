@@ -16,7 +16,7 @@ from crud.comment import (
     attach_comment_article_titles,
     attach_comment_stats,
 )
-from crud.visibility import is_article_visible
+from crud.visibility import is_article_visible, is_comment_visible
 
 router = APIRouter(tags=["Comments"])
 
@@ -119,9 +119,7 @@ async def get_comment_endpoint(
     manager = CommentManager(db)
     comment = await manager.get_comment(comment_id)
     viewer_id = current_user.id if current_user else None
-    if not comment or not await is_article_visible(
-        db, comment.article_id, viewer_id
-    ):
+    if not comment or not await is_comment_visible(db, comment_id, viewer_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
@@ -166,8 +164,8 @@ async def update_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if not existing_comment or not await is_article_visible(
-        db, existing_comment.article_id, current_user.id
+    if not existing_comment or not await is_comment_visible(
+        db, comment_id, current_user.id
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -194,8 +192,8 @@ async def delete_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if not existing_comment or not await is_article_visible(
-        db, existing_comment.article_id, current_user.id
+    if not existing_comment or not await is_comment_visible(
+        db, comment_id, current_user.id
     ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

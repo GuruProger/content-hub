@@ -18,6 +18,7 @@ from core.schemas.article import (
 from core.schemas.pagination import Page
 from core.schemas.validation import contains_nul_byte
 from crud import articles as articles_crud
+from crud.visibility import is_article_visible_to
 
 router = APIRouter(tags=["Articles"])
 
@@ -239,8 +240,8 @@ async def get_related_articles_endpoint(
         session=session,
         article_id=article_id,
     )
-    is_owner = current_user is not None and article.user_id == current_user.id
-    if not article.is_published and not is_owner:
+    viewer_id = current_user.id if current_user else None
+    if not is_article_visible_to(article, viewer_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Article not found",
@@ -280,8 +281,8 @@ async def get_article_endpoint(
         session=session,
         article_id=article_id,
     )
-    is_owner = current_user is not None and article.user_id == current_user.id
-    if not article.is_published and not is_owner:
+    viewer_id = current_user.id if current_user else None
+    if not is_article_visible_to(article, viewer_id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Article not found",

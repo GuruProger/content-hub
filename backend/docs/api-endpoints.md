@@ -55,15 +55,15 @@ On these endpoints:
 | Token for inactive user | `401 {"detail": "Inactive user"}` |
 | Token for missing user, or mismatched `ver` | `401 {"detail": "Invalid token"}` |
 
-### Draft visibility
+### Visibility
 
-An article is visible when it is published **or** when the authenticated viewer is its author. A comment or like is visible only when its article is visible. This rule applies to:
+An article is visible when its author account is `active` **and** either it is published **or** the authenticated viewer is its author. A comment is visible when its author account is `active` **and** its article is visible. A like is visible only when its target article or comment is visible. This rule applies to:
 
-- `GET /api/v1/articles/{article_id}` and article previews;
-- comment lists, comment reads, and comment mutations (including creating a comment);
+- `GET /api/v1/articles/{article_id}`, article previews, `GET /api/v1/articles/user/{user_id}`, `GET /api/v1/articles/{article_id}/related`, `/feed.xml`, `/sitemap.xml`, tags listing/counts, and bookmark/like listings;
+- `GET /api/v1/comments/article/{article_id}`, `GET /api/v1/comments/user/{user_id}`, `GET /api/v1/comments/{comment_id}`, and comment mutations (including creating a comment);
 - article-like and comment-like reads, lists, creates, and deletes.
 
-Hidden drafts and their comments/likes return the endpoint's normal `404` (`Article not found`, `Comment not found`, or `Like not found`) rather than revealing that they exist. The owner can see and act on their own drafts. See each endpoint for details.
+Content authored by banned or soft-deleted accounts is hidden from every public surface: articles disappear from suggested/user/related/feed/sitemap/tags/bookmark/like listings and direct reads; comments disappear from comment listings and direct reads; hidden comments are excluded from article `comment_count`. Hidden content returns the endpoint's normal `404` (`Article not found`, `Comment not found`, or `Like not found`) rather than revealing that it exists. The owner can see and act on their own drafts. See each endpoint for details.
 
 ### Pagination and sorting
 
@@ -101,7 +101,7 @@ All list endpoints return a page envelope:
 | `400` | Duplicate like (`Like already exists`), self-ban (`Cannot ban yourself`), invalid tags (`Validation error`), invalid avatar content type/dimensions/decompression bomb or oversized re-encoded avatar (`Avatar file is too large`), article DB integrity error (`Database integrity error`), comment/other DB integrity errors (`Database integrity error`) |
 | `401` | Bad credentials, `Invalid token` (including tokens missing `exp`/`iat`), `Invalid refresh token`, `Inactive user`, missing token on the admin status endpoint (`Not authenticated`) |
 | `403` | Missing/non-Bearer auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`), wrong/missing current password on credential change (`Invalid current password`), inactive `dev` user under `DISABLE_AUTH` (`Disabled-auth dev user is not active`), non-admin on the admin status endpoint (`Admin access required`) |
-| `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), soft-deleted user profile (`User not found`), hidden draft (`Article not found`/`Comment not found`/`Like not found`), missing related object on create (`Related object not found`), unmatched route or non-numeric path segment on an `int`-converter route (`Not Found`) |
+| `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), soft-deleted user profile (`User not found`), hidden draft or content authored by a banned/soft-deleted account (`Article not found`/`Comment not found`/`Like not found`), missing related object on create (`Related object not found`), unmatched route or non-numeric path segment on an `int`-converter route (`Not Found`) |
 | `409` | Duplicate username/email on `POST /jwt/register/` (`Username or email already exists.`) or `PATCH /api/v1/users/{user_id}` (`{"loc": "username" \| "email", "msg": "..."}`); status change for a deleted user (`Cannot change status of deleted user`) |
 | `413` | Uploaded avatar file exceeds 5 MB before processing |
 | `415` | Avatar has an unsupported/corrupt image format or cannot be decoded as an image |
@@ -139,7 +139,7 @@ Public liveness/readiness check. Does not require authentication and does not in
 
 ### GET `/feed.xml`
 
-Public RSS 2.0 feed of published articles, newest first by `created_at` then `id` descending. Does not require authentication and never includes drafts, even when a valid `Authorization` header is sent. Responses carry `Content-Type: application/rss+xml; charset=utf-8` and `Cache-Control: public, max-age=300`. Article text, tag names, and other XML text are sanitized by dropping XML 1.0-invalid characters from legacy rows so the document always stays well-formed.
+Public RSS 2.0 feed of published articles by active authors, newest first by `created_at` then `id` descending. Does not require authentication and never includes drafts or articles whose author is banned/soft-deleted, even when a valid `Authorization` header is sent. Responses carry `Content-Type: application/rss+xml; charset=utf-8` and `Cache-Control: public, max-age=300`. Article text, tag names, and other XML text are sanitized by dropping XML 1.0-invalid characters from legacy rows so the document always stays well-formed.
 
 **Query parameters**
 
@@ -206,7 +206,7 @@ XML special characters (`&`, `<`, `>`, quotes) are escaped by the serializer, an
 Public XML sitemap (`Content-Type: application/xml; charset=utf-8`, `Cache-Control: public, max-age=300`) listing indexable frontend URLs built from `SITE_URL`:
 
 - Static pages: `${SITE_URL}/`, `${SITE_URL}/writers`, `${SITE_URL}/about`.
-- Published articles: `${SITE_URL}/articles/{article_id}` with `<lastmod>` set to `updated_at` in W3C datetime format (`YYYY-MM-DDTHH:MM:SSZ`, naive UTC treated as UTC). Drafts are never included.
+- Published articles by active authors: `${SITE_URL}/articles/{article_id}` with `<lastmod>` set to `updated_at` in W3C datetime format (`YYYY-MM-DDTHH:MM:SSZ`, naive UTC treated as UTC). Drafts and articles by banned/soft-deleted authors are never included.
 - Active writer profiles: `${SITE_URL}/users/{user_id}` for users whose status is `active` (soft-deleted and banned accounts are excluded).
 
 URLs are unique; `lastmod` is only emitted for articles. Non-GET methods return `405`.
@@ -607,7 +607,7 @@ Prefix: `/api/v1/articles`
 | `is_published` | boolean | Publication flag |
 | `rating` | number | Article rating (separate from likes) |
 | `like_count` | integer | Number of article likes |
-| `comment_count` | integer | Number of comments on the article (all comments, not viewer-dependent) |
+| `comment_count` | integer | Number of comments on the article authored by active accounts (not viewer-dependent; comments by banned/soft-deleted accounts are excluded) |
 | `is_liked` | boolean | Whether the authenticated viewer liked the article; `false` for anonymous |
 | `is_saved` | boolean | Whether the authenticated viewer bookmarked the article; `false` for anonymous |
 | `tags` | array | `TagReadSchema[]` in persisted tag order |
@@ -655,7 +655,7 @@ Creates an article as the authenticated user.
 
 ### GET `/api/v1/articles/suggested/`
 
-Returns a page of **published** articles only (`is_published = true`). Optional authentication affects `is_liked`.
+Returns a page of **published** articles by **active** authors only (`is_published = true`; banned/soft-deleted authors are excluded). Optional authentication affects `is_liked`.
 
 > Pagination uses `limit` and `offset`; the legacy query parameter is no longer accepted.
 
@@ -716,7 +716,7 @@ The canonical path includes the trailing slash. `GET /api/v1/articles/suggested`
 
 ### GET `/api/v1/articles/user/{user_id}`
 
-Returns a page of a user's articles. Optional authentication. Each item is an `ArticlePreviewSchema` **without** the `content` key. Unknown `user_id` values return an empty page (`total: 0`).
+Returns a page of a user's articles. Optional authentication. Each item is an `ArticlePreviewSchema` **without** the `content` key. Unknown `user_id` values, and users who are banned or soft-deleted, return an empty page (`total: 0`).
 
 **Visibility rules (`published` query parameter):**
 
@@ -748,9 +748,9 @@ Returns published stories that share at least one tag with the target article (t
 
 **Ranking and rules:**
 
-- Only **published** articles are candidates; the target article itself, drafts, and articles with no shared tags are excluded.
+- Only **published** articles by **active** authors are candidates; the target article itself, drafts, articles by banned/soft-deleted authors, and articles with no shared tags are excluded.
 - Ordering: number of shared tags descending, then `created_at` descending, then `id` descending.
-- A missing target or a draft target requested by anyone other than its author returns `404 {"detail": "Article not found"}`. The owner can request related stories for their own draft.
+- A missing target, a target by a banned/soft-deleted author, or a draft target requested by anyone other than its author returns `404 {"detail": "Article not found"}`. The owner can request related stories for their own draft.
 - An article with no tags returns `200` with `total: 0` and `items: []`.
 - Each item is an `ArticlePreviewSchema` without the `content` key, with `comment_count` and viewer-dependent `like_count`, `is_liked`, and `is_saved`.
 - `total` is the number of published candidates sharing at least one tag (before `limit`); `offset` is always `0`.
@@ -800,9 +800,10 @@ Returns one article. Optional authentication.
 
 | Article state | Viewer | Result |
 |---------------|--------|--------|
-| Published | Anyone | `200 ArticleReadSchema` |
-| Draft | Authenticated owner | `200 ArticleReadSchema` |
-| Draft | Anonymous or another user | `404 {"detail": "Article not found"}` |
+| Published, active author | Anyone | `200 ArticleReadSchema` |
+| Draft, active author | Authenticated owner | `200 ArticleReadSchema` |
+| Draft, active author | Anonymous or another user | `404 {"detail": "Article not found"}` |
+| Published or draft, banned/soft-deleted author | Anyone | `404 {"detail": "Article not found"}` |
 | Missing | Anyone | `404 {"detail": "Article not found"}` |
 
 Invalid/expired optional-auth tokens return `401 Invalid token`.
@@ -925,8 +926,9 @@ Both return `Page[CommentOut]`. Invalid query params return `422`; paths use `{.
 Draft visibility for comments:
 
 - Comments on a draft are visible only to the draft's author.
-- `GET /article/{article_id}` returns `404 {"detail": "Article not found"}` if the article is missing or is a draft hidden from the viewer (including anonymous viewers).
-- `GET /user/{user_id}` returns only comments attached to visible articles (published, or the viewer's own drafts) and returns an empty page (`total: 0`) for unknown user IDs.
+- Comments authored by banned or soft-deleted accounts are not visible anywhere (listings, direct reads, or mutation visibility checks) and are excluded from article `comment_count`.
+- `GET /article/{article_id}` returns `404 {"detail": "Article not found"}` if the article is missing, is a draft hidden from the viewer (including anonymous viewers), or has a banned/soft-deleted author.
+- `GET /user/{user_id}` returns only comments by active authors attached to visible articles (published, or the viewer's own drafts) and returns an empty page (`total: 0`) for unknown user IDs or banned/soft-deleted authors.
 
 ### GET `/api/v1/comments/article/{article_id}`
 
@@ -936,7 +938,7 @@ Lists comments for a visible article, oldest first by default. Optional authenti
 
 ### GET `/api/v1/comments/user/{user_id}`
 
-Lists comments authored by a user on visible articles, oldest first by default. Optional authentication; comments on hidden drafts are filtered out. Each item includes the current `article_title`, which the frontend profile "Comments" tab uses to link back to the discussion (`order=desc` shows the newest activity first).
+Lists comments authored by a user on visible articles, oldest first by default. Optional authentication; comments on hidden drafts and comments by banned/soft-deleted authors are filtered out. Each item includes the current `article_title`, which the frontend profile "Comments" tab uses to link back to the discussion (`order=desc` shows the newest activity first).
 
 **Responses:** `200 Page[CommentOut]`, `401 Invalid token`, `404 Not Found` (non-integer path segment), `422` invalid query values.
 
@@ -1017,7 +1019,7 @@ Prefixes:
 
 A like is uniquely identified by its composite primary key: `(article_id, user_id)` for article likes and `(comment_id, user_id)` for comment likes. Each user can like a target at most once.
 
-Draft visibility applies to likes: likes and like counts on a draft are visible only to the draft author, and creating a like requires the target to be visible to the current user. This also hides comments and comment likes attached to drafts from other viewers.
+Visibility rules apply to likes: likes and like counts on a draft are visible only to the draft author, and creating a like requires the target to be visible to the current user. This also hides comments and comment likes attached to drafts or authored by banned/soft-deleted accounts, and hides likes on articles by banned/soft-deleted authors, from other viewers and public listings.
 
 ### Schemas
 
@@ -1179,7 +1181,7 @@ Prefix: `/api/v1/tags`
 
 ### GET `/api/v1/tags/`
 
-Anonymous. Returns tags attached to at least one **published** article (tags used only by drafts are omitted), ordered by `article_count` descending, then `name` ascending in deterministic C/byte order (independent of database locale).
+Anonymous. Returns tags attached to at least one **published** article by an **active** author (tags used only by drafts or by banned/soft-deleted authors are omitted), ordered by `article_count` descending, then `name` ascending in deterministic C/byte order (independent of database locale). Counts only include published articles by active authors.
 
 **Query parameters:**
 
@@ -1225,7 +1227,7 @@ Bookmarks are private per-user saved articles. A user can bookmark an article at
 
 ### GET `/api/v1/bookmarks/`
 
-Returns the authenticated user's saved stories as `Page[ArticlePreviewSchema]` (`content` key omitted), ordered by bookmark creation time descending with `article_id` as tie-breaker. Articles the user can no longer see (for example, a draft that belongs to someone else) are excluded; the user's own drafts remain visible.
+Returns the authenticated user's saved stories as `Page[ArticlePreviewSchema]` (`content` key omitted), ordered by bookmark creation time descending with `article_id` as tie-breaker. Articles the user can no longer see (for example, a draft that belongs to someone else, or an article authored by a banned/soft-deleted account) are excluded; the user's own drafts remain visible.
 
 **Authentication:** required.
 
