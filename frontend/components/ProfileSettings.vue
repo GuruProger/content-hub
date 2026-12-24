@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import type { UserPublic, UserUpdateResponse } from "~/types/api";
 import { useApi } from "~/composables/useApi";
 import { useAuth } from "~/composables/useAuth";
@@ -61,9 +61,9 @@ const currentEmail = computed(() => auth.user.value?.email || "");
 const previewUsername = computed(() => username.value || props.profile.username);
 const previewAvatar = computed(() => avatarPreview.value || props.profile.avatar);
 
-const profileFieldsDirty = computed(
-  () => username.value !== props.profile.username || bio.value !== (props.profile.bio || ""),
-);
+function differsFromProfile(source: UserPublic): boolean {
+  return username.value !== source.username || bio.value !== (source.bio || "");
+}
 
 function syncProfileFields(source: UserPublic = props.profile) {
   username.value = source.username;
@@ -71,11 +71,12 @@ function syncProfileFields(source: UserPublic = props.profile) {
 }
 
 // Only refresh local fields when the profile belongs to another user or the
-// user has no unsaved edits; otherwise an email save reload would wipe drafts.
+// user had no unsaved edits relative to the previous profile; otherwise an
+// email save reload would wipe local drafts.
 watch(
   () => props.profile,
   (next, previous) => {
-    if (!previous || next.id !== previous.id || !profileFieldsDirty.value) {
+    if (!previous || next.id !== previous.id || !differsFromProfile(previous)) {
       syncProfileFields(next);
     }
   },
