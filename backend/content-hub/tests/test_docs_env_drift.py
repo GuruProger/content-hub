@@ -2,10 +2,12 @@
 
 Pure file parsing plus ``Settings.model_fields`` inspection: these tests never
 open a database connection or touch the network, so they stay fast and run
-without PostgreSQL fixtures. They fail when ``backend/.env.example`` stops
-advertising a documented setting, when ``backend/docs/api-endpoints.md``
-forgets a variable the template exposes, or when the test database stops being
-isolated from the application database.
+without requesting PostgreSQL fixtures. ``tests/conftest.py`` defers database
+validation and engine creation to fixtures, so collecting and running these
+tests does not connect to the database. They fail when
+``backend/.env.example`` stops advertising a documented setting, when
+``backend/docs/api-endpoints.md`` forgets a variable the template exposes, or
+when the test database stops being isolated from the application database.
 """
 
 import re

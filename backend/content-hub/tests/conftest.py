@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING
 
 import pytest_asyncio
-from sqlalchemy import NullPool
+from sqlalchemy import NullPool, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -51,8 +51,22 @@ def _require_session_maker() -> async_sessionmaker[AsyncSession]:
     return _async_session_maker
 
 
+async def _truncate_all_tables(engine: AsyncEngine) -> None:
+    from core.models.base import Base
+
+    table_names = ", ".join(
+        f'"{table.name}"' for table in Base.metadata.sorted_tables
+    )
+    if not table_names:
+        return
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE")
+        )
+
+
 @pytest_asyncio.fixture(scope="session")
-async def prepare_database() -> AsyncGenerator[None, None]:
+async def _database_schema() -> AsyncGenerator[None, None]:
     from core.models.base import Base
 
     _initialize_database()
@@ -67,6 +81,17 @@ async def prepare_database() -> AsyncGenerator[None, None]:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
         await engine.dispose()
+
+
+@pytest_asyncio.fixture(scope="function")
+async def prepare_database(
+    _database_schema: None,
+) -> AsyncGenerator[None, None]:
+    try:
+        yield
+    finally:
+        assert _engine is not None
+        await _truncate_all_tables(_engine)
 
 
 async def create_async_session() -> AsyncGenerator[AsyncSession, None]:
@@ -88,7 +113,9 @@ async def override_get_async_session() -> AsyncGenerator[AsyncSession, None]:
 
 
 @pytest_asyncio.fixture
-async def async_client(prepare_database: None) -> AsyncGenerator["AsyncClient", None]:
+async def async_client(
+    prepare_database: None,
+) -> AsyncGenerator["AsyncClient", None]:
     from httpx import ASGITransport, AsyncClient
 
     from core.models.db_helper import db_helper

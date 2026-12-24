@@ -155,15 +155,13 @@ async def test_writers_directory_counts_ordering_and_visibility(
     assert escaped.status_code == 200, escaped.text
     assert escaped.json()["total"] == 0
 
-    # Blank q is ignored: same total and page as no q (the test database can
-    # hold more than 100 users, so compare the whole page instead of expecting
-    # specific zero-count writers on the first page).
+    # Blank q is ignored: each test starts from a truncated schema, so only
+    # the active writers created in this test are listed.
     all_plain = await async_client.get(USERS_URL, params={"limit": 100})
     all_blank = await async_client.get(USERS_URL, params={"limit": 100, "q": "   "})
     assert all_plain.status_code == 200, all_plain.text
     assert all_blank.status_code == 200, all_blank.text
-    assert all_plain.json()["total"] == all_blank.json()["total"]
-    assert all_plain.json()["total"] >= 3
+    assert all_plain.json()["total"] == 3
     assert all_plain.json()["items"] == all_blank.json()["items"]
     assert alpha_id not in {delta_id, epsilon_id}
     assert gamma_id not in {delta_id, epsilon_id}
