@@ -1,7 +1,7 @@
-from typing import Iterable, List
+from typing import Any, Iterable, List, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -128,4 +128,4 @@ async def delete_unused_tags(
         .execution_options(synchronize_session=False)
     )
     result = await session.execute(stmt)
-    return result.rowcount or 0
+    return cast(CursorResult[Any], result).rowcount or 0

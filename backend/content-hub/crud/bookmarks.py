@@ -1,5 +1,7 @@
+from typing import Any, cast
+
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -65,7 +67,7 @@ async def delete_bookmark(
             Bookmark.user_id == user_id,
         )
     )
-    deleted_rows = result.rowcount
+    deleted_rows = cast(CursorResult[Any], result).rowcount
     await session.commit()
     if deleted_rows == 0:
         raise HTTPException(

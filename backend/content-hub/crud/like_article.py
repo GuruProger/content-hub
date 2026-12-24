@@ -1,5 +1,7 @@
+from typing import Any, cast
+
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,7 +79,7 @@ class LikeManager:
                 LikeArticle.user_id == user_id,
             )
         )
-        deleted_rows = result.rowcount
+        deleted_rows = cast(CursorResult[Any], result).rowcount
         await self.db_session.commit()
         if deleted_rows == 0:
             raise HTTPException(

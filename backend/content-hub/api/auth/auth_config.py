@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import HTTPConnection
 
 from api.auth import auth_utils as auth_utils
 from api.auth.schemas import (
@@ -46,7 +47,7 @@ class _BearerAuth(HTTPBearer):
     """Bearer auth that reports a uniform 403 for missing or non-Bearer headers."""
 
     async def __call__(
-        self, request: Request
+        self, request: HTTPConnection
     ) -> HTTPAuthorizationCredentials | None:
         authorization = request.headers.get("Authorization")
         scheme, credentials = get_authorization_scheme_param(authorization)
