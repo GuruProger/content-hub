@@ -47,6 +47,12 @@ if (!hasDomWindow) {
   globals.localStorage = localStorageStub;
 }
 
+// happy-dom 21 does not implement window.confirm; tests spy on it as a function.
+const browserWindow = globals.window as Record<string, unknown> | undefined;
+if (browserWindow && typeof browserWindow.confirm !== "function") {
+  browserWindow.confirm = () => true;
+}
+
 globals.__resetNuxtState = () => {
   nuxtState.clear();
   storage.clear();
