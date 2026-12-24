@@ -2,7 +2,7 @@ import base64
 from secrets import token_urlsafe
 
 from fastapi import HTTPException, UploadFile, status
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -259,6 +259,9 @@ async def delete_user(session: AsyncSession, user_id: int) -> None:
         await session.commit()
 
 
+USER_STATUS_ADVISORY_LOCK_KEY = 1_129_533_012
+
+
 @user_error_handler
 async def update_user_status(
     session: AsyncSession,
@@ -267,6 +270,10 @@ async def update_user_status(
     actor_id: int,
 ) -> User:
     """Change a user's status with admin safety checks."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": USER_STATUS_ADVISORY_LOCK_KEY},
+    )
     user = await get_user_by_id(session, user_id, for_update=True)
     if user.status == AccountStatus.DELETED:
         raise HTTPException(
@@ -278,6 +285,23 @@ async def update_user_status(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot ban yourself",
         )
+    if (
+        new_status != AccountStatus.ACTIVE
+        and user.is_admin
+        and user.status == AccountStatus.ACTIVE
+    ):
+        other_admins = await session.execute(
+            select(func.count(User.id)).where(
+                User.is_admin.is_(True),
+                User.status == AccountStatus.ACTIVE,
+                User.id != user.id,
+            )
+        )
+        if int(other_admins.scalar_one()) == 0:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot remove the last active administrator",
+            )
     previous_status = user.status
     user.status = new_status
     if new_status != previous_status:

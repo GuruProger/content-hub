@@ -6,12 +6,14 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_utils import encode_jwt, hash_password, validate_password
 from core.models import User
 from core.models.user import AccountStatus
+from crud import users as users_crud
 from scripts import create_admin as create_admin_module
 from scripts.create_admin import (
     AdminAlreadyExistsError,
@@ -324,6 +326,106 @@ async def test_admin_status_endpoint_error_details(
         deleted_target.json()["detail"]
         == "Cannot change status of deleted user"
     )
+
+
+@pytest.mark.asyncio
+async def test_admin_can_ban_other_admin_while_remaining_admin_stays_active(
+    async_client, admin_user, get_async_session: AsyncSession
+):
+    target_admin = await _create_user(
+        get_async_session,
+        prefix="admin_target",
+        password="target_admin_password",
+        is_admin=True,
+    )
+    admin_tokens = await _login(
+        async_client, admin_user.username, "admin_password"
+    )
+    headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
+
+    response = await async_client.patch(
+        f"/api/v1/users/{target_admin.id}/status",
+        json={"status": "banned"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "banned"
+
+    me = await async_client.get("/jwt/users/me/", headers=headers)
+    assert me.status_code == 200, me.text
+    assert me.json()["id"] == admin_user.id
+
+
+@pytest.mark.asyncio
+async def test_mutual_admin_ban_cannot_remove_the_last_active_administrator(
+    async_client, get_async_session: AsyncSession
+):
+    target_admin = await _create_user(
+        get_async_session,
+        prefix="mutual_target",
+        is_admin=True,
+    )
+    banned_actor = await _create_user(
+        get_async_session,
+        prefix="mutual_actor",
+        is_admin=True,
+    )
+
+    async with get_async_session as session:
+        await session.execute(
+            update(User)
+            .where(User.id == banned_actor.id)
+            .values(status=AccountStatus.BANNED)
+        )
+        other_admin_result = await session.execute(
+            select(User.id).where(
+                User.is_admin.is_(True),
+                User.status == AccountStatus.ACTIVE,
+                User.id != target_admin.id,
+            )
+        )
+        other_admin_ids = [
+            admin_id
+            for admin_id in other_admin_result.scalars().all()
+            if admin_id != banned_actor.id
+        ]
+        if other_admin_ids:
+            await session.execute(
+                update(User)
+                .where(User.id.in_(other_admin_ids))
+                .values(status=AccountStatus.BANNED)
+            )
+        await session.commit()
+
+    try:
+        async with get_async_session as session:
+            with pytest.raises(HTTPException) as exc_info:
+                await users_crud.update_user_status(
+                    session=session,
+                    user_id=target_admin.id,
+                    new_status=AccountStatus.BANNED,
+                    actor_id=banned_actor.id,
+                )
+            assert exc_info.value.status_code == 409
+            assert (
+                exc_info.value.detail
+                == "Cannot remove the last active administrator"
+            )
+            await session.rollback()
+
+        async with get_async_session as session:
+            remaining = await session.get(User, target_admin.id)
+            assert remaining is not None
+            assert remaining.status == AccountStatus.ACTIVE
+    finally:
+        if other_admin_ids:
+            async with get_async_session as session:
+                await session.execute(
+                    update(User)
+                    .where(User.id.in_(other_admin_ids))
+                    .values(status=AccountStatus.ACTIVE)
+                )
+                await session.commit()
 
 
 @pytest.mark.asyncio

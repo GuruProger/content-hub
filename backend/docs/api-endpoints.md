@@ -576,10 +576,12 @@ Administrator-only account status change (ban/unban). Requires an active admin a
 | `401` | Missing/invalid/inactive authentication (see table above) |
 | `403` | Authenticated user is not an admin (`Admin access required`) |
 | `404` | Target user does not exist (`User not found`) |
-| `409` | Target user is soft-deleted (`Cannot change status of deleted user`) |
+| `409` | Target user is soft-deleted (`Cannot change status of deleted user`), or banning would remove the last active administrator (`Cannot remove the last active administrator`) |
 | `422` | Status is missing or not one of `"active"`/`"banned"` |
 
 Any actual status change increments the target user's `token_version`, immediately invalidating their existing access and refresh tokens. Banning blocks login, token use, and refresh until unbanned; after unbanning the user can log in again to obtain fresh tokens (old tokens remain revoked).
+
+Status changes are serialized with a transaction-scoped PostgreSQL advisory lock and re-read the target row `FOR UPDATE`, so concurrent admin bans cannot leave the system without an active administrator. Banning an active administrator is rejected with `409 {"detail": "Cannot remove the last active administrator"}` when no other active administrator remains (for example, when the acting administrator was banned concurrently).
 
 ---
 
