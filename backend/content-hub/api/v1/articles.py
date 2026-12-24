@@ -305,6 +305,11 @@ async def update_article_endpoint(
     current_user: User = Depends(get_current_auth_user),
 ) -> ArticleReadSchema:
     article1 = await articles_crud.get_article(session, article_id)
+    if not is_article_visible_to(article1, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
     if article1.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -331,6 +336,11 @@ async def delete_article_endpoint(
     current_user: User = Depends(get_current_auth_user),
 ) -> None:
     article1 = await articles_crud.get_article(session, article_id)
+    if not is_article_visible_to(article1, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
     if article1.user_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

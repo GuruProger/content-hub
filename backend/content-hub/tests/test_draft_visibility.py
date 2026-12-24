@@ -3,12 +3,13 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_utils import encode_jwt, hash_password
 from core.models.article import Article
 from core.models.comment import Comment
-from core.models.user import User
+from core.models.user import AccountStatus, User
 
 
 def _auth_headers(user: User) -> dict[str, str]:
@@ -249,6 +250,101 @@ async def test_owner_can_read_and_write_draft_comments(
         f"/api/v1/comments/{comment_id}", headers=headers
     )
     assert delete_response.status_code == 204, delete_response.text
+
+
+@pytest.mark.asyncio
+async def test_foreign_draft_update_and_delete_hidden_as_404(
+    async_client,
+    owner_user,
+    other_user,
+    draft_article,
+    published_article,
+):
+    other_headers = _auth_headers(other_user)
+
+    foreign_draft_patch = await async_client.patch(
+        f"/api/v1/articles/{draft_article.id}",
+        json={"title": "Hacked draft"},
+        headers=other_headers,
+    )
+    assert foreign_draft_patch.status_code == 404, foreign_draft_patch.text
+    assert foreign_draft_patch.json()["detail"] == "Article not found"
+
+    foreign_draft_delete = await async_client.delete(
+        f"/api/v1/articles/{draft_article.id}", headers=other_headers
+    )
+    assert foreign_draft_delete.status_code == 404, foreign_draft_delete.text
+    assert foreign_draft_delete.json()["detail"] == "Article not found"
+
+    foreign_published_patch = await async_client.patch(
+        f"/api/v1/articles/{published_article.id}",
+        json={"title": "Hacked published"},
+        headers=other_headers,
+    )
+    assert foreign_published_patch.status_code == 403, foreign_published_patch.text
+    assert foreign_published_patch.json()["detail"] == "No access."
+
+    foreign_published_delete = await async_client.delete(
+        f"/api/v1/articles/{published_article.id}", headers=other_headers
+    )
+    assert foreign_published_delete.status_code == 403, foreign_published_delete.text
+    assert foreign_published_delete.json()["detail"] == "No access."
+
+    for method in ("patch", "delete"):
+        missing = await getattr(async_client, method)(
+            "/api/v1/articles/999999999",
+            **({"json": {"title": "Missing"}} if method == "patch" else {}),
+            headers=other_headers,
+        )
+        assert missing.status_code == 404, missing.text
+        assert missing.json()["detail"] == "Article not found"
+
+    owner_headers = _auth_headers(owner_user)
+    owner_patch = await async_client.patch(
+        f"/api/v1/articles/{draft_article.id}",
+        json={"title": "Owner updated draft"},
+        headers=owner_headers,
+    )
+    assert owner_patch.status_code == 200, owner_patch.text
+    assert owner_patch.json()["title"] == "Owner updated draft"
+
+    owner_delete = await async_client.delete(
+        f"/api/v1/articles/{draft_article.id}", headers=owner_headers
+    )
+    assert owner_delete.status_code == 204, owner_delete.text
+
+
+@pytest.mark.asyncio
+async def test_article_by_banned_author_update_and_delete_return_404(
+    async_client,
+    get_async_session,
+    owner_user,
+    other_user,
+    published_article,
+):
+    async with get_async_session as session:
+        await session.execute(
+            update(User)
+            .where(User.id == owner_user.id)
+            .values(status=AccountStatus.BANNED)
+        )
+        await session.commit()
+
+    other_headers = _auth_headers(other_user)
+
+    patch_response = await async_client.patch(
+        f"/api/v1/articles/{published_article.id}",
+        json={"title": "Hacked banned author article"},
+        headers=other_headers,
+    )
+    assert patch_response.status_code == 404, patch_response.text
+    assert patch_response.json()["detail"] == "Article not found"
+
+    delete_response = await async_client.delete(
+        f"/api/v1/articles/{published_article.id}", headers=other_headers
+    )
+    assert delete_response.status_code == 404, delete_response.text
+    assert delete_response.json()["detail"] == "Article not found"
 
 
 @pytest.mark.asyncio

@@ -832,7 +832,7 @@ Invalid/expired optional-auth tokens return `401 Invalid token`.
 
 ### PATCH `/api/v1/articles/{article_id}`
 
-Partially updates an article. Only the author may update it.
+Partially updates an article. Only the author may update it. Visibility is checked first: a missing article, another user's draft, or an article by a banned/soft-deleted author returns `404 {"detail": "Article not found"}`; a visible article owned by another user returns `403 {"detail": "No access."}`.
 
 **Authentication:** required.
 
@@ -856,14 +856,14 @@ A `PATCH` that changes the article's tags set or order (including a tags-only up
 | `200` | Updated `ArticleReadSchema` (with author and like stats) |
 | `400` | Tag validation error (`Validation error`) or database integrity error |
 | `401` | `Invalid token` / `Inactive user` |
-| `403` | `No access.` or `Not authenticated` |
-| `404` | `Article not found` |
+| `403` | `No access.` (visible article owned by another user) or `Not authenticated` |
+| `404` | `Article not found` (missing, hidden draft, or article by a banned/soft-deleted author) |
 | `422` | Validation error (including explicit `null`, whitespace-only/NUL/XML-invalid `title`/`content`, NUL/XML-invalid tags, bounds, or wrong types) |
 | `500` | `Database error` / `Internal server error` |
 
 ### DELETE `/api/v1/articles/{article_id}`
 
-Deletes an article and removes any tags that become unused. Only the author may delete it. Child comments, article likes, comment likes, and bookmarks are removed through database `ON DELETE CASCADE` (ORM relationships use `passive_deletes=True`).
+Deletes an article and removes any tags that become unused. Only the author may delete it. Visibility is checked first: a missing article, another user's draft, or an article by a banned/soft-deleted author returns `404 {"detail": "Article not found"}`; a visible article owned by another user returns `403 {"detail": "No access."}`. Child comments, article likes, comment likes, and bookmarks are removed through database `ON DELETE CASCADE` (ORM relationships use `passive_deletes=True`).
 
 **Authentication:** required.
 
@@ -871,8 +871,8 @@ Deletes an article and removes any tags that become unused. Only the author may 
 |------|-------------|
 | `204` | Deleted; no body |
 | `401` | `Invalid token` / `Inactive user` |
-| `403` | `No access.` / `Not authenticated` |
-| `404` | `Article not found` |
+| `403` | `No access.` (visible article owned by another user) / `Not authenticated` |
+| `404` | `Article not found` (missing, hidden draft, or article by a banned/soft-deleted author) |
 
 ---
 
