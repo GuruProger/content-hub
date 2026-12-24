@@ -14,7 +14,7 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 - **Operations** — `GET /health` liveness/readiness check, wait-and-advisory-lock migrations before uvicorn, fixed container port `8000` with Compose `BACKEND_PORT` host mapping, 10 MiB request-body limit returning `413` before auth/parsing (plus a separate 5 MB avatar limit), structured request logging with `X-Request-ID` propagation/correlation and one traceback per unhandled error, hidden SQL bind parameters, pool pre-ping/10-second connect timeout, generic `500 Internal server error` responses, and a reduced single-column foreign-key index set (composite hot-query indexes cover those lookups).
 - **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable; wildcard `*` entries are rejected.
 - **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases and static docs/env drift checks. Tests defer database connection to fixtures, require a test target distinct from the application database (loopback aliases normalized), drop/recreate their own schema once per session, and truncate all tables after each database test for order-independent runs. Frontend unit tests (Vitest) and Playwright smoke tests cover the SPA.
-- **Quality gates** — Ruff lint/import checks, Pyright type checking, Vitest, production build and Playwright smoke tests run in CI alongside the backend suite; dependency audits (`pip-audit` and `yarn audit`) are blocking for new Python advisories and frontend high/critical advisories.
+- **Quality gates** — Ruff lint/import checks, Pyright type checking, Vitest, production build and Playwright smoke tests run in CI alongside the backend suite; dependency audits (`pip-audit` and `yarn audit`) are blocking (the frontend lockfile is advisory-free; Python ignores only the unpatched Pillow CVE explicitly).
 
 ## Tech stack
 
@@ -203,10 +203,10 @@ Dependency audits are also part of the tooling (`pip-audit` is pinned in `backen
 
 ```bash
 pip-audit -r backend/requirements.txt
-cd frontend && corepack yarn audit --groups dependencies --level high
+cd frontend && corepack yarn audit
 ```
 
-CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on high/critical advisories (the current frontend dependency tree has no advisories). `black` was removed from `backend/requirements-dev.txt`; Ruff lint is the enforced Python check.
+CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on any reported advisory (the current Nuxt 4 dependency tree has none). `black` was removed from `backend/requirements-dev.txt`; Ruff lint is the enforced Python check.
 
 ## Tests
 
@@ -262,5 +262,5 @@ GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `
 
 - **quality** — installs dependencies, runs `ruff check .` and `pyright` in `backend/content-hub`, and runs the blocking `pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940` step.
 - **tests** — starts a digest-pinned PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
-- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, runs a blocking `yarn audit --groups dependencies` gate that fails on high/critical advisories, then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
+- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, runs a blocking `yarn audit` gate that fails on any reported advisory, then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
 - **docker** — builds and starts the full Compose stack (backend, PostgreSQL, frontend) with `--env-file ./backend/.env` (`SITE_URL=http://localhost:3000`), verifies Compose fails fast without it, waits for backend `/health`, confirms Alembic is at head, checks `/feed.xml` (`<rss`), `/sitemap.xml` (`<urlset`) and `/robots.txt` (`Sitemap:` line), waits for the frontend to return HTTP 200 on `http://127.0.0.1:3000/`, checks the frontend container's `NUXT_PUBLIC_API_BASE` is `http://localhost:8000`, verifies the frontend `/robots.txt` (`text/plain`) and `/sitemap.xml` (`application/xml`) proxies, then installs Chromium and runs the Playwright smoke suite (`yarn test:e2e`). The stack is always torn down with `docker compose ... down -v` (`if: always()`).
