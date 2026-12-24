@@ -39,13 +39,12 @@ jobs:
         working-directory: backend/content-hub
         run: pyright
 
-      # Informational: the pinned dependency set currently has open advisories.
-      # Keep the signal visible without blocking unrelated changes until the
-      # dependencies are upgraded.
-      - name: Audit Python dependencies (informational)
-        continue-on-error: true
+      # Blocking audit. CVE-2026-137940 (Pillow ImageMath overflow) has no
+      # fixed release yet; ignore it explicitly and revisit when upstream ships
+      # a patch. Remove the ignore as soon as a fixed Pillow version exists.
+      - name: Audit Python dependencies
         working-directory: backend
-        run: pip-audit -r requirements.txt
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   tests:
     runs-on: ubuntu-latest
@@ -138,11 +137,39 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      # Informational: transitive Nuxt build dependencies include open
-      # advisories; surface them without blocking unrelated changes.
-      - name: Audit frontend dependencies (informational)
-        continue-on-error: true
-        run: corepack yarn audit --groups dependencies --level high
+      # Blocking for high/critical advisories. Known low/moderate advisories
+      # require a Nuxt 4 major upgrade (Nuxt 3 is EOL); keep them visible in the
+      # summary without failing CI until that migration is scheduled.
+      - name: Audit frontend dependencies
+        run: |
+          set +e
+          corepack yarn audit --groups dependencies --json > yarn-audit.json
+          status=$?
+          set -e
+          AUDIT_STATUS=$status python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          summary = {}
+          with open("yarn-audit.json", encoding="utf-8") as fh:
+              for line in fh:
+                  line = line.strip()
+                  if not line.startswith("{"):
+                      continue
+                  try:
+                      event = json.loads(line)
+                  except json.JSONDecodeError:
+                      continue
+                  if event.get("type") == "auditSummary":
+                      summary = event["data"].get("vulnerabilities", {})
+
+          keys = ("info", "low", "moderate", "high", "critical")
+          print("yarn audit: " + ", ".join(f"{k}={summary.get(k, 0)}" for k in keys))
+          block = summary.get("high", 0) + summary.get("critical", 0)
+          if block or int(os.environ["AUDIT_STATUS"]) & 1:
+              sys.exit(1)
+          PY
 
       - name: Typecheck
         run: yarn typecheck
