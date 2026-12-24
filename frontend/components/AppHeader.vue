@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isNavigationFailure } from "vue-router";
+import { logoutRedirectTarget } from "~/utils/auth-routes";
 import { formatDate } from "~/utils/format";
 
 const auth = useAuth();
@@ -9,12 +11,14 @@ const today = computed(() => formatDate(new Date().toISOString()));
 const writeTarget = "/articles/new";
 
 async function handleLogout() {
-  await auth.logout();
-  if (route.path.startsWith("/articles/new") || route.path.endsWith("/edit")) {
-    await navigateTo("/");
-  } else if (route.path.startsWith("/users/")) {
-    await navigateTo("/");
+  const target = logoutRedirectTarget(route.path);
+  if (target) {
+    const failure = await navigateTo(target);
+    // Stay signed in when the route guard cancelled the navigation (e.g. an
+    // unsaved draft was kept by the confirm dialog).
+    if (isNavigationFailure(failure)) return;
   }
+  await auth.logout();
 }
 </script>
 

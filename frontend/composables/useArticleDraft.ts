@@ -41,6 +41,7 @@ export function useArticleDraft(options: {
   const formVersion = ref(0);
 
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let primedKey: string | null = null;
 
   const dirty = computed(
     () => ready.value && isArticleDirty(baseline.value, latest.value),
@@ -56,6 +57,9 @@ export function useArticleDraft(options: {
   );
 
   function storageKey(): string | null {
+    // Once primed, keep using the user/article key captured at that moment so
+    // discarding or cleaning up a draft still works after logout clears auth.user.
+    if (primedKey) return primedKey;
     const userId = options.userId();
     if (!userId) return null;
     return draftStorageKey(userId, options.articleId());
@@ -124,6 +128,8 @@ export function useArticleDraft(options: {
    * Call once after auth user (and, for edits, the article) is available.
    */
   function prime(base: EditorFields): StoredDraft | null {
+    const userId = options.userId();
+    primedKey = userId ? draftStorageKey(userId, options.articleId()) : null;
     const serverFields = cloneFields(base);
     baseline.value = serverFields;
     renderedInitial.value = cloneFields(serverFields);

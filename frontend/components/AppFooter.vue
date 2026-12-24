@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { isNavigationFailure } from "vue-router";
+import { logoutRedirectTarget } from "~/utils/auth-routes";
 import { buildFeedUrl } from "~/utils/feed";
 import { scrollToTopBehavior } from "~/utils/motion";
 
 const auth = useAuth();
+const route = useRoute();
 const config = useRuntimeConfig();
 const feedUrl = computed(() => buildFeedUrl(String(config.public.apiBase || "")));
 
@@ -12,8 +15,12 @@ function scrollToTop() {
 }
 
 async function handleLogout() {
+  const target = logoutRedirectTarget(route.path);
+  if (target) {
+    const failure = await navigateTo(target);
+    if (isNavigationFailure(failure)) return;
+  }
   await auth.logout();
-  await navigateTo("/");
 }
 </script>
 
