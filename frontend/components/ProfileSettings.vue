@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed, ref, watch } from "vue";
 import type { UserPublic, UserUpdateResponse } from "~/types/api";
+import { useApi } from "~/composables/useApi";
+import { useAuth } from "~/composables/useAuth";
 import { errorMessage, isApiError } from "~/utils/api-error";
 import {
   validateBio,
@@ -18,7 +21,6 @@ const emit = defineEmits<{
 
 const auth = useAuth();
 const api = useApi();
-const route = useRoute();
 
 const ALLOWED_AVATAR_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"];
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -59,11 +61,23 @@ const currentEmail = computed(() => auth.user.value?.email || "");
 const previewUsername = computed(() => username.value || props.profile.username);
 const previewAvatar = computed(() => avatarPreview.value || props.profile.avatar);
 
+const profileFieldsDirty = computed(
+  () => username.value !== props.profile.username || bio.value !== (props.profile.bio || ""),
+);
+
+function syncProfileFields(source: UserPublic = props.profile) {
+  username.value = source.username;
+  bio.value = source.bio || "";
+}
+
+// Only refresh local fields when the profile belongs to another user or the
+// user has no unsaved edits; otherwise an email save reload would wipe drafts.
 watch(
   () => props.profile,
-  (next) => {
-    username.value = next.username;
-    bio.value = next.bio || "";
+  (next, previous) => {
+    if (!previous || next.id !== previous.id || !profileFieldsDirty.value) {
+      syncProfileFields(next);
+    }
   },
 );
 
@@ -145,8 +159,14 @@ async function saveProfile() {
 
   profileSaving.value = true;
   try {
-    await api.patch<UserUpdateResponse>(`/api/v1/users/${props.profile.id}`, form);
+    const updated = await api.patch<UserUpdateResponse>(`/api/v1/users/${props.profile.id}`, form);
     await auth.fetchMe();
+    if (updated && typeof updated.username === "string") {
+      username.value = updated.username;
+    }
+    if (updated && (typeof updated.bio === "string" || updated.bio === null)) {
+      bio.value = updated.bio || "";
+    }
     resetAvatarSelection();
     profileSuccess.value = "Profile updated.";
     emit("updated");
