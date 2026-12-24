@@ -73,7 +73,6 @@ async def get_writers_page(
             User.id,
             User.username,
             User.bio,
-            User.avatar,
             User.created_at,
             published_count.label("published_article_count"),
         )
@@ -86,7 +85,6 @@ async def get_writers_page(
             User.id,
             User.username,
             User.bio,
-            User.avatar,
             User.created_at,
         )
         .order_by(
@@ -103,11 +101,6 @@ async def get_writers_page(
             id=row.id,
             username=row.username,
             bio=row.bio,
-            avatar=(
-                base64.b64encode(bytes(row.avatar)).decode("utf-8")
-                if row.avatar is not None
-                else None
-            ),
             created_at=row.created_at,
             published_article_count=int(row.published_article_count or 0),
         )

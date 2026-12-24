@@ -127,10 +127,10 @@ async def test_writers_directory_counts_ordering_and_visibility(
         "id",
         "username",
         "bio",
-        "avatar",
         "created_at",
         "published_article_count",
     }
+    assert "avatar" not in alpha
     assert not {"email", "is_admin", "status"} & set(alpha)
 
     second = await async_client.get(

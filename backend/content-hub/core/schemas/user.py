@@ -56,6 +56,5 @@ class WriterSummarySchema(BaseModel):
     id: int
     username: str
     bio: str | None = None
-    avatar: str | None = None
     created_at: datetime
     published_article_count: int = 0

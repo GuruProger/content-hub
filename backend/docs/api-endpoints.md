@@ -414,14 +414,13 @@ Anonymous. Returns a page of active writers with their published story counts. S
 
 Ordering is `published_article_count` descending, then `username` ascending in deterministic C/byte order, then `id` ascending. `published_article_count` counts only published articles (drafts are excluded).
 
-Response: `Page[WriterSummarySchema]` — `items`, `total`, `limit`, `offset`.
+Response: `Page[WriterSummarySchema]` — `items`, `total`, `limit`, `offset`. Avatars are intentionally omitted from the public writers directory; they are only returned by the profile endpoints (`GET`/`PATCH /api/v1/users/{user_id}`).
 
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | integer | User ID |
 | `username` | string | Username |
 | `bio` | string \| null | Biography |
-| `avatar` | string \| null | Base64 avatar, or `null` when none |
 | `created_at` | string | ISO 8601 UTC timestamp |
 | `published_article_count` | integer | Number of published articles by this writer |
 
@@ -432,7 +431,6 @@ Response: `Page[WriterSummarySchema]` — `items`, `total`, `limit`, `offset`.
       "id": 2,
       "username": "disco.bob",
       "bio": "Systems writer",
-      "avatar": null,
       "created_at": "2026-12-23T10:15:30.123456",
       "published_article_count": 3
     }
