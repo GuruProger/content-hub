@@ -137,13 +137,11 @@ jobs:
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      # Blocking for high/critical advisories. Known low/moderate advisories
-      # require a Nuxt 4 major upgrade (Nuxt 3 is EOL); keep them visible in the
-      # summary without failing CI until that migration is scheduled.
+      # Blocking: fail on any reported advisory (the tree is currently clean).
       - name: Audit frontend dependencies
         run: |
           set +e
-          corepack yarn audit --groups dependencies --json > yarn-audit.json
+          corepack yarn audit --json > yarn-audit.json
           status=$?
           set -e
           AUDIT_STATUS=$status python3 - <<'PY'
@@ -166,8 +164,8 @@ jobs:
 
           keys = ("info", "low", "moderate", "high", "critical")
           print("yarn audit: " + ", ".join(f"{k}={summary.get(k, 0)}" for k in keys))
-          block = summary.get("high", 0) + summary.get("critical", 0)
-          if block or int(os.environ["AUDIT_STATUS"]) & 1:
+          total = sum(summary.get(k, 0) for k in keys)
+          if total or int(os.environ["AUDIT_STATUS"]) & 1:
               sys.exit(1)
           PY
 
