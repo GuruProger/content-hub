@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { Article, BookmarkOut, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { buildTableOfContents, readingProgressPercent } from "~/utils/article";
@@ -46,6 +47,15 @@ const deleteError = ref("");
 const readingProgress = ref(0);
 const copied = ref(false);
 let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
+let articleRequestId = 0;
+let resizeObserver: ResizeObserver | null = null;
+
+function clearCopyTimer() {
+  if (copyResetTimer) {
+    clearTimeout(copyResetTimer);
+    copyResetTimer = undefined;
+  }
+}
 
 function updateReadingProgress() {
   readingProgress.value = readingProgressPercent(
@@ -72,9 +82,10 @@ async function copyArticleLink() {
       textarea.remove();
     }
     copied.value = true;
-    if (copyResetTimer) clearTimeout(copyResetTimer);
+    clearCopyTimer();
     copyResetTimer = setTimeout(() => {
       copied.value = false;
+      copyResetTimer = undefined;
     }, 2000);
   } catch {
     copied.value = false;
@@ -85,12 +96,20 @@ onMounted(() => {
   updateReadingProgress();
   window.addEventListener("scroll", updateReadingProgress, { passive: true });
   window.addEventListener("resize", updateReadingProgress);
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(updateReadingProgress);
+    resizeObserver.observe(document.body);
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("scroll", updateReadingProgress);
   window.removeEventListener("resize", updateReadingProgress);
-  if (copyResetTimer) clearTimeout(copyResetTimer);
+  if (resizeObserver) {
+    resizeObserver.disconnect();
+    resizeObserver = null;
+  }
+  clearCopyTimer();
 });
 
 const articleId = computed(() => {
@@ -155,16 +174,50 @@ async function requireAuth() {
   return false;
 }
 
-async function loadAuthor(userId: number) {
+/** Clear every per-article view state so a new article never inherits old UI. */
+function resetArticleState() {
+  article.value = null;
+  author.value = null;
+  errorStatus.value = 0;
+  errorText.value = "";
+  related.value = [];
+  relatedRequestId += 1;
+  comments.value = [];
+  commentsTotal.value = 0;
+  commentsOffset.value = 0;
+  commentsLoading.value = false;
+  commentsError.value = "";
+  commentsLoaded.value = false;
+  commentOrder.value = "asc";
+  commentsRequestId += 1;
+  likeBusy.value = false;
+  likeError.value = "";
+  saveBusy.value = false;
+  saveError.value = "";
+  newComment.value = "";
+  commentSubmitting.value = false;
+  commentFormError.value = "";
+  showDeleteDialog.value = false;
+  deletingArticle.value = false;
+  deleteError.value = "";
+  copied.value = false;
+  clearCopyTimer();
+  readingProgress.value = 0;
+}
+
+async function loadAuthor(userId: number, requestId: number, articleKey: number) {
   try {
-    author.value = await api.get<UserPublic>(`/api/v1/users/${userId}`, { auth: false });
+    const loaded = await api.get<UserPublic>(`/api/v1/users/${userId}`, { auth: false });
+    if (requestId !== articleRequestId || articleId.value !== articleKey) return;
+    author.value = loaded;
   } catch {
+    if (requestId !== articleRequestId || articleId.value !== articleKey) return;
     author.value = null;
   }
 }
 
-async function loadRelated() {
-  const id = articleId.value;
+async function loadRelated(targetId = articleId.value) {
+  const id = targetId;
   if (!id) return;
   const requestId = ++relatedRequestId;
   related.value = [];
@@ -175,31 +228,35 @@ async function loadRelated() {
     if (requestId !== relatedRequestId || articleId.value !== id) return;
     related.value = response.items;
   } catch {
-    if (requestId !== relatedRequestId) return;
+    if (requestId !== relatedRequestId || articleId.value !== id) return;
     related.value = [];
   }
 }
 
 async function loadComments(reset = true) {
-  if (!articleId.value) return;
+  const id = articleId.value;
+  if (!id) return;
   const requestId = ++commentsRequestId;
   const order = commentOrder.value;
   commentsLoading.value = true;
   commentsError.value = "";
   if (reset) commentsOffset.value = 0;
   try {
-    const response = await api.get<Page<CommentOut>>(
-      `/api/v1/comments/article/${articleId.value}`,
-      {
-        query: {
-          limit: COMMENTS_LIMIT,
-          offset: reset ? 0 : commentsOffset.value,
-          sort_by: "created_at",
-          order,
-        },
+    const response = await api.get<Page<CommentOut>>(`/api/v1/comments/article/${id}`, {
+      query: {
+        limit: COMMENTS_LIMIT,
+        offset: reset ? 0 : commentsOffset.value,
+        sort_by: "created_at",
+        order,
       },
-    );
-    if (requestId !== commentsRequestId || order !== commentOrder.value) return;
+    });
+    if (
+      requestId !== commentsRequestId ||
+      order !== commentOrder.value ||
+      articleId.value !== id
+    ) {
+      return;
+    }
     if (reset) {
       comments.value = sortComments(response.items);
       commentsOffset.value = response.items.length;
@@ -213,7 +270,13 @@ async function loadComments(reset = true) {
     commentsTotal.value = response.total;
     commentsLoaded.value = true;
   } catch (error) {
-    if (requestId !== commentsRequestId || order !== commentOrder.value) return;
+    if (
+      requestId !== commentsRequestId ||
+      order !== commentOrder.value ||
+      articleId.value !== id
+    ) {
+      return;
+    }
     commentsError.value = errorMessage(error);
   } finally {
     if (requestId === commentsRequestId) commentsLoading.value = false;
@@ -221,21 +284,13 @@ async function loadComments(reset = true) {
 }
 
 async function loadArticle() {
+  const requestId = ++articleRequestId;
+  const id = articleId.value;
+  resetArticleState();
   loading.value = true;
-  errorStatus.value = 0;
-  errorText.value = "";
-  article.value = null;
-  author.value = null;
-  relatedRequestId += 1;
-  related.value = [];
-  commentsRequestId += 1;
-  commentOrder.value = "asc";
-  comments.value = [];
-  commentsTotal.value = 0;
-  commentsOffset.value = 0;
-  commentsLoaded.value = false;
 
-  if (!articleId.value) {
+  if (!id) {
+    if (requestId !== articleRequestId || articleId.value !== id) return;
     errorStatus.value = 404;
     errorText.value = "Article not found.";
     loading.value = false;
@@ -243,13 +298,15 @@ async function loadArticle() {
   }
 
   try {
-    const loaded = await api.get<Article>(`/api/v1/articles/${articleId.value}`);
+    const loaded = await api.get<Article>(`/api/v1/articles/${id}`);
+    if (requestId !== articleRequestId || articleId.value !== id) return;
     article.value = loaded;
     loading.value = false;
-    void loadAuthor(loaded.user_id);
-    void loadRelated();
+    void loadAuthor(loaded.user_id, requestId, id);
+    void loadRelated(id);
     await loadComments(true);
   } catch (error) {
+    if (requestId !== articleRequestId || articleId.value !== id) return;
     if (isApiError(error)) {
       errorStatus.value = error.status;
       errorText.value = error.message;
@@ -266,6 +323,7 @@ async function toggleArticleLike() {
   const uid = auth.user.value?.id;
   if (!uid || likeBusy.value) return;
   const target = article.value;
+  const requestId = articleRequestId;
   likeBusy.value = true;
   likeError.value = "";
   try {
@@ -297,9 +355,9 @@ async function toggleArticleLike() {
       }
     }
   } catch (error) {
-    likeError.value = errorMessage(error);
+    if (requestId === articleRequestId) likeError.value = errorMessage(error);
   } finally {
-    likeBusy.value = false;
+    if (requestId === articleRequestId) likeBusy.value = false;
   }
 }
 
@@ -309,6 +367,7 @@ async function toggleArticleSave() {
   const uid = auth.user.value?.id;
   if (!uid || saveBusy.value) return;
   const target = article.value;
+  const requestId = articleRequestId;
   const wantSaved = !target.is_saved;
   saveBusy.value = true;
   saveError.value = "";
@@ -324,6 +383,7 @@ async function toggleArticleSave() {
       target.is_saved = false;
     }
   } catch (error) {
+    if (requestId !== articleRequestId) return;
     const reconciled = reconcileSaveError(wantSaved, error);
     if (reconciled !== null) {
       target.is_saved = reconciled;
@@ -331,7 +391,7 @@ async function toggleArticleSave() {
       saveError.value = errorMessage(error);
     }
   } finally {
-    saveBusy.value = false;
+    if (requestId === articleRequestId) saveBusy.value = false;
   }
 }
 
@@ -377,6 +437,8 @@ async function submitComment() {
   if (!(await requireAuth())) return;
   const uid = auth.user.value?.id;
   if (!uid) return;
+  const targetId = article.value.id;
+  const requestId = articleRequestId;
   const content = newComment.value;
   commentFormError.value = "";
   const validationError = validateComment(content, {
@@ -390,33 +452,38 @@ async function submitComment() {
   try {
     const created = await api.post<CommentOut>("/api/v1/comments/", {
       content,
-      article_id: article.value.id,
+      article_id: targetId,
       user_id: uid,
     });
+    if (requestId !== articleRequestId || article.value?.id !== targetId) return;
     if (!comments.value.some((item) => item.id === created.id)) {
       comments.value = sortComments([...comments.value, created]);
     }
     commentsTotal.value += 1;
     newComment.value = "";
   } catch (error) {
-    commentFormError.value = errorMessage(error);
+    if (requestId === articleRequestId) commentFormError.value = errorMessage(error);
   } finally {
-    commentSubmitting.value = false;
+    if (requestId === articleRequestId) commentSubmitting.value = false;
   }
 }
 
 async function updateComment(comment: CommentOut, content: string) {
+  const requestId = articleRequestId;
   const updated = await api.put<CommentOut>(`/api/v1/comments/${comment.id}`, { content });
+  if (requestId !== articleRequestId) return;
   const index = comments.value.findIndex((item) => item.id === comment.id);
   if (index >= 0) comments.value[index] = updated;
 }
 
 async function deleteComment(comment: CommentOut) {
+  const requestId = articleRequestId;
   try {
     await api.del(`/api/v1/comments/${comment.id}`);
   } catch (error) {
     if (!(isApiError(error) && error.status === 404)) throw error;
   }
+  if (requestId !== articleRequestId) return;
   comments.value = comments.value.filter((item) => item.id !== comment.id);
   commentsTotal.value = Math.max(0, commentsTotal.value - 1);
   commentsOffset.value = Math.max(0, commentsOffset.value - 1);
@@ -454,6 +521,14 @@ watch(
   () => auth.user.value?.id,
   () => {
     if (!loading.value) loadArticle();
+  },
+);
+
+watch(
+  () => [loading.value, article.value?.id, related.value.length, comments.value.length],
+  async () => {
+    await nextTick();
+    updateReadingProgress();
   },
 );
 </script>
