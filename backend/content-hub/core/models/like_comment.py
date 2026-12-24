@@ -24,7 +24,6 @@ class LikeComment(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("user.id", ondelete="CASCADE"),
         primary_key=True,
-        index=True,
     )
     comment: Mapped["Comment"] = relationship("Comment", back_populates="like_comments")
     user: Mapped["User"] = relationship("User", back_populates="like_comments")

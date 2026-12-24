@@ -50,7 +50,6 @@ class LikeArticle(Base, TimestampMixin):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("user.id", ondelete="CASCADE"),
         primary_key=True,
-        index=True,
     )
     article: Mapped["Article"] = relationship("Article", back_populates="like_articles")
     user: Mapped["User"] = relationship("User", back_populates="like_articles")

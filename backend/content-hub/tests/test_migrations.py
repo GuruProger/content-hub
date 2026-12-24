@@ -22,11 +22,7 @@ TOKEN_VERSION_REVISION = "7c4f1a2b9d10"
 
 EXPECTED_INDEXES = {
     "ix_article_user_id",
-    "ix_comment_article_id",
-    "ix_comment_user_id",
     "ix_article_tag_tag_id",
-    "ix_like_article_user_id",
-    "ix_like_comment_user_id",
     "ix_article_created_at",
 }
 
@@ -47,6 +43,12 @@ BOOKMARK_CASCADING_FKS = {
 }
 BOOKMARK_INDEXES = {
     "ix_bookmark_user_id_created_at",
+}
+REMOVED_REDUNDANT_INDEXES = {
+    "ix_comment_article_id",
+    "ix_comment_user_id",
+    "ix_like_article_user_id",
+    "ix_like_comment_user_id",
     "ix_bookmark_article_id",
 }
 BOOKMARK_REVISION = "b7e4c2a9f610"
@@ -325,10 +327,27 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
     assert EXPECTED_INDEXES | BOOKMARK_INDEXES <= indexes
+    assert REMOVED_REDUNDANT_INDEXES.isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert set(delete_rules) == EXPECTED_CASCADING_FKS | BOOKMARK_CASCADING_FKS
     assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+
+def test_drop_redundant_indexes_downgrade_restores_them(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert REMOVED_REDUNDANT_INDEXES.isdisjoint(indexes)
+
+    _run_alembic(migration_database, "downgrade", BOOKMARK_REVISION)
+
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert REMOVED_REDUNDANT_INDEXES <= indexes
+
+    _run_alembic(migration_database, "upgrade", "head")
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert REMOVED_REDUNDANT_INDEXES.isdisjoint(indexes)
 
 
 def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):

@@ -21,7 +21,6 @@ class Bookmark(Base, TimestampMixin):
 
     __table_args__ = (
         Index("ix_bookmark_user_id_created_at", "user_id", "created_at"),
-        Index("ix_bookmark_article_id", "article_id"),
     )
 
     article_id: Mapped[int] = mapped_column(
