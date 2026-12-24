@@ -8,6 +8,8 @@ export default defineNuxtConfig({
   css: ["~/assets/css/main.css"],
 
   runtimeConfig: {
+    // Server-side origin used by Nitro proxy routes (robots.txt, sitemap.xml).
+    apiInternalBase: process.env.NUXT_API_INTERNAL_BASE || "http://localhost:8000",
     public: {
       apiBase: process.env.NUXT_PUBLIC_API_BASE || "http://localhost:8000",
     },
