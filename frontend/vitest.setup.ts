@@ -39,11 +39,24 @@ globals.useRuntimeConfig = () => ({
   },
 });
 
-globals.window = { localStorage: localStorageStub };
-globals.localStorage = localStorageStub;
+const hasDomWindow =
+  typeof globals.window === "object" && globals.window !== null && globals.window !== localStorageStub;
+
+if (!hasDomWindow) {
+  globals.window = { localStorage: localStorageStub };
+  globals.localStorage = localStorageStub;
+}
+
 globals.__resetNuxtState = () => {
   nuxtState.clear();
   storage.clear();
+  if (hasDomWindow) {
+    try {
+      (globals.window as Window).localStorage.clear();
+    } catch {
+      // Storage can be unavailable in privacy modes.
+    }
+  }
 };
 
 declare global {

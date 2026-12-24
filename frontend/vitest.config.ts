@@ -1,10 +1,26 @@
 import { fileURLToPath } from "node:url";
+import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   root,
+  plugins: [
+    {
+      name: "vitest-client-flag",
+      enforce: "pre",
+      transform(code) {
+        if (!code.includes("import.meta.client")) return null;
+        return {
+          code: code.replace(/\bimport\.meta\.client\b/g, "true"),
+          map: null,
+        };
+      },
+    },
+    // Vitest bundles its own Vite version for config typings; plugin-vue is type-compatible at runtime.
+    vue() as any,
+  ],
   resolve: {
     alias: {
       "~": root,

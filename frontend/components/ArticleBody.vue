@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { buildTableOfContents, parseArticleContent } from "~/utils/article";
 
 const props = defineProps<{
