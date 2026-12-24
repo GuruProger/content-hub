@@ -105,10 +105,12 @@ export function initials(username: string | null | undefined): string {
   const name = (username || "").trim();
   if (!name) return "?";
   const parts = name.split(/[\s._-]+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  const first = parts[0] ?? "";
+  const second = parts[1] ?? "";
+  if (first && second) {
+    return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase();
   }
-  return parts[0].slice(0, 2).toUpperCase();
+  return first.slice(0, 2).toUpperCase();
 }
 
 export function readingTime(content: string | null | undefined): string {
@@ -247,7 +249,8 @@ export function avatarDataUri(value: string | null | undefined): string | null {
   if (trimmed.toLowerCase().startsWith("data:")) {
     const match = ALLOWED_AVATAR_DATA_URI_RE.exec(trimmed);
     if (!match) return null;
-    if (!isValidBase64Payload(match[2])) return null;
+    const payload = match[2];
+    if (!payload || !isValidBase64Payload(payload)) return null;
     return trimmed;
   }
   // Local object URLs from the avatar file picker; the browser only resolves

@@ -88,6 +88,7 @@ function onTabKeydown(event: KeyboardEvent, current: EditorTab) {
   if (nextIndex === null) return;
   event.preventDefault();
   const next = TAB_ORDER[nextIndex];
+  if (!next) return;
   activeTab.value = next;
   nextTick(() => (next === "write" ? writeTabRef : previewTabRef).value?.focus());
 }

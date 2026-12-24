@@ -3,6 +3,7 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vitest/config";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
+const appRoot = fileURLToPath(new URL("./app/", import.meta.url));
 
 export default defineConfig({
   root,
@@ -23,7 +24,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      "~": root,
+      "~": appRoot,
     },
   },
   define: {

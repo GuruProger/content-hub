@@ -137,7 +137,7 @@ export function parseArticleContent(content: string | null | undefined): Article
     const heading = line.match(/^#{1,3}\s+(.+)$/);
     if (heading) {
       flushParagraph();
-      blocks.push({ type: "heading", text: heading[1].trim() });
+      blocks.push({ type: "heading", text: (heading[1] ?? "").trim() });
       continue;
     }
 

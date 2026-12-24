@@ -230,13 +230,13 @@ function onSectionKeydown(event: KeyboardEvent, current: ProfileSection) {
   const index = SECTION_ORDER.indexOf(current);
   let next: ProfileSection | null = null;
   if (event.key === "ArrowRight") {
-    next = SECTION_ORDER[(index + 1) % SECTION_ORDER.length];
+    next = SECTION_ORDER[(index + 1) % SECTION_ORDER.length] ?? null;
   } else if (event.key === "ArrowLeft") {
-    next = SECTION_ORDER[(index - 1 + SECTION_ORDER.length) % SECTION_ORDER.length];
+    next = SECTION_ORDER[(index - 1 + SECTION_ORDER.length) % SECTION_ORDER.length] ?? null;
   } else if (event.key === "Home") {
-    next = SECTION_ORDER[0];
+    next = SECTION_ORDER[0] ?? null;
   } else if (event.key === "End") {
-    next = SECTION_ORDER[SECTION_ORDER.length - 1];
+    next = SECTION_ORDER[SECTION_ORDER.length - 1] ?? null;
   }
   if (!next) return;
   event.preventDefault();
@@ -274,13 +274,13 @@ function onTabKeydown(event: KeyboardEvent, current: ArticleFilter) {
   const index = TAB_ORDER.indexOf(current);
   let next: ArticleFilter | null = null;
   if (event.key === "ArrowRight") {
-    next = TAB_ORDER[(index + 1) % TAB_ORDER.length];
+    next = TAB_ORDER[(index + 1) % TAB_ORDER.length] ?? null;
   } else if (event.key === "ArrowLeft") {
-    next = TAB_ORDER[(index - 1 + TAB_ORDER.length) % TAB_ORDER.length];
+    next = TAB_ORDER[(index - 1 + TAB_ORDER.length) % TAB_ORDER.length] ?? null;
   } else if (event.key === "Home") {
-    next = TAB_ORDER[0];
+    next = TAB_ORDER[0] ?? null;
   } else if (event.key === "End") {
-    next = TAB_ORDER[TAB_ORDER.length - 1];
+    next = TAB_ORDER[TAB_ORDER.length - 1] ?? null;
   }
   if (!next) return;
   event.preventDefault();

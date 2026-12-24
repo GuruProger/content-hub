@@ -1,6 +1,6 @@
 # Content Hub
 
-Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), bookmarks/saved stories, RSS/sitemap/robots, and JWT authentication, with a Nuxt 3 + PrimeVue 4 single-page frontend for auth, discovery, articles, comments, likes, saves and profiles.
+Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), bookmarks/saved stories, RSS/sitemap/robots, and JWT authentication, with a Nuxt 4 + PrimeVue 4 single-page frontend for auth, discovery, articles, comments, likes, saves and profiles.
 
 ## Features
 
@@ -14,12 +14,12 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 - **Operations** — `GET /health` liveness/readiness check, wait-and-advisory-lock migrations before uvicorn, fixed container port `8000` with Compose `BACKEND_PORT` host mapping, 10 MiB request-body limit returning `413` before auth/parsing (plus a separate 5 MB avatar limit), structured request logging with `X-Request-ID` propagation/correlation and one traceback per unhandled error, hidden SQL bind parameters, pool pre-ping/10-second connect timeout, generic `500 Internal server error` responses, and a reduced single-column foreign-key index set (composite hot-query indexes cover those lookups).
 - **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable; wildcard `*` entries are rejected.
 - **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases and static docs/env drift checks. Tests defer database connection to fixtures, require a test target distinct from the application database (loopback aliases normalized), drop/recreate their own schema once per session, and truncate all tables after each database test for order-independent runs. Frontend unit tests (Vitest) and Playwright smoke tests cover the SPA.
-- **Quality gates** — Ruff lint/import checks, Pyright type checking, Vitest, production build and Playwright smoke tests run in CI alongside the backend suite; dependency audits (`pip-audit` and `yarn audit`) are blocking for new Python advisories and frontend high/critical advisories (the remaining low/moderate Nuxt 3 advisories are informational until Nuxt 4 migration).
+- **Quality gates** — Ruff lint/import checks, Pyright type checking, Vitest, production build and Playwright smoke tests run in CI alongside the backend suite; dependency audits (`pip-audit` and `yarn audit`) are blocking for new Python advisories and frontend high/critical advisories.
 
 ## Tech stack
 
 Python 3.12, FastAPI, SQLAlchemy 2 (async) + asyncpg, Alembic, Pydantic v2, PyJWT (RS256), bcrypt, Pillow, PostgreSQL, Docker Compose.
-Frontend: Nuxt 3 (SPA, `ssr: false`), Vue 3, PrimeVue 4 (`@primevue/nuxt-module`, custom Grid & Ink preset), TypeScript, Vitest, Playwright, Yarn 1 via Corepack.
+Frontend: Nuxt 4 (SPA, `ssr: false`), Vue 3, PrimeVue 4 (`@primevue/nuxt-module`, custom Grid & Ink preset), TypeScript, Vitest, Playwright, Yarn 1 via Corepack.
 
 ## Project structure
 
@@ -43,11 +43,14 @@ backend/
     keys/                         # JWT keys (gitignored, generate locally)
     tests/                        # pytest suite + migration tests (temp databases)
     fake_data.py                  # Faker-based data generator (idempotent tags/users)
-frontend/                         # Nuxt 3 + PrimeVue 4 SPA (Grid & Ink design)
-  nuxt.config.ts, theme/          # runtime config, PrimeVue preset
-  assets/css/main.css             # Grid & Ink layout and components
-  composables/, middleware/, plugins/ # auth store, API client, route guards
-  pages/, components/, utils/, types/ # routes, UI, helpers, API types
+frontend/                         # Nuxt 4 + PrimeVue 4 SPA (Grid & Ink design)
+  nuxt.config.ts                  # runtime config, PrimeVue module options
+  app/                            # Nuxt app source directory (~ alias)
+    app.vue, error.vue
+    theme/grid-ink.ts             # PrimeVue preset
+    assets/css/main.css           # Grid & Ink layout and components
+    composables/, middleware/, plugins/ # auth store, API client, route guards
+    pages/, components/, utils/, types/ # routes, UI, helpers, API types
   server/routes/, server/utils/   # Nitro proxies for /robots.txt and /sitemap.xml
   e2e/                            # Playwright smoke suite
   DockerFile                      # multi-stage production image (:3000)
@@ -203,7 +206,7 @@ pip-audit -r backend/requirements.txt
 cd frontend && corepack yarn audit --groups dependencies --level high
 ```
 
-CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on high/critical advisories while still reporting the remaining low/moderate ones. The remaining frontend advisories are confined to Nuxt 3.21.x; Nuxt 3 is EOL and the fixes ship only in Nuxt 4.6+, so clearing them requires a planned Nuxt 4 migration. `black` was removed from `backend/requirements-dev.txt`; Ruff lint is the enforced Python check.
+CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on high/critical advisories (the current frontend dependency tree has no advisories). `black` was removed from `backend/requirements-dev.txt`; Ruff lint is the enforced Python check.
 
 ## Tests
 
@@ -222,7 +225,7 @@ Full endpoint reference: [`backend/docs/api-endpoints.md`](backend/docs/api-endp
 
 ## Frontend
 
-The frontend in `frontend/` is a Nuxt 3 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 4 components with a custom preset). It covers:
+The frontend in `frontend/` is a Nuxt 4 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 4 components with a custom preset). Its source lives in `frontend/app/` (Nuxt's default `app/` directory, aliased as `~`); Nitro routes stay in `frontend/server/`. It covers:
 
 - **Auth** — sign in, registration with client validation, logout (refresh+retry if the access token expired, with unsaved-draft confirm), persisted session in `localStorage`, single-flight refresh-token rotation on `401`, resilient init/refresh that preserves the session on network/5xx errors, and route guards for private pages.
 - **Feed & discovery** — featured story, latest list, pagination, tag filter (`/?tag=…`), full-text search (`?q=`), sorting (new/top/updated), server-backed topics (tag directory) with fallback, RSS alternate link and topic/author feed links, and honest empty/error/out-of-range-page states.
@@ -259,5 +262,5 @@ GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `
 
 - **quality** — installs dependencies, runs `ruff check .` and `pyright` in `backend/content-hub`, and runs the blocking `pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940` step.
 - **tests** — starts a digest-pinned PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
-- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, runs a blocking `yarn audit --groups dependencies` gate that fails on high/critical advisories (low/moderate Nuxt 3 advisories are reported only), then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
+- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, runs a blocking `yarn audit --groups dependencies` gate that fails on high/critical advisories, then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
 - **docker** — builds and starts the full Compose stack (backend, PostgreSQL, frontend) with `--env-file ./backend/.env` (`SITE_URL=http://localhost:3000`), verifies Compose fails fast without it, waits for backend `/health`, confirms Alembic is at head, checks `/feed.xml` (`<rss`), `/sitemap.xml` (`<urlset`) and `/robots.txt` (`Sitemap:` line), waits for the frontend to return HTTP 200 on `http://127.0.0.1:3000/`, checks the frontend container's `NUXT_PUBLIC_API_BASE` is `http://localhost:8000`, verifies the frontend `/robots.txt` (`text/plain`) and `/sitemap.xml` (`application/xml`) proxies, then installs Chromium and runs the Playwright smoke suite (`yarn test:e2e`). The stack is always torn down with `docker compose ... down -v` (`if: always()`).
