@@ -209,3 +209,59 @@ async def test_patch_user_validation_limits(async_client, field, value):
         headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
     assert response.status_code == 422, response.text
+
+
+def _assert_sanitized_validation_detail(response, secret: str) -> None:
+    assert response.status_code == 422, response.text
+    assert secret not in response.text
+    detail = response.json()["detail"]
+    assert isinstance(detail, list) and detail, response.text
+    for error in detail:
+        assert set(error) == {"loc", "msg", "type"}, error
+
+
+@pytest.mark.asyncio
+async def test_register_validation_errors_omit_request_input(async_client):
+    secret_password = "😀" * 18 + "aaa"
+    response = await async_client.post(
+        "/jwt/register/",
+        json={
+            "username": _unique("reg"),
+            "email": f"{uuid4().hex}@example.com",
+            "password": secret_password,
+        },
+    )
+    _assert_sanitized_validation_detail(response, secret_password)
+
+    missing_secret = "MissingFieldSecret123"
+    missing = await async_client.post(
+        "/jwt/register/",
+        json={"username": _unique("miss"), "password": missing_secret},
+    )
+    _assert_sanitized_validation_detail(missing, missing_secret)
+
+
+@pytest.mark.asyncio
+async def test_patch_user_validation_error_omits_request_input(async_client):
+    username = _unique("redact")
+    email = f"{uuid4().hex}@example.com"
+    password = "secure_password"
+    created = await async_client.post(
+        "/jwt/register/",
+        json={"username": username, "email": email, "password": password},
+    )
+    assert created.status_code == 201, created.text
+    user_id = int(decode_jwt(created.json()["access_token"])["sub"])
+    login = await async_client.post(
+        "/jwt/login/",
+        data={"username": username, "password": password},
+    )
+    assert login.status_code == 200, login.text
+
+    secret_password = "😀" * 18 + "aaa"
+    response = await async_client.patch(
+        f"/api/v1/users/{user_id}",
+        data={"password": secret_password},
+        headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+    )
+    _assert_sanitized_validation_detail(response, secret_password)

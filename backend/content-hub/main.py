@@ -1,8 +1,10 @@
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api import router as api_router
 from api.auth import auth_router
@@ -29,6 +31,23 @@ from core.middleware import RequestBodySizeLimitMiddleware
 from core.models import db_helper
 
 
+async def request_validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    detail = []
+    for error in exc.errors():
+        if not isinstance(error, dict):
+            continue
+        detail.append(
+            {
+                "loc": list(error.get("loc", ())),
+                "msg": error.get("msg", ""),
+                "type": error.get("type", ""),
+            }
+        )
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
 @asynccontextmanager
 async def lifespan(lifespan_app: FastAPI):
     # Code to run before the application starts
@@ -45,6 +64,9 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
     app = FastAPI(lifespan=lifespan)
     app.add_exception_handler(Exception, unhandled_exception_handler)
+    app.add_exception_handler(
+        RequestValidationError, request_validation_exception_handler
+    )
     app.add_middleware(RequestBodySizeLimitMiddleware)
     app.middleware("http")(request_logging_middleware)
     app.middleware("http")(request_id_middleware)

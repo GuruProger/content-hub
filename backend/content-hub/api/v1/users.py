@@ -122,7 +122,9 @@ async def update_user_endpoint(
             password=password,
         )
     except ValidationError as exc:
-        raise RequestValidationError(exc.errors()) from exc
+        raise RequestValidationError(
+            exc.errors(include_input=False, include_url=False)
+        ) from exc
 
     updated_user = await users_crud.update_user(
         session=session,

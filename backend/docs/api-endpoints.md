@@ -110,7 +110,7 @@ All list endpoints return a page envelope:
 | `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; explicit `null` in article `PATCH`; whitespace-only article `title`/`content`; XML-invalid control characters — C0 controls other than tab/newline/carriage return, `U+FFFE`, `U+FFFF`, and surrogates — in article `title`/`content`/tags; NUL bytes in article `title`/`content`/tags, comment `content`, or query filters (`q`, `tag`, `tags`); whitespace-only comment `content`; invalid username characters or reserved username `dev`/`deleted_*`; password over 72 UTF-8 bytes; out-of-range lengths; `offset` above `1,000,000` on article lists; invalid date format) |
 | `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}`; article CRUD maps database failures to `{"detail": "Database error"}` and unhandled failures to `{"detail": "Internal server error"}`. Internal exception details are never returned. |
 
-Standard validation errors use FastAPI's `{"detail": [...]}` format. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
+Standard validation errors use FastAPI's `{"detail": [...]}` format, where each entry contains only `loc`, `msg`, and `type`; request input values, URLs, and error contexts are stripped so rejected values (for example passwords) are never echoed back. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
 
 ### Logging and unhandled errors
 
