@@ -4,6 +4,7 @@ import type { Article, BookmarkOut, CommentOut, Page, UserPublic } from "~/types
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { buildTableOfContents, readingProgressPercent } from "~/utils/article";
 import { reconcileSaveError } from "~/utils/bookmarks";
+import { copyTextToClipboard } from "~/utils/clipboard";
 import { formatDate, readingTime, relativeTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
 
@@ -46,6 +47,7 @@ const deleteError = ref("");
 
 const readingProgress = ref(0);
 const copied = ref(false);
+const copyError = ref("");
 let copyResetTimer: ReturnType<typeof setTimeout> | undefined;
 let articleRequestId = 0;
 let resizeObserver: ResizeObserver | null = null;
@@ -66,30 +68,21 @@ function updateReadingProgress() {
 }
 
 async function copyArticleLink() {
+  copyError.value = "";
   const url = `${window.location.origin}/articles/${articleId.value}`;
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(url);
-    } else {
-      const textarea = document.createElement("textarea");
-      textarea.value = url;
-      textarea.setAttribute("readonly", "");
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand("copy");
-      textarea.remove();
-    }
-    copied.value = true;
-    clearCopyTimer();
-    copyResetTimer = setTimeout(() => {
-      copied.value = false;
-      copyResetTimer = undefined;
-    }, 2000);
-  } catch {
+  const ok = await copyTextToClipboard(url);
+  if (!ok) {
     copied.value = false;
+    clearCopyTimer();
+    copyError.value = "Could not copy the link. Copy it from the address bar instead.";
+    return;
   }
+  copied.value = true;
+  clearCopyTimer();
+  copyResetTimer = setTimeout(() => {
+    copied.value = false;
+    copyResetTimer = undefined;
+  }, 2000);
 }
 
 onMounted(() => {
@@ -201,6 +194,7 @@ function resetArticleState() {
   deletingArticle.value = false;
   deleteError.value = "";
   copied.value = false;
+  copyError.value = "";
   clearCopyTimer();
   readingProgress.value = 0;
 }
@@ -672,6 +666,7 @@ watch(
           </div>
           <p v-if="likeError" class="field-error" role="alert">{{ likeError }}</p>
           <p v-if="saveError" class="field-error" role="alert">{{ saveError }}</p>
+          <p v-if="copyError" class="field-error" role="alert">{{ copyError }}</p>
 
           <div class="article-author">
             <AvatarBadge :username="authorName" :avatar="author?.avatar || null" :size="56" />
