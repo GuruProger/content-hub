@@ -67,16 +67,46 @@ describe("buildTableOfContents", () => {
     const blocks = parseArticleContent(content);
     const toc = buildTableOfContents(content, blocks);
     expect(toc).toEqual([
-      { id: "intro", text: "Intro", blockIndex: 0 },
-      { id: "setup-config", text: "Setup & Config", blockIndex: 2 },
-      { id: "setup-config-2", text: "Setup & Config", blockIndex: 4 },
-      { id: "summary", text: "Summary", blockIndex: 6 },
+      { id: "article-heading-intro", text: "Intro", blockIndex: 0 },
+      { id: "article-heading-setup-config", text: "Setup & Config", blockIndex: 2 },
+      { id: "article-heading-setup-config-2", text: "Setup & Config", blockIndex: 4 },
+      { id: "article-heading-summary", text: "Summary", blockIndex: 6 },
     ]);
     for (const entry of toc) {
       const block = blocks[entry.blockIndex];
       expect(block?.type).toBe("heading");
       expect(block?.text).toBe(entry.text);
     }
+  });
+
+  it("keeps ids unique when headings already carry numeric suffixes", () => {
+    const content = ["# Foo", "## Foo-2", "## Foo", "## Foo-2", "## Foo-3"].join("\n");
+    const toc = buildTableOfContents(content);
+    const ids = toc.map((entry) => entry.id);
+    expect(ids).toEqual([
+      "article-heading-foo",
+      "article-heading-foo-2",
+      "article-heading-foo-3",
+      "article-heading-foo-2-2",
+      "article-heading-foo-3-2",
+    ]);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("never collides with static page ids like comments or related-title", () => {
+    const content = ["# Comments", "## Related title", "## Section", "## Section"].join("\n");
+    const toc = buildTableOfContents(content);
+    const ids = toc.map((entry) => entry.id);
+    expect(ids).toEqual([
+      "article-heading-comments",
+      "article-heading-related-title",
+      "article-heading-section",
+      "article-heading-section-2",
+    ]);
+    expect(ids).not.toContain("comments");
+    expect(ids).not.toContain("related-title");
+    expect(ids).not.toContain("comments-title");
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("returns an empty list when there are no headings", () => {

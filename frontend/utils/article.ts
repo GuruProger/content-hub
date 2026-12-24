@@ -38,23 +38,31 @@ export function readingProgressPercent(
   return Math.round(Math.min(1, ratio) * 100);
 }
 
+/** Prefix shared by generated heading anchors to avoid static page ids. */
+export const HEADING_ID_PREFIX = "article-heading-";
+
 /**
- * Collect heading anchors for an article body. Duplicate headings get a
- * deterministic `-2`, `-3`, … suffix so every table-of-contents link has a
- * unique target matching the rendered `ArticleBody` headings.
+ * Collect heading anchors for an article body. Every generated id is prefixed
+ * with `article-heading-` so it cannot collide with static ids on the page
+ * (`comments`, `related-title`, …). Duplicate headings (including headings that
+ * already end in `-2`, `-3`, …) get the next free deterministic suffix.
  */
 export function buildTableOfContents(
   content: string | null | undefined,
   blocks: ArticleBlock[] = parseArticleContent(content),
 ): TableOfContentsEntry[] {
-  const used = new Map<string, number>();
+  const used = new Set<string>();
   const entries: TableOfContentsEntry[] = [];
   blocks.forEach((block, blockIndex) => {
     if (block.type !== "heading") return;
-    const base = slugifyHeading(block.text);
-    const count = used.get(base) || 0;
-    used.set(base, count + 1);
-    const id = count === 0 ? base : `${base}-${count + 1}`;
+    const base = `${HEADING_ID_PREFIX}${slugifyHeading(block.text)}`;
+    let id = base;
+    let suffix = 2;
+    while (used.has(id)) {
+      id = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    used.add(id);
     entries.push({ id, text: block.text, blockIndex });
   });
   return entries;
