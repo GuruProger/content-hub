@@ -25,6 +25,7 @@ from core.logging import (
     request_logging_middleware,
     unhandled_exception_handler,
 )
+from core.middleware import RequestBodySizeLimitMiddleware
 from core.models import db_helper
 
 
@@ -44,6 +45,7 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
     app = FastAPI(lifespan=lifespan)
     app.add_exception_handler(Exception, unhandled_exception_handler)
+    app.add_middleware(RequestBodySizeLimitMiddleware)
     app.middleware("http")(request_logging_middleware)
     app.middleware("http")(request_id_middleware)
     if settings.disable_auth:

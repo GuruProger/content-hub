@@ -18,6 +18,8 @@ Base URL for local development: `http://127.0.0.1:8000`
 
 Request/response bodies are JSON unless a section says otherwise. Timestamps are ISO 8601. Path parameters annotated as integers return `422` when they do not parse as integers (for example `/api/v1/users/abc`); routes with an `int` path converter return `404` when a non-numeric segment does not match the route.
 
+Request bodies are limited to 10 MB. Requests declaring a larger `Content-Length`, or streaming/chunked bodies that exceed 10 MB, are rejected with `413 {"detail": "Request body too large"}` before authentication and body parsing. Avatar uploads keep their separate 5 MB limit.
+
 ---
 
 ## Conventions
@@ -103,7 +105,7 @@ All list endpoints return a page envelope:
 | `403` | Missing/non-Bearer auth on a protected endpoint (`Not authenticated`), ownership failure (`No access.`), wrong/missing current password on credential change (`Invalid current password`), inactive `dev` user under `DISABLE_AUTH` (`Disabled-auth dev user is not active`), non-admin on the admin status endpoint (`Admin access required`) |
 | `404` | Missing resource (`User not found`, `Article not found`, `Comment not found`, `Like not found`), soft-deleted user profile (`User not found`), hidden draft or content authored by a banned/soft-deleted account (`Article not found`/`Comment not found`/`Like not found`), missing related object on create (`Related object not found`), unmatched route or non-numeric path segment on an `int`-converter route (`Not Found`) |
 | `409` | Duplicate username/email on `POST /jwt/register/` (`Username or email already exists.`) or `PATCH /api/v1/users/{user_id}` (`{"loc": "username" \| "email", "msg": "..."}`); status change for a deleted user (`Cannot change status of deleted user`) |
-| `413` | Uploaded avatar file exceeds 5 MB before processing |
+| `413` | Request body exceeds the 10 MB request size limit (`{"detail": "Request body too large"}`, checked before authentication/body parsing for both `Content-Length` and chunked bodies), or uploaded avatar file exceeds 5 MB before processing |
 | `415` | Avatar has an unsupported/corrupt image format or cannot be decoded as an image |
 | `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; explicit `null` in article `PATCH`; whitespace-only article `title`/`content`; XML-invalid control characters — C0 controls other than tab/newline/carriage return, `U+FFFE`, `U+FFFF`, and surrogates — in article `title`/`content`/tags; NUL bytes in article `title`/`content`/tags, comment `content`, or query filters (`q`, `tag`, `tags`); whitespace-only comment `content`; invalid username characters or reserved username `dev`/`deleted_*`; password over 72 UTF-8 bytes; out-of-range lengths; `offset` above `1,000,000` on article lists; invalid date format) |
 | `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}`; article CRUD maps database failures to `{"detail": "Database error"}` and unhandled failures to `{"detail": "Internal server error"}`. Internal exception details are never returned. |
@@ -510,7 +512,7 @@ Partially updates the authenticated user's profile. Only the user with `id == us
 
 Returns `UserPublicSchema` with `avatar` as a boolean or `null`.
 
-**Responses:** `200`; `400`/`413`/`415`/`422` for invalid fields or avatar; `401`/`403` authentication errors, including `403 {"detail": "Invalid current password"}` for a missing/wrong `current_password` on an email/password change; `409` duplicate username/email with `{"detail": {"loc": "username" | "email", "msg": "..."}}`. An email change alone does not revoke existing tokens; a password change does.
+**Responses:** `200`; `400`/`413`/`415`/`422` for invalid fields or avatar (request bodies over 10 MB return `413 {"detail": "Request body too large"}` before authentication; avatar uploads over 5 MB return a `413` avatar error); `401`/`403` authentication errors, including `403 {"detail": "Invalid current password"}` for a missing/wrong `current_password` on an email/password change; `409` duplicate username/email with `{"detail": {"loc": "username" | "email", "msg": "..."}}`. An email change alone does not revoke existing tokens; a password change does.
 
 ### DELETE `/api/v1/users/{user_id}`
 
