@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  validateBio,
-  validateComment,
-  validateEmail,
-  validatePassword,
-  validateUsername,
-} from "./validation";
+import { validateBio, validateComment, validateEmail, validatePassword, validateUsername } from "./validation";
 
 describe("validateUsername", () => {
   it("accepts valid usernames and normalises whitespace", () => {
@@ -52,9 +46,7 @@ describe("validatePassword", () => {
   });
 
   it("supports a custom required message", () => {
-    expect(validatePassword("", { requiredMessage: "New password is required." })).toBe(
-      "New password is required.",
-    );
+    expect(validatePassword("", { requiredMessage: "New password is required." })).toBe("New password is required.");
     expect(validatePassword("")).toBe("Password is required.");
   });
 });

@@ -4,12 +4,7 @@ import type { UserPublic, UserUpdateResponse } from "~/types/api";
 import { useApi } from "~/composables/useApi";
 import { useAuth } from "~/composables/useAuth";
 import { errorMessage, isApiError } from "~/utils/api-error";
-import {
-  validateBio,
-  validateEmail,
-  validatePassword,
-  validateUsername,
-} from "~/utils/validation";
+import { validateBio, validateEmail, validatePassword, validateUsername } from "~/utils/validation";
 
 const props = defineProps<{
   profile: UserPublic;
@@ -312,9 +307,7 @@ async function logout() {
                 aria-describedby="settings-avatar-hint"
                 @change="onAvatarSelected"
               />
-              <div id="settings-avatar-hint" class="field-hint">
-                JPEG, PNG, WEBP or GIF · up to 5 MB.
-              </div>
+              <div id="settings-avatar-hint" class="field-hint">JPEG, PNG, WEBP or GIF · up to 5 MB.</div>
             </div>
           </div>
           <span v-if="profileFieldErrors.avatar" class="field-error">
@@ -343,8 +336,7 @@ async function logout() {
     <form class="form-section" novalidate @submit.prevent="saveEmail">
       <h3>Email address</h3>
       <p>
-        Current email: <strong>{{ currentEmail || "—" }}</strong>. Changing it requires your
-        current password.
+        Current email: <strong>{{ currentEmail || "—" }}</strong>. Changing it requires your current password.
       </p>
       <div v-if="emailError" class="alert alert-error" role="alert">{{ emailError }}</div>
       <div v-if="emailSuccess" class="alert alert-success" role="status">{{ emailSuccess }}</div>
@@ -382,9 +374,7 @@ async function logout() {
 
     <form class="form-section" novalidate @submit.prevent="savePassword">
       <h3>Password</h3>
-      <p>
-        Changing your password signs you out everywhere. You will need to sign in again.
-      </p>
+      <p>Changing your password signs you out everywhere. You will need to sign in again.</p>
       <div v-if="passwordError" class="alert alert-error" role="alert">{{ passwordError }}</div>
       <div class="form-grid">
         <div class="form-field">
@@ -425,42 +415,24 @@ async function logout() {
     <div class="form-section">
       <h3>Session</h3>
       <p>Sign out of Content Hub and revoke all of your tokens.</p>
-      <PrimeButton
-        label="Log out"
-        class="btn-ghost"
-        :loading="loggingOut"
-        @click="logout"
-      />
+      <PrimeButton label="Log out" class="btn-ghost" :loading="loggingOut" @click="logout" />
     </div>
 
     <div class="danger-zone">
       <h3>Delete account</h3>
-      <p>
-        Your account will be anonymized and you will be signed out immediately. This cannot be
-        undone.
-      </p>
+      <p>Your account will be anonymized and you will be signed out immediately. This cannot be undone.</p>
       <PrimeButton label="Delete account" class="btn-danger" @click="showDeleteDialog = true" />
     </div>
 
     <PrimeDialog v-model:visible="showDeleteDialog" modal header="Delete your account?">
       <p>
-        Your profile will be anonymized, your published stories will stay attributed to a deleted
-        user, and you will lose access immediately. This cannot be undone.
+        Your profile will be anonymized, your published stories will stay attributed to a deleted user, and you will
+        lose access immediately. This cannot be undone.
       </p>
       <div v-if="deleteError" class="alert alert-error" role="alert">{{ deleteError }}</div>
       <div class="form-actions">
-        <PrimeButton
-          label="Yes, delete my account"
-          class="btn-danger"
-          :loading="deleting"
-          @click="deleteAccount"
-        />
-        <PrimeButton
-          label="Cancel"
-          class="btn-ghost"
-          :disabled="deleting"
-          @click="showDeleteDialog = false"
-        />
+        <PrimeButton label="Yes, delete my account" class="btn-danger" :loading="deleting" @click="deleteAccount" />
+        <PrimeButton label="Cancel" class="btn-ghost" :disabled="deleting" @click="showDeleteDialog = false" />
       </div>
     </PrimeDialog>
   </section>

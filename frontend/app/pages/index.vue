@@ -2,12 +2,7 @@
 import type { Article, BookmarkOut, Page, TagSummary } from "~/types/api";
 import { errorMessage } from "~/utils/api-error";
 import { reconcileSaveError } from "~/utils/bookmarks";
-import {
-  buildFeedApiQuery,
-  buildFeedRouteQuery,
-  parseFeedSort,
-  type FeedSort,
-} from "~/utils/discovery";
+import { buildFeedApiQuery, buildFeedRouteQuery, parseFeedSort, type FeedSort } from "~/utils/discovery";
 import { buildExcerpt, formatDate, readingTime } from "~/utils/format";
 import { buildTagFeedUrl } from "~/utils/feed";
 
@@ -55,13 +50,9 @@ const sortInput = ref<FeedSort>(activeSort.value);
 const offset = computed(() => (page.value - 1) * LIMIT);
 
 const featured = computed(() => (page.value === 1 ? articles.value[0] || null : null));
-const rest = computed(() =>
-  featured.value ? articles.value.slice(1) : articles.value,
-);
+const rest = computed(() => (featured.value ? articles.value.slice(1) : articles.value));
 
-const featuredExcerpt = computed(() =>
-  featured.value ? buildExcerpt(featured.value.content || "", 220) : "",
-);
+const featuredExcerpt = computed(() => (featured.value ? buildExcerpt(featured.value.content || "", 220) : ""));
 
 const featuredCategory = computed(() => {
   const tag = featured.value?.tags?.[0]?.name;
@@ -333,23 +324,11 @@ const meta = computed(() => {
           placeholder="Search stories by title or text…"
         />
         <button type="submit" class="search-submit">Search</button>
-        <button
-          v-if="activeSearch"
-          type="button"
-          class="search-clear"
-          @click="clearSearch"
-        >
-          Clear
-        </button>
+        <button v-if="activeSearch" type="button" class="search-clear" @click="clearSearch">Clear</button>
       </form>
       <div class="feed-sort">
         <label for="stories-sort" class="sort-label">Sort</label>
-        <select
-          id="stories-sort"
-          class="sort-select"
-          :value="activeSort"
-          @change="onSortChange"
-        >
+        <select id="stories-sort" class="sort-select" :value="activeSort" @change="onSortChange">
           <option value="new">Newest</option>
           <option value="top">Most liked</option>
           <option value="updated">Recently updated</option>
@@ -433,9 +412,7 @@ const meta = computed(() => {
                 :disabled="heroSaving"
                 :aria-pressed="featured.is_saved"
                 :aria-label="
-                  featured.is_saved
-                    ? `Remove ${featured.title} from saved stories`
-                    : `Save ${featured.title} for later`
+                  featured.is_saved ? `Remove ${featured.title} from saved stories` : `Save ${featured.title} for later`
                 "
                 @click="toggleFeaturedSave"
               >
@@ -541,12 +518,7 @@ const meta = computed(() => {
           >
             RSS for {{ activeTag }}
           </a>
-          <NuxtLink
-            v-if="activeTag || activeSearch"
-            to="/"
-            class="section-link"
-            @click.prevent="clearFilters"
-          >
+          <NuxtLink v-if="activeTag || activeSearch" to="/" class="section-link" @click.prevent="clearFilters">
             Clear filters ×
           </NuxtLink>
           <NuxtLink v-else to="/" class="section-link">All stories <span aria-hidden="true">→</span></NuxtLink>
@@ -566,12 +538,7 @@ const meta = computed(() => {
             <template v-if="totalPages > 1"> · Page {{ page }} of {{ totalPages }}</template>
           </span>
           <div class="pager-actions">
-            <PrimeButton
-              label="← Prev"
-              class="btn-ghost btn-sm"
-              :disabled="page <= 1"
-              @click="goToPage(page - 1)"
-            />
+            <PrimeButton label="← Prev" class="btn-ghost btn-sm" :disabled="page <= 1" @click="goToPage(page - 1)" />
             <PrimeButton
               label="Next →"
               class="btn-ghost btn-sm"
@@ -618,9 +585,7 @@ const meta = computed(() => {
                 </div>
               </li>
             </ol>
-            <p v-else-if="!topicsLoading" class="field-hint">
-              No tags yet. Tags appear as authors file their stories.
-            </p>
+            <p v-else-if="!topicsLoading" class="field-hint">No tags yet. Tags appear as authors file their stories.</p>
           </div>
           <aside class="red-panel">
             <div class="nl-top">
@@ -628,9 +593,7 @@ const meta = computed(() => {
               <span>Open desk</span>
             </div>
             <h2>Have something worth writing down?</h2>
-            <p class="nl-copy">
-              Publish your own essays and notes. Drafts stay private until you decide to ship them.
-            </p>
+            <p class="nl-copy">Publish your own essays and notes. Drafts stay private until you decide to ship them.</p>
             <div class="nl-actions">
               <PrimeButton label="Start writing" @click="navigateTo(writeTarget)" />
             </div>

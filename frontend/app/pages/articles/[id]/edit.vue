@@ -18,9 +18,8 @@ const article = ref<Article | null>(null);
 const loadingArticle = ref(true);
 const loadError = ref("");
 const loadStatus = ref(0);
-const notOwner = computed(
-  () =>
-    Boolean(article.value && auth.user.value && article.value.user_id !== auth.user.value.id),
+const notOwner = computed(() =>
+  Boolean(article.value && auth.user.value && article.value.user_id !== auth.user.value.id),
 );
 
 const saving = ref(false);
@@ -57,9 +56,7 @@ function articleFields(target: Article): ArticleFormInitial {
   };
 }
 
-const restoredLabel = computed(() =>
-  restored.value ? formatDraftTime(restored.value.savedAt) : "",
-);
+const restoredLabel = computed(() => (restored.value ? formatDraftTime(restored.value.savedAt) : ""));
 
 async function loadArticle() {
   loadingArticle.value = true;
@@ -143,12 +140,18 @@ onMounted(loadArticle);
   <main id="main-content" tabindex="-1" class="wrap">
     <div class="editor-shell">
       <div v-if="loadingArticle" class="loading-block">Loading story…</div>
-      <EmptyState v-else-if="loadError" :title="loadStatus === 404 ? 'Article not found' : 'Could not load this article'" :text="loadError">
+      <EmptyState
+        v-else-if="loadError"
+        :title="loadStatus === 404 ? 'Article not found' : 'Could not load this article'"
+        :text="loadError"
+      >
         <NuxtLink to="/" class="link-btn">Back to all stories <span class="arr">→</span></NuxtLink>
       </EmptyState>
       <template v-else-if="article && notOwner">
         <EmptyState title="No access" text="You can only edit your own stories.">
-          <NuxtLink :to="`/articles/${article.id}`" class="link-btn">Read the story <span class="arr">→</span></NuxtLink>
+          <NuxtLink :to="`/articles/${article.id}`" class="link-btn"
+            >Read the story <span class="arr">→</span></NuxtLink
+          >
         </EmptyState>
       </template>
       <template v-else-if="article">
@@ -164,8 +167,8 @@ onMounted(loadArticle);
         <template v-else>
           <div v-if="restored" class="editor-restore" role="status">
             <span>
-              Local draft restored from {{ restoredLabel }}. Save the story to keep it, or discard
-              the draft to return to the saved version.
+              Local draft restored from {{ restoredLabel }}. Save the story to keep it, or discard the draft to return
+              to the saved version.
             </span>
             <button type="button" class="editor-restore-discard" @click="discardRestoredDraft">
               Discard local draft

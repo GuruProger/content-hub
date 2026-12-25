@@ -67,9 +67,7 @@ describe("buildQuery", () => {
 
   it("serializes strings, numbers, booleans and arrays", () => {
     expect(buildQuery({ a: "x", b: 2, c: true })).toBe("?a=x&b=2&c=true");
-    expect(buildQuery({ tag: ["one", "", "two"], page: 3 })).toBe(
-      "?tag=one&tag=two&page=3",
-    );
+    expect(buildQuery({ tag: ["one", "", "two"], page: 3 })).toBe("?tag=one&tag=two&page=3");
   });
 });
 

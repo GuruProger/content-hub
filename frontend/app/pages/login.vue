@@ -53,8 +53,7 @@ async function submit() {
         <p class="kicker">Membership</p>
         <h1>Sign in to your desk.</h1>
         <p>
-          Read the latest stories, keep the conversation going in the comments, and manage the
-          essays you have filed.
+          Read the latest stories, keep the conversation going in the comments, and manage the essays you have filed.
         </p>
       </section>
 
@@ -97,9 +96,7 @@ async function submit() {
           </div>
         </form>
 
-        <p class="auth-switch">
-          New to Content Hub? <NuxtLink :to="registerTarget">Create an account</NuxtLink>
-        </p>
+        <p class="auth-switch">New to Content Hub? <NuxtLink :to="registerTarget">Create an account</NuxtLink></p>
       </section>
     </div>
   </main>

@@ -67,8 +67,8 @@ async function submit() {
         <p class="kicker">Join the journal</p>
         <h1>Write, comment, and keep your own desk.</h1>
         <p>
-          A Content Hub account gives you a public profile, private drafts, comments and likes —
-          and a place to publish essays when you are ready.
+          A Content Hub account gives you a public profile, private drafts, comments and likes — and a place to publish
+          essays when you are ready.
         </p>
       </section>
 
@@ -122,9 +122,7 @@ async function submit() {
           </div>
         </form>
 
-        <p class="auth-switch">
-          Already have an account? <NuxtLink :to="loginTarget">Sign in</NuxtLink>
-        </p>
+        <p class="auth-switch">Already have an account? <NuxtLink :to="loginTarget">Sign in</NuxtLink></p>
       </section>
     </div>
   </main>

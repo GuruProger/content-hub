@@ -59,11 +59,7 @@ export function useApi() {
     return JSON.stringify(options.body);
   }
 
-  async function doFetch(
-    path: string,
-    options: RequestOptions,
-    token: string | null,
-  ): Promise<Response> {
+  async function doFetch(path: string, options: RequestOptions, token: string | null): Promise<Response> {
     try {
       return await fetch(apiUrl(path, options.query), {
         method: options.method || "GET",
@@ -80,12 +76,7 @@ export function useApi() {
     let response = await doFetch(path, options, useAuth ? auth.accessToken.value : null);
     let retriedWithRefresh = false;
 
-    if (
-      response.status === 401 &&
-      useAuth &&
-      options.retryOn401 !== false &&
-      auth.refreshToken.value
-    ) {
+    if (response.status === 401 && useAuth && options.retryOn401 !== false && auth.refreshToken.value) {
       const newToken = await auth.refreshSession();
       if (newToken) {
         retriedWithRefresh = true;

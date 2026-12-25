@@ -101,9 +101,7 @@ onMounted(loadSaved);
     <header class="saved-head">
       <p class="kicker">Your reading list</p>
       <h1>Saved stories</h1>
-      <p class="saved-lead">
-        Stories you bookmarked for later. Only you can see this list.
-      </p>
+      <p class="saved-lead">Stories you bookmarked for later. Only you can see this list.</p>
     </header>
 
     <p v-if="actionError" class="alert alert-error" role="alert">{{ actionError }}</p>
@@ -120,10 +118,7 @@ onMounted(loadSaved);
 
     <template v-else-if="articles.length === 0">
       <section class="page-shell">
-        <EmptyState
-          title="No saved stories yet"
-          text="Tap Save on any story to keep it here for later."
-        >
+        <EmptyState title="No saved stories yet" text="Tap Save on any story to keep it here for later.">
           <PrimeButton label="Explore stories" @click="navigateTo('/')" />
         </EmptyState>
       </section>
@@ -154,12 +149,7 @@ onMounted(loadSaved);
           <template v-if="totalPages > 1"> · Page {{ page }} of {{ totalPages }}</template>
         </span>
         <div class="pager-actions">
-          <PrimeButton
-            label="← Prev"
-            class="btn-ghost btn-sm"
-            :disabled="page <= 1"
-            @click="goToPage(page - 1)"
-          />
+          <PrimeButton label="← Prev" class="btn-ghost btn-sm" :disabled="page <= 1" @click="goToPage(page - 1)" />
           <PrimeButton
             label="Next →"
             class="btn-ghost btn-sm"

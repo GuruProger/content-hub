@@ -62,8 +62,7 @@ const TextareaStub = defineComponent({
       h("textarea", {
         ...attrs,
         value: props.modelValue,
-        onInput: (event: Event) =>
-          emit("update:modelValue", (event.target as HTMLTextAreaElement).value),
+        onInput: (event: Event) => emit("update:modelValue", (event.target as HTMLTextAreaElement).value),
       });
   },
 });

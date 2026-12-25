@@ -110,20 +110,16 @@ const articleId = computed(() => {
   return Number.isInteger(raw) && raw > 0 ? raw : 0;
 });
 
-const isOwner = computed(
-  () => Boolean(article.value && auth.user.value && article.value.user_id === auth.user.value.id),
+const isOwner = computed(() =>
+  Boolean(article.value && auth.user.value && article.value.user_id === auth.user.value.id),
 );
 
-const authorName = computed(
-  () => author.value?.username || article.value?.author?.username || "Unknown",
-);
+const authorName = computed(() => author.value?.username || article.value?.author?.username || "Unknown");
 
 const authorBio = computed(() => author.value?.bio || "");
 
 const tagNames = computed(() => (article.value?.tags || []).map((tag) => tag.name));
-const tableOfContents = computed(() =>
-  article.value ? buildTableOfContents(article.value.content || "") : [],
-);
+const tableOfContents = computed(() => (article.value ? buildTableOfContents(article.value.content || "") : []));
 
 const kicker = computed(() => {
   const tag = tagNames.value[0];
@@ -244,11 +240,7 @@ async function loadComments(reset = true) {
         order,
       },
     });
-    if (
-      requestId !== commentsRequestId ||
-      order !== commentOrder.value ||
-      articleId.value !== id
-    ) {
+    if (requestId !== commentsRequestId || order !== commentOrder.value || articleId.value !== id) {
       return;
     }
     if (reset) {
@@ -264,11 +256,7 @@ async function loadComments(reset = true) {
     commentsTotal.value = response.total;
     commentsLoaded.value = true;
   } catch (error) {
-    if (
-      requestId !== commentsRequestId ||
-      order !== commentOrder.value ||
-      articleId.value !== id
-    ) {
+    if (requestId !== commentsRequestId || order !== commentOrder.value || articleId.value !== id) {
       return;
     }
     commentsError.value = errorMessage(error);
@@ -543,12 +531,7 @@ watch(
         >
           <div class="form-actions">
             <NuxtLink to="/" class="link-btn">All stories <span class="arr">→</span></NuxtLink>
-            <PrimeButton
-              v-if="errorStatus !== 404"
-              label="Try again"
-              class="btn-ghost"
-              @click="loadArticle"
-            />
+            <PrimeButton v-if="errorStatus !== 404" label="Try again" class="btn-ghost" @click="loadArticle" />
           </div>
         </EmptyState>
       </section>
@@ -567,9 +550,7 @@ watch(
       <header class="article-head">
         <div class="article-head-grid">
           <div class="article-title-block">
-            <span v-if="!article.is_published" class="draft-banner">
-              Draft — visible only to you
-            </span>
+            <span v-if="!article.is_published" class="draft-banner"> Draft — visible only to you </span>
             <p class="kicker">{{ kicker }}</p>
             <h1>{{ article.title }}</h1>
             <div class="article-byline">
@@ -642,9 +623,7 @@ watch(
                 :class="{ 'is-saved': article.is_saved }"
                 :disabled="saveBusy"
                 :aria-pressed="article.is_saved"
-                :aria-label="
-                  article.is_saved ? 'Remove this story from saved' : 'Save this story for later'
-                "
+                :aria-label="article.is_saved ? 'Remove this story from saved' : 'Save this story for later'"
                 @click="toggleArticleSave"
               >
                 <span aria-hidden="true">{{ saveBusy ? "…" : article.is_saved ? "✓" : "+" }}</span>
@@ -676,31 +655,20 @@ watch(
                 <NuxtLink :to="`/users/${article.user_id}`">{{ authorName }}</NuxtLink>
               </h2>
               <p v-if="authorBio">{{ authorBio }}</p>
-              <p v-else>
-                {{ authorName }} has not written a bio yet.
-              </p>
+              <p v-else>{{ authorName }} has not written a bio yet.</p>
               <NuxtLink :to="`/users/${article.user_id}`" class="link-btn">
                 More by {{ authorName }} <span class="arr">→</span>
               </NuxtLink>
             </div>
           </div>
 
-          <section
-            v-if="related.length"
-            class="related-section"
-            aria-labelledby="related-title"
-          >
+          <section v-if="related.length" class="related-section" aria-labelledby="related-title">
             <div class="section-head related-head">
               <h2 id="related-title">More like this</h2>
               <p class="section-note">From the same topics</p>
             </div>
             <ol class="stories">
-              <StoryRow
-                v-for="(item, index) in related"
-                :key="item.id"
-                :article="item"
-                :index="index"
-              />
+              <StoryRow v-for="(item, index) in related" :key="item.id" :article="item" :index="index" />
             </ol>
           </section>
 
@@ -785,9 +753,7 @@ watch(
               </div>
             </form>
             <p v-else class="comment-signin">
-              <NuxtLink :to="{ path: '/login', query: { redirect: route.fullPath } }">
-                Sign in
-              </NuxtLink>
+              <NuxtLink :to="{ path: '/login', query: { redirect: route.fullPath } }"> Sign in </NuxtLink>
               to leave a comment or like this story.
             </p>
           </section>
@@ -824,11 +790,7 @@ watch(
             <span class="rail-label">Owner actions</span>
             <div class="owner-actions">
               <PrimeButton label="Edit story" class="btn-ghost btn-sm" @click="goEdit" />
-              <PrimeButton
-                label="Delete story"
-                class="btn-danger btn-sm"
-                @click="showDeleteDialog = true"
-              />
+              <PrimeButton label="Delete story" class="btn-danger btn-sm" @click="showDeleteDialog = true" />
             </div>
           </div>
         </aside>
@@ -836,23 +798,12 @@ watch(
 
       <PrimeDialog v-model:visible="showDeleteDialog" modal header="Delete this story?">
         <p>
-          “{{ article.title }}” will be removed permanently along with its comments and likes.
-          This cannot be undone.
+          “{{ article.title }}” will be removed permanently along with its comments and likes. This cannot be undone.
         </p>
         <div v-if="deleteError" class="alert alert-error" role="alert">{{ deleteError }}</div>
         <div class="form-actions">
-          <PrimeButton
-            label="Yes, delete"
-            class="btn-danger"
-            :loading="deletingArticle"
-            @click="deleteArticle"
-          />
-          <PrimeButton
-            label="Cancel"
-            class="btn-ghost"
-            :disabled="deletingArticle"
-            @click="showDeleteDialog = false"
-          />
+          <PrimeButton label="Yes, delete" class="btn-danger" :loading="deletingArticle" @click="deleteArticle" />
+          <PrimeButton label="Cancel" class="btn-ghost" :disabled="deletingArticle" @click="showDeleteDialog = false" />
         </div>
       </PrimeDialog>
     </template>

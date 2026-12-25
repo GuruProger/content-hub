@@ -74,9 +74,7 @@ const indexLabel = computed(() => String(props.index + 1).padStart(2, "0"));
         :disabled="saving"
         :aria-pressed="article.is_saved"
         :aria-label="
-          article.is_saved
-            ? `Remove ${article.title} from saved stories`
-            : `Save ${article.title} for later`
+          article.is_saved ? `Remove ${article.title} from saved stories` : `Save ${article.title} for later`
         "
         @click="handleToggleSave"
       >

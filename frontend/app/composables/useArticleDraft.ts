@@ -22,10 +22,7 @@ function cloneFields(fields: EditorFields): EditorFields {
   };
 }
 
-export function useArticleDraft(options: {
-  userId: () => number | null;
-  articleId: () => number | null;
-}) {
+export function useArticleDraft(options: { userId: () => number | null; articleId: () => number | null }) {
   const baseline = ref<EditorFields>({
     title: "",
     content: "",
@@ -43,9 +40,7 @@ export function useArticleDraft(options: {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let primedKey: string | null = null;
 
-  const dirty = computed(
-    () => ready.value && isArticleDirty(baseline.value, latest.value),
-  );
+  const dirty = computed(() => ready.value && isArticleDirty(baseline.value, latest.value));
 
   const statusText = computed(() =>
     draftStatusText({

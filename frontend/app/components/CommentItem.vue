@@ -20,9 +20,7 @@ const busySave = ref(false);
 const busyDelete = ref(false);
 const localError = ref("");
 
-const isOwner = computed(
-  () => props.currentUserId !== null && props.currentUserId === props.comment.user_id,
-);
+const isOwner = computed(() => props.currentUserId !== null && props.currentUserId === props.comment.user_id);
 
 const authorName = computed(() => props.comment.author?.username || "Unknown");
 
@@ -99,18 +97,8 @@ async function deleteComment() {
         <div class="comment-edit">
           <PrimeTextarea v-model="draft" rows="3" aria-label="Edit comment" />
           <div class="comment-edit-actions">
-            <PrimeButton
-              label="Save"
-              class="btn-sm"
-              :loading="busySave"
-              @click="saveEdit"
-            />
-            <PrimeButton
-              label="Cancel"
-              class="btn-ghost btn-sm"
-              :disabled="busySave"
-              @click="cancelEdit"
-            />
+            <PrimeButton label="Save" class="btn-sm" :loading="busySave" @click="saveEdit" />
+            <PrimeButton label="Cancel" class="btn-ghost btn-sm" :disabled="busySave" @click="cancelEdit" />
           </div>
         </div>
       </template>
@@ -131,26 +119,14 @@ async function deleteComment() {
         </button>
         <template v-if="isOwner">
           <button type="button" class="comment-action" @click="startEdit">Edit</button>
-          <button type="button" class="comment-action" @click="confirmingDelete = true">
-            Delete
-          </button>
+          <button type="button" class="comment-action" @click="confirmingDelete = true">Delete</button>
         </template>
       </div>
 
       <div v-if="confirmingDelete && !editing" class="comment-edit-actions">
         <span class="field-error">Delete this comment?</span>
-        <PrimeButton
-          label="Yes, delete"
-          class="btn-danger btn-sm"
-          :loading="busyDelete"
-          @click="deleteComment"
-        />
-        <PrimeButton
-          label="Keep"
-          class="btn-ghost btn-sm"
-          :disabled="busyDelete"
-          @click="confirmingDelete = false"
-        />
+        <PrimeButton label="Yes, delete" class="btn-danger btn-sm" :loading="busyDelete" @click="deleteComment" />
+        <PrimeButton label="Keep" class="btn-ghost btn-sm" :disabled="busyDelete" @click="confirmingDelete = false" />
       </div>
 
       <p v-if="localError" class="field-error" role="alert">{{ localError }}</p>

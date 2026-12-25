@@ -26,10 +26,7 @@ export function validateEmail(value: string): string | null {
   return null;
 }
 
-export function validatePassword(
-  value: string,
-  options: { requiredMessage?: string } = {},
-): string | null {
+export function validatePassword(value: string, options: { requiredMessage?: string } = {}): string | null {
   if (!value) return options.requiredMessage || "Password is required.";
   if (value.length < 8 || value.length > 30) {
     return "Password must be 8–30 characters.";
@@ -44,10 +41,7 @@ export function validateBio(value: string): string | null {
   return value.length > 1000 ? "Bio must be at most 1000 characters." : null;
 }
 
-export function validateComment(
-  value: string,
-  options: { blankMessage?: string } = {},
-): string | null {
+export function validateComment(value: string, options: { blankMessage?: string } = {}): string | null {
   if (!value.trim()) {
     return options.blankMessage || "Comment text cannot be blank.";
   }

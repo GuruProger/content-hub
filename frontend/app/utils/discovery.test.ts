@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  buildFeedApiQuery,
-  buildFeedRouteQuery,
-  feedSortParams,
-  parseFeedSort,
-} from "./discovery";
+import { buildFeedApiQuery, buildFeedRouteQuery, feedSortParams, parseFeedSort } from "./discovery";
 
 describe("discovery feed query helpers", () => {
   it("parses sort values with a safe default", () => {
@@ -23,15 +18,16 @@ describe("discovery feed query helpers", () => {
 
   it("builds compact route queries preserving filters and sort", () => {
     expect(buildFeedRouteQuery({ page: 1, tag: "", q: "", sort: "new" })).toEqual({});
-    expect(
-      buildFeedRouteQuery({ page: 3, tag: " Engineering ", q: " async ", sort: "top" }),
-    ).toEqual({ tag: "engineering", q: "async", sort: "top", page: "3" });
+    expect(buildFeedRouteQuery({ page: 3, tag: " Engineering ", q: " async ", sort: "top" })).toEqual({
+      tag: "engineering",
+      q: "async",
+      sort: "top",
+      page: "3",
+    });
   });
 
   it("builds API query with search, tag, pagination and content", () => {
-    expect(
-      buildFeedApiQuery({ limit: 10, page: 2, tag: "Python", q: " streams ", sort: "top" }),
-    ).toEqual({
+    expect(buildFeedApiQuery({ limit: 10, page: 2, tag: "Python", q: " streams ", sort: "top" })).toEqual({
       limit: 10,
       offset: 10,
       sort_by: "like_count",

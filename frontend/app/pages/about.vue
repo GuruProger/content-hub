@@ -9,24 +9,23 @@ useHead({ title: "About — Content Hub" });
         <p class="kicker">About the journal</p>
         <h1>An independent journal of software craft.</h1>
         <p>
-          Content Hub publishes engineering notes, interface essays and field reports from people
-          who build software for a living.
+          Content Hub publishes engineering notes, interface essays and field reports from people who build software for
+          a living.
         </p>
       </div>
       <div class="about-grid">
         <p class="about-lead">
-          We believe the most useful writing about software is specific: what broke, what we
-          measured, what we changed, and what we would do differently next time.
+          We believe the most useful writing about software is specific: what broke, what we measured, what we changed,
+          and what we would do differently next time.
         </p>
         <div class="about-side">
           <p>
-            Every story is published by its author. Drafts stay private until the writer decides
-            to ship them. Comments are open on published stories, and likes are a quiet signal —
-            not a ranking algorithm.
+            Every story is published by its author. Drafts stay private until the writer decides to ship them. Comments
+            are open on published stories, and likes are a quiet signal — not a ranking algorithm.
           </p>
           <p>
-            The edition is set on a twelve-column grid in Liberation Sans and JetBrains Mono,
-            printed on paper white with a single signal red.
+            The edition is set on a twelve-column grid in Liberation Sans and JetBrains Mono, printed on paper white
+            with a single signal red.
           </p>
         </div>
         <div class="about-facts">

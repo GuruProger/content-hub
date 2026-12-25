@@ -37,9 +37,7 @@ export function normalizeApiError(status: number, payload: unknown): NormalizedE
   const fields: Record<string, string> = {};
   const messages: string[] = [];
   const raw =
-    payload && typeof payload === "object" && "detail" in payload
-      ? (payload as { detail: unknown }).detail
-      : payload;
+    payload && typeof payload === "object" && "detail" in payload ? (payload as { detail: unknown }).detail : payload;
 
   if (typeof raw === "string") {
     messages.push(raw);
@@ -59,12 +57,7 @@ export function normalizeApiError(status: number, payload: unknown): NormalizedE
     }
   } else if (raw && typeof raw === "object") {
     const record = raw as Record<string, unknown>;
-    const msg =
-      typeof record.msg === "string"
-        ? record.msg
-        : typeof record.message === "string"
-          ? record.message
-          : "";
+    const msg = typeof record.msg === "string" ? record.msg : typeof record.message === "string" ? record.message : "";
     const key = locationKey(record.loc);
     if (msg) {
       messages.push(msg);
@@ -158,10 +151,7 @@ export function formatDateTime(iso: string | null | undefined): string {
   }).format(date);
 }
 
-export function relativeTime(
-  iso: string | null | undefined,
-  now: number = Date.now(),
-): string {
+export function relativeTime(iso: string | null | undefined, now: number = Date.now()): string {
   const date = toDate(iso || "");
   if (!date) return "";
   const seconds = Math.max(0, Math.floor((now - date.getTime()) / 1000));

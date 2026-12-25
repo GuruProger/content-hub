@@ -89,10 +89,7 @@ export function draftFields(draft: StoredDraft): EditorFields {
   };
 }
 
-export function restorableDraft(
-  initial: EditorFields,
-  stored: StoredDraft | null,
-): StoredDraft | null {
+export function restorableDraft(initial: EditorFields, stored: StoredDraft | null): StoredDraft | null {
   if (!stored || !isArticleDirty(initial, stored)) return null;
   return stored;
 }

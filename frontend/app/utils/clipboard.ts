@@ -71,18 +71,8 @@ export async function copyTextToClipboard(
   text: string,
   env: { navigator?: Pick<Navigator, "clipboard"> | null; document?: Document | null } = {},
 ): Promise<boolean> {
-  const nav =
-    env.navigator === undefined
-      ? typeof navigator !== "undefined"
-        ? navigator
-        : null
-      : env.navigator;
-  const doc =
-    env.document === undefined
-      ? typeof document !== "undefined"
-        ? document
-        : null
-      : env.document;
+  const nav = env.navigator === undefined ? (typeof navigator !== "undefined" ? navigator : null) : env.navigator;
+  const doc = env.document === undefined ? (typeof document !== "undefined" ? document : null) : env.document;
 
   if (nav?.clipboard?.writeText) {
     try {

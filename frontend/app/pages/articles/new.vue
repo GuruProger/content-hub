@@ -49,9 +49,7 @@ onMounted(() => {
   prime(EMPTY_ARTICLE);
 });
 
-const restoredLabel = computed(() =>
-  restored.value ? formatDraftTime(restored.value.savedAt) : "",
-);
+const restoredLabel = computed(() => (restored.value ? formatDraftTime(restored.value.savedAt) : ""));
 
 function discardRestoredDraft() {
   discardLocalDraft();
@@ -105,8 +103,8 @@ function cancel() {
       <template v-else>
         <div v-if="restored" class="editor-restore" role="status">
           <span>
-            Local draft restored from {{ restoredLabel }}. Save the story to keep it, or discard
-            the draft to return to a blank page.
+            Local draft restored from {{ restoredLabel }}. Save the story to keep it, or discard the draft to return to
+            a blank page.
           </span>
           <button type="button" class="editor-restore-discard" @click="discardRestoredDraft">
             Discard local draft

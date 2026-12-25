@@ -176,12 +176,7 @@ function onSubmit() {
             </button>
           </div>
         </div>
-        <div
-          v-show="activeTab === 'write'"
-          id="editor-panel-write"
-          role="tabpanel"
-          aria-labelledby="editor-tab-write"
-        >
+        <div v-show="activeTab === 'write'" id="editor-panel-write" role="tabpanel" aria-labelledby="editor-tab-write">
           <PrimeTextarea
             id="article-content"
             v-model="content"
@@ -190,9 +185,8 @@ function onSubmit() {
             :invalid="Boolean(combinedErrors.content)"
           />
           <span class="field-hint">
-            Plain text with light markup: blank-line paragraphs, ## headings, &gt; pull quotes and
-            ``` fenced code blocks. {{ content.length }} / 100000 characters ·
-            {{ readingTime(content) }}.
+            Plain text with light markup: blank-line paragraphs, ## headings, &gt; pull quotes and ``` fenced code
+            blocks. {{ content.length }} / 100000 characters · {{ readingTime(content) }}.
           </span>
           <span v-if="combinedErrors.content" class="field-error">{{ combinedErrors.content }}</span>
         </div>
@@ -224,9 +218,7 @@ function onSubmit() {
           placeholder="python, fastapi, architecture"
           :invalid="Boolean(combinedErrors.tags)"
         />
-        <span class="field-hint">
-          Comma-separated, stored lowercase. Up to 20 tags, each 1–50 characters.
-        </span>
+        <span class="field-hint"> Comma-separated, stored lowercase. Up to 20 tags, each 1–50 characters. </span>
         <TagList v-if="parsedTags.length" :names="parsedTags" :linkable="false" />
         <span v-if="combinedErrors.tags" class="field-error">{{ combinedErrors.tags }}</span>
       </div>
@@ -248,13 +240,7 @@ function onSubmit() {
 
     <div class="form-actions">
       <PrimeButton type="submit" :label="submitLabel" :loading="loading" />
-      <PrimeButton
-        type="button"
-        label="Cancel"
-        class="btn-ghost"
-        :disabled="loading"
-        @click="emit('cancel')"
-      />
+      <PrimeButton type="button" label="Cancel" class="btn-ghost" :disabled="loading" @click="emit('cancel')" />
     </div>
   </form>
 </template>

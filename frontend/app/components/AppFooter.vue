@@ -35,8 +35,8 @@ async function handleLogout() {
         <div class="f-about">
           <span class="f-label">About</span>
           <p>
-            An independent journal of software craft — backend engineering, interface design, and
-            the daily practice of shipping work that lasts.
+            An independent journal of software craft — backend engineering, interface design, and the daily practice of
+            shipping work that lasts.
           </p>
         </div>
         <div class="f-explore">
@@ -69,8 +69,8 @@ async function handleLogout() {
           <span class="f-label">Colophon</span>
           <p class="stamp">Grid &amp; Ink Edition</p>
           <p>
-            Set in Liberation Sans and JetBrains Mono. Drawn on a twelve-column grid with fine
-            rules and a single signal red.
+            Set in Liberation Sans and JetBrains Mono. Drawn on a twelve-column grid with fine rules and a single signal
+            red.
           </p>
           <button type="button" class="top-link" @click="scrollToTop">Back to top ↑</button>
         </div>

@@ -26,11 +26,7 @@ export function slugifyHeading(text: string): string {
  * Reading progress as a whole percentage (0–100) for the current scroll
  * position. Returns 0 when the page cannot scroll or values are invalid.
  */
-export function readingProgressPercent(
-  scrollY: number,
-  scrollHeight: number,
-  viewportHeight: number,
-): number {
+export function readingProgressPercent(scrollY: number, scrollHeight: number, viewportHeight: number): number {
   const scrollable = scrollHeight - viewportHeight;
   if (!Number.isFinite(scrollable) || scrollable <= 0) return 0;
   const ratio = scrollY / scrollable;

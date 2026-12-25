@@ -18,9 +18,7 @@ type ProfileSection = "stories" | "comments";
 
 const profile = ref<UserPublic | null>(null);
 const authorFeedUrl = computed(() =>
-  profile.value
-    ? buildAuthorFeedUrl(String(config.public.apiBase || ""), profile.value.id)
-    : "",
+  profile.value ? buildAuthorFeedUrl(String(config.public.apiBase || ""), profile.value.id) : "",
 );
 const loadingProfile = ref(true);
 const profileStatus = ref(0);
@@ -49,21 +47,15 @@ const userId = computed(() => {
   return Number.isInteger(raw) && raw > 0 ? raw : 0;
 });
 
-const isOwner = computed(
-  () => Boolean(profile.value && auth.user.value && profile.value.id === auth.user.value.id),
-);
+const isOwner = computed(() => Boolean(profile.value && auth.user.value && profile.value.id === auth.user.value.id));
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / LIMIT)));
 const rangeStart = computed(() => (total.value === 0 ? 0 : (page.value - 1) * LIMIT + 1));
 const rangeEnd = computed(() => (page.value - 1) * LIMIT + articles.value.length);
 
 const commentsTotalPages = computed(() => Math.max(1, Math.ceil(commentsTotal.value / LIMIT)));
-const commentsRangeStart = computed(() =>
-  commentsTotal.value === 0 ? 0 : (commentsPage.value - 1) * LIMIT + 1,
-);
-const commentsRangeEnd = computed(
-  () => (commentsPage.value - 1) * LIMIT + comments.value.length,
-);
+const commentsRangeStart = computed(() => (commentsTotal.value === 0 ? 0 : (commentsPage.value - 1) * LIMIT + 1));
+const commentsRangeEnd = computed(() => (commentsPage.value - 1) * LIMIT + comments.value.length);
 
 const commentsEmptyText = computed(() =>
   isOwner.value
@@ -74,9 +66,7 @@ const commentsEmptyText = computed(() =>
 const profileKicker = computed(() => (isOwner.value ? "Your desk" : "Contributor"));
 
 useHead({
-  title: computed(() =>
-    profile.value ? `${profile.value.username} — Content Hub` : "Profile — Content Hub",
-  ),
+  title: computed(() => (profile.value ? `${profile.value.username} — Content Hub` : "Profile — Content Hub")),
 });
 
 let profileRequestId = 0;
@@ -222,8 +212,7 @@ const sectionTabRefs: Record<ProfileSection, HTMLButtonElement | null> = {
 };
 
 function setSectionTabRef(tab: ProfileSection, el: unknown) {
-  sectionTabRefs[tab] =
-    typeof HTMLButtonElement !== "undefined" && el instanceof HTMLButtonElement ? el : null;
+  sectionTabRefs[tab] = typeof HTMLButtonElement !== "undefined" && el instanceof HTMLButtonElement ? el : null;
 }
 
 function onSectionKeydown(event: KeyboardEvent, current: ProfileSection) {
@@ -266,8 +255,7 @@ const tabRefs: Record<ArticleFilter, HTMLButtonElement | null> = {
 };
 
 function setTabRef(tab: ArticleFilter, el: unknown) {
-  tabRefs[tab] =
-    typeof HTMLButtonElement !== "undefined" && el instanceof HTMLButtonElement ? el : null;
+  tabRefs[tab] = typeof HTMLButtonElement !== "undefined" && el instanceof HTMLButtonElement ? el : null;
 }
 
 function onTabKeydown(event: KeyboardEvent, current: ArticleFilter) {
@@ -390,11 +378,7 @@ watch(
         </div>
       </header>
 
-      <ProfileSettings
-        v-if="isOwner && showSettings"
-        :profile="profile"
-        @updated="onSettingsUpdated"
-      />
+      <ProfileSettings v-if="isOwner && showSettings" :profile="profile" @updated="onSettingsUpdated" />
       <div v-if="isOwner && showSettings" class="form-actions" style="margin-top: -28px">
         <NuxtLink to="/articles/new" class="link-btn">Write a new story <span class="arr">→</span></NuxtLink>
         <PrimeButton label="Close settings" class="btn-ghost" @click="closeSettings" />
@@ -435,124 +419,112 @@ watch(
         </div>
       </div>
 
-      <div
-        id="profile-section-panel"
-        role="tabpanel"
-        :aria-labelledby="`profile-section-tab-${section}`"
-      >
+      <div id="profile-section-panel" role="tabpanel" :aria-labelledby="`profile-section-tab-${section}`">
         <section v-if="section === 'stories'" aria-labelledby="profile-stories-title">
           <div class="profile-tabs">
             <h2 id="profile-stories-title" class="sr-only">Stories</h2>
-          <div v-if="isOwner" class="tab-group" role="tablist" aria-label="Filter stories">
-            <button
-              id="profile-tab-all"
-              type="button"
-              role="tab"
-              class="tab-btn"
-              :class="{ 'is-active': filter === 'all' }"
-              :aria-selected="filter === 'all'"
-              aria-controls="profile-stories-panel"
-              :tabindex="filter === 'all' ? 0 : -1"
-              :ref="(el) => setTabRef('all', el)"
-              @click="setFilter('all')"
-              @keydown="onTabKeydown($event, 'all')"
-            >
-              All
-            </button>
-            <button
-              id="profile-tab-published"
-              type="button"
-              role="tab"
-              class="tab-btn"
-              :class="{ 'is-active': filter === 'published' }"
-              :aria-selected="filter === 'published'"
-              aria-controls="profile-stories-panel"
-              :tabindex="filter === 'published' ? 0 : -1"
-              :ref="(el) => setTabRef('published', el)"
-              @click="setFilter('published')"
-              @keydown="onTabKeydown($event, 'published')"
-            >
-              Published
-            </button>
-            <button
-              id="profile-tab-drafts"
-              type="button"
-              role="tab"
-              class="tab-btn"
-              :class="{ 'is-active': filter === 'drafts' }"
-              :aria-selected="filter === 'drafts'"
-              aria-controls="profile-stories-panel"
-              :tabindex="filter === 'drafts' ? 0 : -1"
-              :ref="(el) => setTabRef('drafts', el)"
-              @click="setFilter('drafts')"
-              @keydown="onTabKeydown($event, 'drafts')"
-            >
-              Drafts
-            </button>
-          </div>
-          <span v-else class="tab-btn is-active">Published stories</span>
-          <span class="pager-info">
-            {{ total }} {{ total === 1 ? "story" : "stories" }}
-          </span>
-        </div>
-
-        <div
-          :id="isOwner ? 'profile-stories-panel' : undefined"
-          :role="isOwner ? 'tabpanel' : undefined"
-          :aria-labelledby="isOwner ? `profile-tab-${filter}` : undefined"
-        >
-          <div v-if="articlesLoading" class="loading-block">Loading stories…</div>
-          <div v-else-if="articlesError" class="alert alert-error" role="alert">
-            {{ articlesError }}
-            <PrimeButton label="Retry" class="btn-ghost btn-sm" @click="loadArticles()" />
-          </div>
-          <EmptyState v-else-if="articles.length === 0" :title="emptyTitle" :text="emptyText">
-            <PrimeButton
-              v-if="isOwner"
-              label="Write a story"
-              @click="navigateTo('/articles/new')"
-            />
-          </EmptyState>
-          <template v-else>
-            <ol class="stories">
-              <StoryRow
-                v-for="(article, index) in articles"
-                :key="article.id"
-                :article="article"
-                :index="(page - 1) * LIMIT + index"
-              />
-            </ol>
-            <div class="pager">
-              <span class="pager-info">
-                Showing {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
-                <template v-if="totalPages > 1"> · Page {{ page }} of {{ totalPages }}</template>
-              </span>
-              <div class="pager-actions">
-                <PrimeButton
-                  label="← Prev"
-                  class="btn-ghost btn-sm"
-                  :disabled="page <= 1"
-                  @click="goToPage(page - 1)"
-                />
-                <PrimeButton
-                  label="Next →"
-                  class="btn-ghost btn-sm"
-                  :disabled="page >= totalPages"
-                  @click="goToPage(page + 1)"
-                />
-              </div>
+            <div v-if="isOwner" class="tab-group" role="tablist" aria-label="Filter stories">
+              <button
+                id="profile-tab-all"
+                type="button"
+                role="tab"
+                class="tab-btn"
+                :class="{ 'is-active': filter === 'all' }"
+                :aria-selected="filter === 'all'"
+                aria-controls="profile-stories-panel"
+                :tabindex="filter === 'all' ? 0 : -1"
+                :ref="(el) => setTabRef('all', el)"
+                @click="setFilter('all')"
+                @keydown="onTabKeydown($event, 'all')"
+              >
+                All
+              </button>
+              <button
+                id="profile-tab-published"
+                type="button"
+                role="tab"
+                class="tab-btn"
+                :class="{ 'is-active': filter === 'published' }"
+                :aria-selected="filter === 'published'"
+                aria-controls="profile-stories-panel"
+                :tabindex="filter === 'published' ? 0 : -1"
+                :ref="(el) => setTabRef('published', el)"
+                @click="setFilter('published')"
+                @keydown="onTabKeydown($event, 'published')"
+              >
+                Published
+              </button>
+              <button
+                id="profile-tab-drafts"
+                type="button"
+                role="tab"
+                class="tab-btn"
+                :class="{ 'is-active': filter === 'drafts' }"
+                :aria-selected="filter === 'drafts'"
+                aria-controls="profile-stories-panel"
+                :tabindex="filter === 'drafts' ? 0 : -1"
+                :ref="(el) => setTabRef('drafts', el)"
+                @click="setFilter('drafts')"
+                @keydown="onTabKeydown($event, 'drafts')"
+              >
+                Drafts
+              </button>
             </div>
-          </template>
-        </div>
+            <span v-else class="tab-btn is-active">Published stories</span>
+            <span class="pager-info"> {{ total }} {{ total === 1 ? "story" : "stories" }} </span>
+          </div>
+
+          <div
+            :id="isOwner ? 'profile-stories-panel' : undefined"
+            :role="isOwner ? 'tabpanel' : undefined"
+            :aria-labelledby="isOwner ? `profile-tab-${filter}` : undefined"
+          >
+            <div v-if="articlesLoading" class="loading-block">Loading stories…</div>
+            <div v-else-if="articlesError" class="alert alert-error" role="alert">
+              {{ articlesError }}
+              <PrimeButton label="Retry" class="btn-ghost btn-sm" @click="loadArticles()" />
+            </div>
+            <EmptyState v-else-if="articles.length === 0" :title="emptyTitle" :text="emptyText">
+              <PrimeButton v-if="isOwner" label="Write a story" @click="navigateTo('/articles/new')" />
+            </EmptyState>
+            <template v-else>
+              <ol class="stories">
+                <StoryRow
+                  v-for="(article, index) in articles"
+                  :key="article.id"
+                  :article="article"
+                  :index="(page - 1) * LIMIT + index"
+                />
+              </ol>
+              <div class="pager">
+                <span class="pager-info">
+                  Showing {{ rangeStart }}–{{ rangeEnd }} of {{ total }}
+                  <template v-if="totalPages > 1"> · Page {{ page }} of {{ totalPages }}</template>
+                </span>
+                <div class="pager-actions">
+                  <PrimeButton
+                    label="← Prev"
+                    class="btn-ghost btn-sm"
+                    :disabled="page <= 1"
+                    @click="goToPage(page - 1)"
+                  />
+                  <PrimeButton
+                    label="Next →"
+                    class="btn-ghost btn-sm"
+                    :disabled="page >= totalPages"
+                    @click="goToPage(page + 1)"
+                  />
+                </div>
+              </div>
+            </template>
+          </div>
         </section>
 
         <section v-else aria-labelledby="profile-comments-title">
           <div class="profile-tabs">
             <h2 id="profile-comments-title" class="sr-only">Comments</h2>
             <span class="tab-btn is-active">Recent comments</span>
-            <span class="pager-info">
-              {{ commentsTotal }} {{ commentsTotal === 1 ? "comment" : "comments" }}
-            </span>
+            <span class="pager-info"> {{ commentsTotal }} {{ commentsTotal === 1 ? "comment" : "comments" }} </span>
           </div>
 
           <div v-if="commentsLoading" class="loading-block">Loading comments…</div>
@@ -560,26 +532,14 @@ watch(
             {{ commentsError }}
             <PrimeButton label="Retry" class="btn-ghost btn-sm" @click="loadComments()" />
           </div>
-          <EmptyState
-            v-else-if="comments.length === 0"
-            title="No comments yet"
-            :text="commentsEmptyText"
-          >
-            <PrimeButton
-              v-if="isOwner"
-              label="Explore stories"
-              class="btn-ghost"
-              @click="navigateTo('/')"
-            />
+          <EmptyState v-else-if="comments.length === 0" title="No comments yet" :text="commentsEmptyText">
+            <PrimeButton v-if="isOwner" label="Explore stories" class="btn-ghost" @click="navigateTo('/')" />
           </EmptyState>
           <template v-else>
             <ol class="profile-comments">
               <li v-for="comment in comments" :key="comment.id" class="profile-comment">
                 <div class="profile-comment-head">
-                  <NuxtLink
-                    :to="`/articles/${comment.article_id}#comments`"
-                    class="profile-comment-article"
-                  >
+                  <NuxtLink :to="`/articles/${comment.article_id}#comments`" class="profile-comment-article">
                     {{ comment.article_title || "Untitled story" }}
                   </NuxtLink>
                   <span class="comment-time">{{ relativeTime(comment.created_at) }}</span>
@@ -590,10 +550,7 @@ watch(
                     ♥ {{ comment.like_count }}
                     {{ comment.like_count === 1 ? "like" : "likes" }}
                   </span>
-                  <NuxtLink
-                    :to="`/articles/${comment.article_id}#comments`"
-                    class="comment-action"
-                  >
+                  <NuxtLink :to="`/articles/${comment.article_id}#comments`" class="comment-action">
                     View discussion →
                   </NuxtLink>
                 </div>

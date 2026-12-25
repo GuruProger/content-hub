@@ -9,8 +9,7 @@ export function useUnsavedChanges(
   } = {},
 ) {
   const allowLeave = ref(false);
-  const defaultMessage =
-    options.message ?? "You have unsaved changes. Leave and discard your local draft?";
+  const defaultMessage = options.message ?? "You have unsaved changes. Leave and discard your local draft?";
 
   function armLeave(): void {
     allowLeave.value = true;

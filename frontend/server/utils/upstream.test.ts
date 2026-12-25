@@ -29,11 +29,7 @@ describe("upstream SEO proxy", () => {
       });
     });
 
-    const resource = await fetchUpstreamResource(
-      "http://backend:8000/",
-      "/sitemap.xml",
-      fetchImpl,
-    );
+    const resource = await fetchUpstreamResource("http://backend:8000/", "/sitemap.xml", fetchImpl);
 
     expect(resource).toEqual({
       body: "<urlset />",
@@ -44,14 +40,15 @@ describe("upstream SEO proxy", () => {
 
   it("writes upstream content-type and cache-control onto the response", async () => {
     const { event, headers } = fakeEvent();
-    const fetchImpl = vi.fn(async () =>
-      new Response("User-agent: *\nAllow: /\n", {
-        status: 200,
-        headers: {
-          "content-type": "text/plain; charset=utf-8",
-          "cache-control": "public, max-age=300",
-        },
-      }),
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response("User-agent: *\nAllow: /\n", {
+          status: 200,
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "public, max-age=300",
+          },
+        }),
     );
 
     const body = await proxyUpstreamText(event, {
@@ -92,8 +89,6 @@ describe("upstream SEO proxy", () => {
   });
 
   it("rejects a missing internal base URL", async () => {
-    await expect(fetchUpstreamResource("", "/robots.txt")).rejects.toBeInstanceOf(
-      UpstreamProxyError,
-    );
+    await expect(fetchUpstreamResource("", "/robots.txt")).rejects.toBeInstanceOf(UpstreamProxyError);
   });
 });

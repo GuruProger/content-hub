@@ -105,8 +105,8 @@ watch(activeQuery, (value) => {
       <p class="kicker">Directory</p>
       <h1>Writers</h1>
       <p class="saved-lead">
-        The people publishing on Content Hub — essays, field notes and interface studies. Search
-        by name or bio and open a profile to read their stories.
+        The people publishing on Content Hub — essays, field notes and interface studies. Search by name or bio and open
+        a profile to read their stories.
       </p>
     </div>
 
@@ -123,14 +123,7 @@ watch(activeQuery, (value) => {
           placeholder="Search writers by name or bio…"
         />
         <button type="submit" class="search-submit">Search</button>
-        <button
-          v-if="activeQuery"
-          type="button"
-          class="search-clear"
-          @click="clearSearch"
-        >
-          Clear
-        </button>
+        <button v-if="activeQuery" type="button" class="search-clear" @click="clearSearch">Clear</button>
       </form>
     </section>
 
@@ -169,12 +162,7 @@ watch(activeQuery, (value) => {
           "
         >
           <div class="form-actions">
-            <PrimeButton
-              v-if="activeQuery"
-              label="Clear search"
-              class="btn-ghost"
-              @click="clearSearch"
-            />
+            <PrimeButton v-if="activeQuery" label="Clear search" class="btn-ghost" @click="clearSearch" />
             <NuxtLink to="/" class="link-btn">Read the latest <span class="arr" aria-hidden="true">→</span></NuxtLink>
           </div>
         </EmptyState>

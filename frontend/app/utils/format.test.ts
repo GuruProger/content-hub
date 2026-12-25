@@ -47,11 +47,7 @@ describe("normalizeApiError", () => {
 
 describe("parseTags", () => {
   it("trims, lowercases, drops empties and dedupes", () => {
-    expect(parseTags(" Python, FastAPI , python, ,  SQLAlchemy ")).toEqual([
-      "python",
-      "fastapi",
-      "sqlalchemy",
-    ]);
+    expect(parseTags(" Python, FastAPI , python, ,  SQLAlchemy ")).toEqual(["python", "fastapi", "sqlalchemy"]);
   });
 
   it("validates count and length", () => {
@@ -98,8 +94,7 @@ describe("buildExcerpt", () => {
   });
 
   it("strips headings, quotes and fenced code before excerpting", () => {
-    const text =
-      "Lead paragraph.\n\n## Where we started\n\n> A quote.\n\n```js\nconst x = 1;\n```\n\nClosing line.";
+    const text = "Lead paragraph.\n\n## Where we started\n\n> A quote.\n\n```js\nconst x = 1;\n```\n\nClosing line.";
     expect(buildExcerpt(text)).toBe("Lead paragraph. A quote. Closing line.");
   });
 
@@ -129,23 +124,15 @@ describe("dates", () => {
   it("treats naive backend UTC timestamps as UTC", () => {
     const now = Date.parse("2026-01-15T10:35:00Z");
     expect(relativeTime("2026-01-15T10:30:00", now)).toBe("5m ago");
-    expect(
-      relativeTime("2026-01-15T10:30:00.123456", Date.parse("2026-01-15T10:35:00.123456Z")),
-    ).toBe("5m ago");
+    expect(relativeTime("2026-01-15T10:30:00.123456", Date.parse("2026-01-15T10:35:00.123456Z"))).toBe("5m ago");
     expect(relativeTime("2026-01-15 10:30:00", now)).toBe("5m ago");
     expect(formatDate("2026-01-15T10:30:00.123456")).toBe("Jan 15, 2026");
   });
 
   it("leaves explicit offsets alone", () => {
-    expect(relativeTime("2026-01-15T10:30:00Z", Date.parse("2026-01-15T10:35:00Z"))).toBe(
-      "5m ago",
-    );
-    expect(relativeTime("2026-01-15T12:30:00+02:00", Date.parse("2026-01-15T10:35:00Z"))).toBe(
-      "5m ago",
-    );
-    expect(relativeTime("2026-01-15T10:30:00+0000", Date.parse("2026-01-15T10:35:00Z"))).toBe(
-      "5m ago",
-    );
+    expect(relativeTime("2026-01-15T10:30:00Z", Date.parse("2026-01-15T10:35:00Z"))).toBe("5m ago");
+    expect(relativeTime("2026-01-15T12:30:00+02:00", Date.parse("2026-01-15T10:35:00Z"))).toBe("5m ago");
+    expect(relativeTime("2026-01-15T10:30:00+0000", Date.parse("2026-01-15T10:35:00Z"))).toBe("5m ago");
   });
 
   it("normalizes naive timestamps to UTC across local timezones", () => {
@@ -173,9 +160,7 @@ describe("dates", () => {
 });
 
 describe("avatarDataUri", () => {
-  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).toString(
-    "base64",
-  );
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]).toString("base64");
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70]).toString("base64");
   const gif = Buffer.from("GIF89a\x01\x00\x01\x00", "binary").toString("base64");
   const webp = Buffer.from("RIFF\x00\x00\x00\x00WEBPVP8 ", "binary").toString("base64");

@@ -25,9 +25,7 @@ async function registerViaUi(page: Page, user: TestUser): Promise<void> {
   await page.locator("#register-password").fill(user.password);
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.locator(".site-header").getByRole("button", { name: "Log out" }),
-  ).toBeVisible();
+  await expect(page.locator(".site-header").getByRole("button", { name: "Log out" })).toBeVisible();
 }
 
 async function loginViaUi(page: Page, user: TestUser): Promise<void> {
@@ -36,9 +34,7 @@ async function loginViaUi(page: Page, user: TestUser): Promise<void> {
   await page.locator("#login-password").fill(user.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.locator(".site-header").getByRole("button", { name: "Log out" }),
-  ).toBeVisible();
+  await expect(page.locator(".site-header").getByRole("button", { name: "Log out" })).toBeVisible();
 }
 
 function headerLogoutButton(page: Page) {
@@ -57,9 +53,7 @@ async function clickLogoutExpectingConfirm(page: Page, action: "accept" | "dismi
   expect(messages[0]).toContain("unsaved changes");
 }
 
-test("registers, publishes a story with anchored TOC, comments, likes and saves it", async ({
-  page,
-}) => {
+test("registers, publishes a story with anchored TOC, comments, likes and saves it", async ({ page }) => {
   const user = uniqueUser("story");
   const title = `Smoke story ${user.username}`;
   const commentText = `Smoke comment ${Date.now()}`;
@@ -92,9 +86,7 @@ test("registers, publishes a story with anchored TOC, comments, likes and saves 
   await expect(page).toHaveURL(/\/articles\/\d+$/);
   await expect(page.locator(".article-head h1")).toHaveText(title);
 
-  const headingIds = await page
-    .locator(".prose h2")
-    .evaluateAll((headings) => headings.map((heading) => heading.id));
+  const headingIds = await page.locator(".prose h2").evaluateAll((headings) => headings.map((heading) => heading.id));
   expect(headingIds).toEqual([
     "article-heading-overview",
     "article-heading-overview-2",
@@ -134,9 +126,7 @@ test("registers, publishes a story with anchored TOC, comments, likes and saves 
 
   await headerLogoutButton(page).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.locator(".site-header").getByRole("link", { name: "Sign in", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".site-header").getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
 
   await page.goto("/saved");
   await expect(page).toHaveURL(/\/login\?redirect=(%2F|\/)saved/);
@@ -178,9 +168,7 @@ test("restores an autosaved draft and honours cancel/confirm on logout", async (
 
   await clickLogoutExpectingConfirm(page, "accept");
   await expect(page).toHaveURL(/\/$/);
-  await expect(
-    page.locator(".site-header").getByRole("link", { name: "Sign in", exact: true }),
-  ).toBeVisible();
+  await expect(page.locator(".site-header").getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   expect(await draftKeys()).toEqual([]);
 
   await loginViaUi(page, user);
@@ -219,9 +207,7 @@ test("serves robots.txt and sitemap.xml through the frontend origin", async ({ r
   expect(missingChunkResponse.status()).toBe(404);
 });
 
-test("renders the writers directory with initial badges instead of avatar images", async ({
-  page,
-}) => {
+test("renders the writers directory with initial badges instead of avatar images", async ({ page }) => {
   const user = uniqueUser("writer");
   await registerViaUi(page, user);
 

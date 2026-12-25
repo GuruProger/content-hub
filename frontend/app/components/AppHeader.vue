@@ -35,14 +35,8 @@ async function handleLogout() {
         </NuxtLink>
         <p class="issue">Vol. 04 · {{ today }}</p>
         <nav class="nav" aria-label="Primary">
-          <NuxtLink to="/" class="nav-link" :class="{ 'router-link-active': route.path === '/' }">
-            Stories
-          </NuxtLink>
-          <NuxtLink
-            to="/writers"
-            class="nav-link"
-            :class="{ 'router-link-active': route.path === '/writers' }"
-          >
+          <NuxtLink to="/" class="nav-link" :class="{ 'router-link-active': route.path === '/' }"> Stories </NuxtLink>
+          <NuxtLink to="/writers" class="nav-link" :class="{ 'router-link-active': route.path === '/writers' }">
             Writers
           </NuxtLink>
           <NuxtLink :to="writeTarget" class="nav-link">Write</NuxtLink>

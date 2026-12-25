@@ -14,7 +14,9 @@ export interface UpstreamResource {
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
-  return String(baseUrl || "").trim().replace(/\/+$/, "");
+  return String(baseUrl || "")
+    .trim()
+    .replace(/\/+$/, "");
 }
 
 /** Fetch a text/XML resource from the internal backend API. */
@@ -66,23 +68,14 @@ export async function proxyUpstreamText(
   },
 ): Promise<string> {
   try {
-    const resource = await fetchUpstreamResource(
-      options.baseUrl,
-      options.path,
-      options.fetchImpl,
-    );
-    setResponseHeader(
-      event,
-      "content-type",
-      resource.contentType || options.fallbackContentType,
-    );
+    const resource = await fetchUpstreamResource(options.baseUrl, options.path, options.fetchImpl);
+    setResponseHeader(event, "content-type", resource.contentType || options.fallbackContentType);
     if (resource.cacheControl) {
       setResponseHeader(event, "cache-control", resource.cacheControl);
     }
     return resource.body;
   } catch (error) {
-    const reason =
-      error instanceof UpstreamProxyError ? error.message : "Could not reach the API";
+    const reason = error instanceof UpstreamProxyError ? error.message : "Could not reach the API";
     throw createError({
       statusCode: 502,
       statusMessage: "Bad Gateway",

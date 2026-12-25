@@ -83,18 +83,14 @@ describe("editor draft helpers", () => {
   it("formats local draft times and status copy", () => {
     const savedAt = new Date(2026, 0, 1, 9, 5).getTime();
     expect(formatDraftTime(savedAt)).toBe("09:05");
-    expect(
-      draftStatusText({ dirty: false, draftSavedAt: null, restoredAt: null }),
-    ).toBe("");
-    expect(
-      draftStatusText({ dirty: true, draftSavedAt: null, restoredAt: null }),
-    ).toBe("Unsaved changes");
-    expect(
-      draftStatusText({ dirty: true, draftSavedAt: savedAt, restoredAt: null }),
-    ).toBe("Draft saved locally at 09:05");
-    expect(
-      draftStatusText({ dirty: true, draftSavedAt: savedAt, restoredAt: savedAt }),
-    ).toBe("Local draft restored from 09:05");
+    expect(draftStatusText({ dirty: false, draftSavedAt: null, restoredAt: null })).toBe("");
+    expect(draftStatusText({ dirty: true, draftSavedAt: null, restoredAt: null })).toBe("Unsaved changes");
+    expect(draftStatusText({ dirty: true, draftSavedAt: savedAt, restoredAt: null })).toBe(
+      "Draft saved locally at 09:05",
+    );
+    expect(draftStatusText({ dirty: true, draftSavedAt: savedAt, restoredAt: savedAt })).toBe(
+      "Local draft restored from 09:05",
+    );
     expect(
       draftStatusText({
         dirty: true,
