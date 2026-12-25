@@ -173,6 +173,12 @@ jobs:
               sys.exit(1)
           PY
 
+      - name: Prettier format check
+        run: yarn format:check
+
+      - name: ESLint
+        run: yarn lint
+
       - name: Typecheck
         run: yarn typecheck
 
