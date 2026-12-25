@@ -78,7 +78,7 @@ async function handleLogout() {
       <div class="footer-bottom">
         <span><b>© 2026 Content Hub</b> — All rights reserved</span>
         <span class="spacer"></span>
-        <span>Nuxt 3 · PrimeVue 5 · Grid &amp; Ink</span>
+        <span>Nuxt 4 · PrimeVue 4 · Grid &amp; Ink</span>
       </div>
     </div>
   </footer>
