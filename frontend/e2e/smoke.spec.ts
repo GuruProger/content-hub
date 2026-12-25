@@ -206,6 +206,17 @@ test("serves robots.txt and sitemap.xml through the frontend origin", async ({ r
   const sitemap = await sitemapResponse.text();
   expect(sitemap).toContain("<urlset");
   expect(sitemap).toContain("/writers");
+
+  const chunkResponse = await request.get("/sitemap/1.xml");
+  expect(chunkResponse.status()).toBe(200);
+  expect(chunkResponse.headers()["content-type"]).toContain("xml");
+  expect(chunkResponse.headers()["cache-control"]).toBe("public, max-age=300");
+  const chunk = await chunkResponse.text();
+  expect(chunk).toContain("<urlset");
+  expect(chunk).toContain("/writers");
+
+  const missingChunkResponse = await request.get("/sitemap/0.xml");
+  expect(missingChunkResponse.status()).toBe(404);
 });
 
 test("renders the writers directory with initial badges instead of avatar images", async ({
