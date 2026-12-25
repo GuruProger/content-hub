@@ -6,7 +6,7 @@ Base URL for local development: `http://127.0.0.1:8000`
 |------|--------|
 | Health | `/health` |
 | RSS feed | `/feed.xml` |
-| SEO | `/sitemap.xml`, `/robots.txt` |
+| SEO | `/sitemap.xml`, `/sitemap/{n}.xml`, `/robots.txt` |
 | JWT authentication | `/jwt` |
 | Users | `/api/v1/users` |
 | Articles | `/api/v1/articles` |
@@ -211,7 +211,9 @@ Public XML sitemap (`Content-Type: application/xml; charset=utf-8`, `Cache-Contr
 - Published articles by active authors: `${SITE_URL}/articles/{article_id}` with `<lastmod>` set to `updated_at` in W3C datetime format (`YYYY-MM-DDTHH:MM:SSZ`, naive UTC treated as UTC). Drafts and articles by banned/soft-deleted authors are never included.
 - Active writer profiles: `${SITE_URL}/users/{user_id}` for users whose status is `active` (soft-deleted and banned accounts are excluded).
 
-URLs are unique; `lastmod` is only emitted for articles. Non-GET methods return `405`.
+URLs are unique and deterministic: static pages in the order `/`, `/writers`, `/about`, then published articles newest-first (`created_at` descending, `id` descending), then active writers ordered by `user_id` ascending. `lastmod` is only emitted for articles. Non-GET methods return `405`.
+
+When the total number of URLs is `<= 50,000` (the sitemap protocol limit per file), `GET /sitemap.xml` returns the single `<urlset>` document (backward-compatible default):
 
 ```xml
 <?xml version='1.0' encoding='utf-8'?>
@@ -226,6 +228,24 @@ URLs are unique; `lastmod` is only emitted for articles. Non-GET methods return 
   <url><loc>http://localhost:3000/users/1</loc></url>
 </urlset>
 ```
+
+When the total exceeds `50,000`, `GET /sitemap.xml` returns a `<sitemapindex>` listing `ceil(total / 50,000)` chunk sitemaps at `${SITE_URL}/sitemap/{n}.xml` for `n = 1..ceil(total / 50,000)`:
+
+```xml
+<?xml version='1.0' encoding='utf-8'?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>http://localhost:3000/sitemap/1.xml</loc></sitemap>
+  <sitemap><loc>http://localhost:3000/sitemap/2.xml</loc></sitemap>
+</sitemapindex>
+```
+
+### GET `/sitemap/{n}.xml`
+
+Returns one `<urlset>` chunk of the sitemap in the same deterministic order as above, containing at most `50,000` URLs (`Content-Type: application/xml; charset=utf-8`, `Cache-Control: public, max-age=300`). Chunks partition the ordered URL list without overlap; the union of chunks `1..ceil(total / 50,000)` equals the single-sitemap URL list.
+
+- In single-sitemap mode (`total <= 50,000`), `/sitemap/1.xml` returns the same `<urlset>` document as `/sitemap.xml`; `/sitemap/2.xml` and higher return `404`.
+- Invalid chunk identifiers (non-numeric, non-positive, non-canonical such as `01`, or greater than the chunk count) return `404 {"detail": "Sitemap not found"}` rather than `422` or `500`.
+- Non-GET methods return `405`.
 
 ### GET `/robots.txt`
 
@@ -1300,7 +1320,7 @@ Removes the authenticated user's bookmark for the article.
 | `LOG_LEVEL` | `INFO` | Logging level; case-insensitive, validated to `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` (other values fail configuration loading at startup) |
 | `DISABLE_AUTH` | `false` | Development/test auth bypass; **startup fails** when `true` and `APP_ENV` is not `development`/`test`. Requests run as the persisted `dev` user; if that user is not `active`, requests fail closed with `403 Disabled-auth dev user is not active`. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins. Each entry is trimmed and empty entries ignored; an entry equal to `*` is rejected at configuration load (credentials are enabled, so explicit origins are required). |
-| `SITE_URL` | `http://localhost:3000` | Public frontend bare origin used to build links in the RSS feed (`GET /feed.xml`), sitemap (`GET /sitemap.xml`), and robots file (`GET /robots.txt`). Must be an `http` or `https` origin (`scheme://host[:port]`) with a host, no credentials, no path other than an optional `/`, no query, no fragment, and no whitespace; it is normalized to the origin without a trailing slash at configuration load. |
+| `SITE_URL` | `http://localhost:3000` | Public frontend bare origin used to build links in the RSS feed (`GET /feed.xml`), sitemap (`GET /sitemap.xml`, `GET /sitemap/{n}.xml`), and robots file (`GET /robots.txt`). Must be an `http` or `https` origin (`scheme://host[:port]`) with a host, no credentials, no path other than an optional `/`, no query, no fragment, and no whitespace; it is normalized to the origin without a trailing slash at configuration load. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes; must be `> 0` and `<= 43200` (30 days) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days; must be `> 0` and `<= 3650` (10 years) |
 | `POSTGRES_HOST` | `localhost` | Application database host |
