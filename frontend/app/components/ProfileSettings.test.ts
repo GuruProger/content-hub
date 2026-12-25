@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { mount } from "@vue/test-utils";
-import { defineComponent, h, nextTick, type PropType } from "vue";
+import { defineComponent, h, nextTick } from "vue";
+import ProfileSettings from "./ProfileSettings.vue";
 import { describe, expect, it, vi } from "vitest";
 import type { UserPublic } from "~/types/api";
 
@@ -34,8 +35,6 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("~/composables/useAuth", () => ({ useAuth: () => mocks.auth }));
 vi.mock("~/composables/useApi", () => ({ useApi: () => mocks.api }));
-
-import ProfileSettings from "./ProfileSettings.vue";
 
 const InputStub = defineComponent({
   name: "PrimeInputText",

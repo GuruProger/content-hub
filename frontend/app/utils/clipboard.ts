@@ -26,7 +26,7 @@ export function legacyCopyText(text: string, doc: Document): boolean {
   textarea.style.opacity = "0";
   doc.body.appendChild(textarea);
 
-  let copied = false;
+  let copied: boolean;
   try {
     textarea.focus({ preventScroll: true });
     textarea.select();

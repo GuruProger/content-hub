@@ -89,7 +89,7 @@ export function useAuth() {
     }
 
     if (!response.ok) {
-      let payload: unknown = null;
+      let payload: unknown;
       try {
         payload = await response.json();
       } catch {
@@ -237,7 +237,7 @@ export function useAuth() {
       }
       if (token) {
         try {
-          await rawRequest<void>("/jwt/logout/", {
+          await rawRequest<undefined>("/jwt/logout/", {
             method: "POST",
             token,
           });
@@ -246,7 +246,7 @@ export function useAuth() {
             const refreshed = await refreshSession();
             if (refreshed) {
               try {
-                await rawRequest<void>("/jwt/logout/", {
+                await rawRequest<undefined>("/jwt/logout/", {
                   method: "POST",
                   token: refreshed,
                 });

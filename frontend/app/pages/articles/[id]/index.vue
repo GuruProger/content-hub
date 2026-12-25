@@ -5,7 +5,7 @@ import { errorMessage, isApiError } from "~/utils/api-error";
 import { buildTableOfContents, readingProgressPercent } from "~/utils/article";
 import { reconcileSaveError } from "~/utils/bookmarks";
 import { copyTextToClipboard } from "~/utils/clipboard";
-import { formatDate, readingTime, relativeTime } from "~/utils/format";
+import { formatDate, readingTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
 
 const route = useRoute();
@@ -381,36 +381,32 @@ async function toggleCommentLike(comment: CommentOut) {
   if (!(await requireAuth())) return;
   const uid = auth.user.value?.id;
   if (!uid) return;
-  try {
-    if (comment.is_liked) {
-      try {
-        await api.del(`/api/v1/like_comments/${comment.id}/${uid}`);
+  if (comment.is_liked) {
+    try {
+      await api.del(`/api/v1/like_comments/${comment.id}/${uid}`);
+      comment.is_liked = false;
+      comment.like_count = Math.max(0, comment.like_count - 1);
+    } catch (error) {
+      if (isApiError(error) && error.status === 404) {
         comment.is_liked = false;
         comment.like_count = Math.max(0, comment.like_count - 1);
-      } catch (error) {
-        if (isApiError(error) && error.status === 404) {
-          comment.is_liked = false;
-          comment.like_count = Math.max(0, comment.like_count - 1);
-        } else {
-          throw error;
-        }
-      }
-    } else {
-      try {
-        await api.post("/api/v1/like_comments/", { comment_id: comment.id, user_id: uid });
-        comment.is_liked = true;
-        comment.like_count += 1;
-      } catch (error) {
-        if (isApiError(error) && error.status === 400 && /already exists/i.test(error.message)) {
-          comment.is_liked = true;
-          comment.like_count += 1;
-        } else {
-          throw error;
-        }
+      } else {
+        throw error;
       }
     }
-  } catch (error) {
-    throw error;
+  } else {
+    try {
+      await api.post("/api/v1/like_comments/", { comment_id: comment.id, user_id: uid });
+      comment.is_liked = true;
+      comment.like_count += 1;
+    } catch (error) {
+      if (isApiError(error) && error.status === 400 && /already exists/i.test(error.message)) {
+        comment.is_liked = true;
+        comment.like_count += 1;
+      } else {
+        throw error;
+      }
+    }
   }
 }
 

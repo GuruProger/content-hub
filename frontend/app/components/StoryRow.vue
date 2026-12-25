@@ -9,7 +9,7 @@ const props = withDefaults(
     showIndex?: boolean;
     onToggleSave?: (article: Article) => Promise<void> | void;
   }>(),
-  { index: 0, showIndex: true },
+  { index: 0, showIndex: true, onToggleSave: undefined },
 );
 
 const saving = ref(false);

@@ -20,6 +20,7 @@ export default defineConfig({
       },
     },
     // Vitest bundles its own Vite version for config typings; plugin-vue is type-compatible at runtime.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vue() as any,
   ],
   resolve: {

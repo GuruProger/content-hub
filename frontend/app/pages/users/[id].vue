@@ -388,6 +388,7 @@ watch(
         <div class="tab-group" role="tablist" aria-label="Profile sections">
           <button
             id="profile-section-tab-stories"
+            :ref="(el) => setSectionTabRef('stories', el)"
             type="button"
             role="tab"
             class="tab-btn"
@@ -395,7 +396,6 @@ watch(
             :aria-selected="section === 'stories'"
             aria-controls="profile-section-panel"
             :tabindex="section === 'stories' ? 0 : -1"
-            :ref="(el) => setSectionTabRef('stories', el)"
             @click="selectSection('stories')"
             @keydown="onSectionKeydown($event, 'stories')"
           >
@@ -403,6 +403,7 @@ watch(
           </button>
           <button
             id="profile-section-tab-comments"
+            :ref="(el) => setSectionTabRef('comments', el)"
             type="button"
             role="tab"
             class="tab-btn"
@@ -410,7 +411,6 @@ watch(
             :aria-selected="section === 'comments'"
             aria-controls="profile-section-panel"
             :tabindex="section === 'comments' ? 0 : -1"
-            :ref="(el) => setSectionTabRef('comments', el)"
             @click="selectSection('comments')"
             @keydown="onSectionKeydown($event, 'comments')"
           >
@@ -426,6 +426,7 @@ watch(
             <div v-if="isOwner" class="tab-group" role="tablist" aria-label="Filter stories">
               <button
                 id="profile-tab-all"
+                :ref="(el) => setTabRef('all', el)"
                 type="button"
                 role="tab"
                 class="tab-btn"
@@ -433,7 +434,6 @@ watch(
                 :aria-selected="filter === 'all'"
                 aria-controls="profile-stories-panel"
                 :tabindex="filter === 'all' ? 0 : -1"
-                :ref="(el) => setTabRef('all', el)"
                 @click="setFilter('all')"
                 @keydown="onTabKeydown($event, 'all')"
               >
@@ -441,6 +441,7 @@ watch(
               </button>
               <button
                 id="profile-tab-published"
+                :ref="(el) => setTabRef('published', el)"
                 type="button"
                 role="tab"
                 class="tab-btn"
@@ -448,7 +449,6 @@ watch(
                 :aria-selected="filter === 'published'"
                 aria-controls="profile-stories-panel"
                 :tabindex="filter === 'published' ? 0 : -1"
-                :ref="(el) => setTabRef('published', el)"
                 @click="setFilter('published')"
                 @keydown="onTabKeydown($event, 'published')"
               >
@@ -456,6 +456,7 @@ watch(
               </button>
               <button
                 id="profile-tab-drafts"
+                :ref="(el) => setTabRef('drafts', el)"
                 type="button"
                 role="tab"
                 class="tab-btn"
@@ -463,7 +464,6 @@ watch(
                 :aria-selected="filter === 'drafts'"
                 aria-controls="profile-stories-panel"
                 :tabindex="filter === 'drafts' ? 0 : -1"
-                :ref="(el) => setTabRef('drafts', el)"
                 @click="setFilter('drafts')"
                 @keydown="onTabKeydown($event, 'drafts')"
               >
