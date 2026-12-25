@@ -1,6 +1,6 @@
 # Content Hub
 
-**A full-stack publishing platform for long-form software writing.** Content Hub pairs a FastAPI + PostgreSQL backend — users, articles with tags, comments, likes (on articles and comments), bookmarks, RSS/sitemap/robots, and RS256 JWT authentication — with a Nuxt 4 + PrimeVue 5 single-page frontend styled as an editorial print journal ("Grid & Ink") covering auth, discovery, articles, comments, likes, saves and profiles.
+**A full-stack publishing platform for long-form software writing.** Content Hub pairs a FastAPI + PostgreSQL backend — users, articles with tags, comments, likes (on articles and comments), bookmarks, RSS/sitemap/robots, and RS256 JWT authentication — with a Nuxt 4 + PrimeVue 4 single-page frontend styled as an editorial print journal ("Grid & Ink") covering auth, discovery, articles, comments, likes, saves and profiles.
 
 ![Content Hub home feed with the featured story](docs/screenshots/home.png)
 
@@ -53,7 +53,7 @@ Captured from the production frontend build with sample content:
 ## Tech stack
 
 Python 3.12, FastAPI, SQLAlchemy 2 (async) + asyncpg, Alembic, Pydantic v2, PyJWT (RS256), bcrypt, Pillow, PostgreSQL, Docker Compose.
-Frontend: Nuxt 4 (SPA, `ssr: false`), Vue 3, PrimeVue 5 (`@primevue/nuxt-module`, custom Grid & Ink preset), TypeScript, Vitest, Playwright, Yarn 1 via Corepack.
+Frontend: Nuxt 4 (SPA, `ssr: false`), Vue 3, PrimeVue 4 (`@primevue/nuxt-module`, custom Grid & Ink preset, MIT), TypeScript, Vitest, Playwright, Yarn 1 via Corepack.
 
 ## Project structure
 
@@ -77,7 +77,7 @@ backend/
     keys/                         # JWT keys (gitignored, generate locally)
     tests/                        # pytest suite + migration tests (temp databases)
     fake_data.py                  # Faker-based data generator (idempotent tags/users)
-frontend/                         # Nuxt 4 + PrimeVue 5 SPA (Grid & Ink design)
+frontend/                         # Nuxt 4 + PrimeVue 4 SPA (Grid & Ink design)
   nuxt.config.ts                  # runtime config, PrimeVue module options
   app/                            # Nuxt app source directory (~ alias)
     app.vue, error.vue
@@ -252,7 +252,7 @@ cd frontend && corepack yarn audit
 
 CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on any reported advisory (the current Nuxt 4 dependency tree has none). `black` was removed from `backend/requirements-dev.txt`; `ruff format --check .` and Ruff lint are the enforced Python checks.
 
-The frontend keeps three forced Yarn `resolutions` (`glob`, `minimatch`, `tar`) on patched transitive versions; without them the Nuxt/Nitro dependency tree reports moderate/high advisories, so the strict `yarn audit` gate depends on them. Revisit them when upstream Nuxt/Nitro raises its minimum versions. Dependency updates are automated weekly via `.github/dependabot.yml` (pip, npm, Docker Compose/Dockerfiles, and GitHub Actions, with minor/patch grouped); major upgrades and the temporary Pillow ignore are handled manually.
+The frontend keeps three forced Yarn `resolutions` (`glob`, `minimatch`, `tar`) on patched transitive versions; without them the Nuxt/Nitro dependency tree reports moderate/high advisories, so the strict `yarn audit` gate depends on them. Revisit them when upstream Nuxt/Nitro raises its minimum versions. PrimeVue stays pinned to the MIT-licensed 4.x line: PrimeVue 5 is published under the PrimeUI License, which requires a license key and displays an "Invalid PrimeUI License" notice without one (the PrimeUI License recommends the MIT line for open-source projects; if you adopt v5 with a key, pass it through `NUXT_PUBLIC_PRIMEUI_LICENSE`). Dependabot ignores major updates for `primevue`, `@primevue/nuxt-module`, and `@primeuix/themes`. Dependency updates are automated weekly via `.github/dependabot.yml` (pip, npm, Docker Compose/Dockerfiles, and GitHub Actions, with minor/patch grouped); major upgrades and the temporary Pillow ignore are handled manually.
 
 ## Tests
 
@@ -271,7 +271,7 @@ Full endpoint reference: [`backend/docs/api-endpoints.md`](backend/docs/api-endp
 
 ## Frontend
 
-The frontend in `frontend/` is a Nuxt 4 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 5 components with a custom preset). Its source lives in `frontend/app/` (Nuxt's default `app/` directory, aliased as `~`); Nitro routes stay in `frontend/server/`. It covers:
+The frontend in `frontend/` is a Nuxt 4 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 4 components with a custom preset). Its source lives in `frontend/app/` (Nuxt's default `app/` directory, aliased as `~`); Nitro routes stay in `frontend/server/`. It covers:
 
 - **Auth** — sign in, registration with client validation, logout (refresh+retry if the access token expired, with unsaved-draft confirm), persisted session in `localStorage`, single-flight refresh-token rotation on `401`, resilient init/refresh that preserves the session on network/5xx errors, and route guards for private pages.
 - **Feed & discovery** — featured story, latest list, pagination, tag filter (`/?tag=…`), full-text search (`?q=`), sorting (new/top/updated), server-backed topics (tag directory) with fallback, RSS alternate link and topic/author feed links, and honest empty/error/out-of-range-page states.
