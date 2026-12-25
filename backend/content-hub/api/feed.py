@@ -78,9 +78,7 @@ def render_rss(
     channel = ET.SubElement(rss, "channel")
     ET.SubElement(channel, "title").text = sanitize_xml_text(FEED_TITLE)
     ET.SubElement(channel, "link").text = sanitize_xml_text(site_url)
-    ET.SubElement(channel, "description").text = sanitize_xml_text(
-        FEED_DESCRIPTION
-    )
+    ET.SubElement(channel, "description").text = sanitize_xml_text(FEED_DESCRIPTION)
     ET.SubElement(channel, "language").text = FEED_LANGUAGE
     ET.SubElement(channel, "lastBuildDate").text = format_rfc822(last_build)
     ET.SubElement(
@@ -98,20 +96,14 @@ def render_rss(
         link = article_link(site_url, article.id)
         ET.SubElement(item, "title").text = sanitize_xml_text(article.title)
         ET.SubElement(item, "link").text = sanitize_xml_text(link)
-        ET.SubElement(item, "guid", {"isPermaLink": "true"}).text = (
-            sanitize_xml_text(link)
-        )
+        ET.SubElement(item, "guid", {"isPermaLink": "true"}).text = sanitize_xml_text(link)
         ET.SubElement(item, "pubDate").text = format_rfc822(article.created_at)
-        ET.SubElement(item, f"{{{DC_NAMESPACE}}}creator").text = (
-            sanitize_xml_text(article.author.username)
+        ET.SubElement(item, f"{{{DC_NAMESPACE}}}creator").text = sanitize_xml_text(
+            article.author.username
         )
-        for tag_name in sorted(
-            article_tag.tag.name for article_tag in article.article_tags
-        ):
+        for tag_name in sorted(article_tag.tag.name for article_tag in article.article_tags):
             ET.SubElement(item, "category").text = sanitize_xml_text(tag_name)
-        ET.SubElement(item, "description").text = sanitize_xml_text(
-            build_excerpt(article.content)
-        )
+        ET.SubElement(item, "description").text = sanitize_xml_text(build_excerpt(article.content))
 
     return ET.tostring(rss, encoding="utf-8", xml_declaration=True)
 
@@ -141,9 +133,7 @@ async def rss_feed_endpoint(
         limit=limit,
         offset=0,
     )
-    last_build = (
-        articles[0].created_at if articles else datetime.now(timezone.utc)
-    )
+    last_build = articles[0].created_at if articles else datetime.now(timezone.utc)
     body = render_rss(
         articles,
         site_url=settings.site_url,

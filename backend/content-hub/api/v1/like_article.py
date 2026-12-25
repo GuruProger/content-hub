@@ -25,15 +25,11 @@ async def get_like_endpoint(
 ):
     viewer_id = current_user.id if current_user else None
     if not await is_article_visible(db, article_id, viewer_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     manager = LikeManager(db)
     like = await manager.get_like(article_id, user_id)
     if not like:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     return like
 
 
@@ -41,14 +37,11 @@ async def get_like_endpoint(
 async def create_like_endpoint(
     like_in: LikeCreate,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     manager = LikeManager(db)
     if current_user.id != like_in.user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access.")
     if not await is_article_visible(db, like_in.article_id, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -56,36 +49,26 @@ async def create_like_endpoint(
         )
     existing_like = await manager.get_like(like_in.article_id, like_in.user_id)
     if existing_like:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Like already exists"
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Like already exists")
     like = await manager.create_like(like_in.article_id, like_in.user_id)
     return like
 
 
-@router.delete(
-    "/{article_id:int}/{user_id:int}", status_code=status.HTTP_204_NO_CONTENT
-)
+@router.delete("/{article_id:int}/{user_id:int}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_like_endpoint(
-    article_id: int, user_id: int,
+    article_id: int,
+    user_id: int,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     manager = LikeManager(db)
     if current_user.id != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access.")
     if not await is_article_visible(db, article_id, current_user.id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     existing_like = await manager.get_like(article_id, user_id)
     if not existing_like:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     await manager.delete_like(article_id, user_id)
     return None
 

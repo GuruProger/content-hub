@@ -71,9 +71,7 @@ async def test_comment_responses_include_live_article_title(async_client):
     alice_id, alice_token = await _register(async_client, "title")
     suffix = uuid4().hex[:10]
     title = f"Story title {suffix}"
-    article = await _create_article(
-        async_client, alice_id, alice_token, title=title
-    )
+    article = await _create_article(async_client, alice_id, alice_token, title=title)
     article_id = article["id"]
 
     created = await _create_comment(
@@ -119,9 +117,7 @@ async def test_user_comments_include_titles_and_draft_visibility(async_client):
     suffix = uuid4().hex[:10]
     published_title = f"Published story {suffix}"
     draft_title = f"Draft story {suffix}"
-    published = await _create_article(
-        async_client, alice_id, alice_token, title=published_title
-    )
+    published = await _create_article(async_client, alice_id, alice_token, title=published_title)
     draft = await _create_article(
         async_client,
         alice_id,
@@ -133,12 +129,8 @@ async def test_user_comments_include_titles_and_draft_visibility(async_client):
     bob_comment = await _create_comment(
         async_client, bob_id, bob_token, published["id"], "Reader comment"
     )
-    await _create_comment(
-        async_client, alice_id, alice_token, published["id"], "Author first"
-    )
-    await _create_comment(
-        async_client, alice_id, alice_token, published["id"], "Author second"
-    )
+    await _create_comment(async_client, alice_id, alice_token, published["id"], "Author first")
+    await _create_comment(async_client, alice_id, alice_token, published["id"], "Author second")
     draft_comment = await _create_comment(
         async_client, alice_id, alice_token, draft["id"], "Note on my draft"
     )
@@ -161,13 +153,8 @@ async def test_user_comments_include_titles_and_draft_visibility(async_client):
         "Author second",
         "Author first",
     ]
-    assert all(
-        item["article_title"] == published_title
-        for item in anon_payload["items"]
-    )
-    assert all(
-        item["id"] != draft_comment["id"] for item in anon_payload["items"]
-    )
+    assert all(item["article_title"] == published_title for item in anon_payload["items"])
+    assert all(item["id"] != draft_comment["id"] for item in anon_payload["items"])
 
     owner_alice = await async_client.get(
         f"{COMMENTS_URL}user/{alice_id}",
@@ -177,11 +164,7 @@ async def test_user_comments_include_titles_and_draft_visibility(async_client):
     assert owner_alice.status_code == 200
     owner_payload = owner_alice.json()
     assert owner_payload["total"] == 3
-    draft_item = next(
-        item
-        for item in owner_payload["items"]
-        if item["id"] == draft_comment["id"]
-    )
+    draft_item = next(item for item in owner_payload["items"] if item["id"] == draft_comment["id"])
     assert draft_item["article_title"] == draft_title
 
     missing = await async_client.get(f"{COMMENTS_URL}user/999999999")

@@ -108,9 +108,7 @@ async def test_article_responses_include_comment_counts(async_client):
     assert previews[first["id"]]["comment_count"] == 2
     assert previews[second["id"]]["comment_count"] == 0
 
-    by_author = await async_client.get(
-        f"{ARTICLES_URL}user/{author_id}", params={"limit": 10}
-    )
+    by_author = await async_client.get(f"{ARTICLES_URL}user/{author_id}", params={"limit": 10})
     assert by_author.status_code == 200, by_author.text
     author_items = {item["id"]: item for item in by_author.json()["items"]}
     assert author_items[first["id"]]["comment_count"] == 2

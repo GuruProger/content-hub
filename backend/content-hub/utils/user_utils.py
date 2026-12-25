@@ -25,9 +25,7 @@ async def get_user_by_id(
     for_update: bool = False,
 ) -> User:
     if for_update:
-        result = await session.execute(
-            select(User).where(User.id == user_id).with_for_update()
-        )
+        result = await session.execute(select(User).where(User.id == user_id).with_for_update())
         user = result.scalar_one_or_none()
     else:
         user = await session.get(User, user_id)
@@ -94,8 +92,7 @@ def _process_avatar_sync(
                     detail={
                         "loc": "avatar",
                         "msg": (
-                            "Image dimensions exceed maximum allowed "
-                            f"{max_width}x{max_height}"
+                            f"Image dimensions exceed maximum allowed {max_width}x{max_height}"
                         ),
                     },
                 )
@@ -162,8 +159,6 @@ async def process_avatar(
                 detail={"loc": "avatar", "msg": "Unsupported image format"},
             )
 
-        return await run_in_threadpool(
-            _process_avatar_sync, avatar, max_size_mb, max_dimensions
-        )
+        return await run_in_threadpool(_process_avatar_sync, avatar, max_size_mb, max_dimensions)
     finally:
         await avatar.close()

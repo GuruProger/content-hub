@@ -103,8 +103,7 @@ async def _acquire_advisory_lock(
         remaining = deadline - _loop_time()
         if remaining <= 0:
             raise TimeoutError(
-                "Timed out before the migration deadline waiting for the "
-                "migration advisory lock"
+                "Timed out before the migration deadline waiting for the migration advisory lock"
             )
         await asyncio.sleep(min(0.5, remaining))
 
@@ -155,18 +154,14 @@ async def _migrate(timeout: float) -> int:
 
 def _report_settings_error(exc: ValidationError) -> int:
     errors = exc.errors(include_input=False, include_url=False)
-    if any(
-        error["loc"] and error["loc"][0] == "migrate_timeout_seconds"
-        for error in errors
-    ):
+    if any(error["loc"] and error["loc"][0] == "migrate_timeout_seconds" for error in errors):
         print(
             "Invalid MIGRATE_TIMEOUT_SECONDS: timeout must be a finite positive number",
             file=sys.stderr,
         )
         return 2
     details = "; ".join(
-        f"{'.'.join(str(part) for part in error['loc']) or 'config'}: "
-        f"{error['msg']}"
+        f"{'.'.join(str(part) for part in error['loc']) or 'config'}: {error['msg']}"
         for error in errors
     )
     print(f"Migration failed: invalid configuration ({details})", file=sys.stderr)

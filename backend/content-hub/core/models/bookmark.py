@@ -19,9 +19,7 @@ class Bookmark(Base, TimestampMixin):
     removing an article or a user removes its bookmarks as well.
     """
 
-    __table_args__ = (
-        Index("ix_bookmark_user_id_created_at", "user_id", "created_at"),
-    )
+    __table_args__ = (Index("ix_bookmark_user_id_created_at", "user_id", "created_at"),)
 
     article_id: Mapped[int] = mapped_column(
         ForeignKey("article.id", ondelete="CASCADE"),

@@ -42,7 +42,6 @@ async def get_tags_page(
     )
     rows = (await session.execute(stmt)).all()
     items = [
-        TagSummarySchema(id=row.id, name=row.name, article_count=row.article_count)
-        for row in rows
+        TagSummarySchema(id=row.id, name=row.name, article_count=row.article_count) for row in rows
     ]
     return items, int(total)

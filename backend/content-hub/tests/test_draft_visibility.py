@@ -129,21 +129,15 @@ async def published_comment(
 async def test_anonymous_cannot_see_draft_comments(
     async_client, owner_user, draft_article, draft_comment, published_comment
 ):
-    list_response = await async_client.get(
-        f"/api/v1/comments/article/{draft_article.id}"
-    )
+    list_response = await async_client.get(f"/api/v1/comments/article/{draft_article.id}")
     assert list_response.status_code == 404, list_response.text
     assert list_response.json()["detail"] == "Article not found"
 
-    detail_response = await async_client.get(
-        f"/api/v1/comments/{draft_comment.id}"
-    )
+    detail_response = await async_client.get(f"/api/v1/comments/{draft_comment.id}")
     assert detail_response.status_code == 404, detail_response.text
     assert detail_response.json()["detail"] == "Comment not found"
 
-    user_response = await async_client.get(
-        f"/api/v1/comments/user/{owner_user.id}"
-    )
+    user_response = await async_client.get(f"/api/v1/comments/user/{owner_user.id}")
     assert user_response.status_code == 200, user_response.text
     data = user_response.json()
     assert data["total"] == 1
@@ -177,9 +171,7 @@ async def test_other_user_cannot_read_or_write_draft_comments(
         f"/api/v1/comments/user/{owner_user.id}", headers=headers
     )
     assert user_response.status_code == 200, user_response.text
-    assert [item["id"] for item in user_response.json()["items"]] == [
-        published_comment.id
-    ]
+    assert [item["id"] for item in user_response.json()["items"]] == [published_comment.id]
 
     create_response = await async_client.post(
         "/api/v1/comments/",
@@ -246,9 +238,7 @@ async def test_owner_can_read_and_write_draft_comments(
     assert update_response.status_code == 200, update_response.text
     assert update_response.json()["content"] == "Updated owner comment"
 
-    delete_response = await async_client.delete(
-        f"/api/v1/comments/{comment_id}", headers=headers
-    )
+    delete_response = await async_client.delete(f"/api/v1/comments/{comment_id}", headers=headers)
     assert delete_response.status_code == 204, delete_response.text
 
 
@@ -324,9 +314,7 @@ async def test_article_by_banned_author_update_and_delete_return_404(
 ):
     async with get_async_session as session:
         await session.execute(
-            update(User)
-            .where(User.id == owner_user.id)
-            .values(status=AccountStatus.BANNED)
+            update(User).where(User.id == owner_user.id).values(status=AccountStatus.BANNED)
         )
         await session.commit()
 
@@ -369,9 +357,7 @@ async def test_like_articles_respect_draft_visibility(
     )
     assert owner_like.status_code == 201, owner_like.text
 
-    anon_get = await async_client.get(
-        f"/api/v1/like_articles/{draft_article.id}/{owner_user.id}"
-    )
+    anon_get = await async_client.get(f"/api/v1/like_articles/{draft_article.id}/{owner_user.id}")
     assert anon_get.status_code == 404, anon_get.text
     assert anon_get.json()["detail"] == "Like not found"
 
@@ -403,9 +389,7 @@ async def test_like_articles_respect_draft_visibility(
     assert owner_list.status_code == 200, owner_list.text
     assert owner_list.json()["total"] == 1
 
-    anon_user_list = await async_client.get(
-        f"/api/v1/like_articles/user/{owner_user.id}"
-    )
+    anon_user_list = await async_client.get(f"/api/v1/like_articles/user/{owner_user.id}")
     assert anon_user_list.status_code == 200, anon_user_list.text
     assert anon_user_list.json()["total"] == 0
 
@@ -421,9 +405,7 @@ async def test_like_articles_respect_draft_visibility(
         headers=other_headers,
     )
     assert published_like.status_code == 201, published_like.text
-    anon_published_list = await async_client.get(
-        f"/api/v1/like_articles/user/{other_user.id}"
-    )
+    anon_published_list = await async_client.get(f"/api/v1/like_articles/user/{other_user.id}")
     assert anon_published_list.status_code == 200, anon_published_list.text
     assert anon_published_list.json()["total"] == 1
 
@@ -467,9 +449,7 @@ async def test_like_comments_respect_draft_visibility(
     )
     assert owner_like.status_code == 201, owner_like.text
 
-    anon_get = await async_client.get(
-        f"/api/v1/like_comments/{draft_comment.id}/{owner_user.id}"
-    )
+    anon_get = await async_client.get(f"/api/v1/like_comments/{draft_comment.id}/{owner_user.id}")
     assert anon_get.status_code == 404, anon_get.text
     assert anon_get.json()["detail"] == "Like not found"
 
@@ -487,9 +467,7 @@ async def test_like_comments_respect_draft_visibility(
     assert owner_get.status_code == 200, owner_get.text
     assert owner_get.json()["comment_id"] == draft_comment.id
 
-    anon_comment_list = await async_client.get(
-        f"/api/v1/like_comments/comment/{draft_comment.id}"
-    )
+    anon_comment_list = await async_client.get(f"/api/v1/like_comments/comment/{draft_comment.id}")
     assert anon_comment_list.status_code == 404, anon_comment_list.text
     assert anon_comment_list.json()["detail"] == "Comment not found"
 
@@ -507,9 +485,7 @@ async def test_like_comments_respect_draft_visibility(
     assert owner_comment_list.status_code == 200, owner_comment_list.text
     assert owner_comment_list.json()["total"] == 1
 
-    anon_user_list = await async_client.get(
-        f"/api/v1/like_comments/user/{owner_user.id}"
-    )
+    anon_user_list = await async_client.get(f"/api/v1/like_comments/user/{owner_user.id}")
     assert anon_user_list.status_code == 200, anon_user_list.text
     assert anon_user_list.json()["total"] == 0
 
@@ -525,9 +501,7 @@ async def test_like_comments_respect_draft_visibility(
         headers=other_headers,
     )
     assert published_like.status_code == 201, published_like.text
-    anon_published_list = await async_client.get(
-        f"/api/v1/like_comments/user/{other_user.id}"
-    )
+    anon_published_list = await async_client.get(f"/api/v1/like_comments/user/{other_user.id}")
     assert anon_published_list.status_code == 200, anon_published_list.text
     assert anon_published_list.json()["total"] == 1
 

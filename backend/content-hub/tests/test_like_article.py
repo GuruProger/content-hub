@@ -17,7 +17,7 @@ async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[Use
     test_user_dict = {
         "username": f"like_article_user_{suffix}",
         "password": hashed_password,
-        "email": f"like_article_user_{suffix}@example.com"
+        "email": f"like_article_user_{suffix}@example.com",
     }
     test_user = User(**test_user_dict)
     async with get_async_session as session:
@@ -37,7 +37,7 @@ async def setup_second_user(get_async_session: AsyncSession) -> AsyncGenerator[U
     user_dict = {
         "username": f"like_article_user2_{suffix}",
         "password": hashed_password,
-        "email": f"like_article_user2_{suffix}@example.com"
+        "email": f"like_article_user2_{suffix}@example.com",
     }
     user = User(**user_dict)
     async with get_async_session as session:
@@ -51,7 +51,9 @@ async def setup_second_user(get_async_session: AsyncSession) -> AsyncGenerator[U
 
 
 @pytest_asyncio.fixture(scope="function")
-async def setup_test_article(get_async_session: AsyncSession, setup_test_user: User) -> AsyncGenerator[Article, Any]:
+async def setup_test_article(
+    get_async_session: AsyncSession, setup_test_user: User
+) -> AsyncGenerator[Article, Any]:
     article_data = {
         "title": "Test Article",
         "content": "Some test content",
@@ -78,10 +80,7 @@ async def authorized_client(async_client, setup_test_user):
         "email": setup_test_user.email,
     }
     access_token = encode_jwt(jwt_payload)
-    async_client.headers = {
-        **async_client.headers,
-        "Authorization": f"Bearer {access_token}"
-    }
+    async_client.headers = {**async_client.headers, "Authorization": f"Bearer {access_token}"}
     return async_client
 
 
@@ -100,7 +99,9 @@ async def test_get_like(authorized_client, setup_test_user, setup_test_article):
     like_data = {"article_id": setup_test_article.id, "user_id": setup_test_user.id}
     create_resp = await authorized_client.post("/api/v1/like_articles/", json=like_data)
     assert create_resp.status_code == 201, f"Creation failed: {create_resp.text}"
-    get_resp = await authorized_client.get(f"/api/v1/like_articles/{like_data['article_id']}/{like_data['user_id']}")
+    get_resp = await authorized_client.get(
+        f"/api/v1/like_articles/{like_data['article_id']}/{like_data['user_id']}"
+    )
     assert get_resp.status_code == 200, f"Get failed: {get_resp.text}"
     data = get_resp.json()
     assert data["article_id"] == like_data["article_id"]
@@ -131,22 +132,30 @@ async def test_delete_like(authorized_client, setup_test_user, setup_test_articl
     like_data = {"article_id": setup_test_article.id, "user_id": setup_test_user.id}
     create_resp = await authorized_client.post("/api/v1/like_articles/", json=like_data)
     assert create_resp.status_code == 201, f"Creation failed: {create_resp.text}"
-    delete_resp = await authorized_client.delete(f"/api/v1/like_articles/{like_data['article_id']}/{like_data['user_id']}")
+    delete_resp = await authorized_client.delete(
+        f"/api/v1/like_articles/{like_data['article_id']}/{like_data['user_id']}"
+    )
     assert delete_resp.status_code == 204, f"Deletion failed: {delete_resp.text}"
-    get_resp = await authorized_client.get(f"/api/v1/like_articles/{like_data['article_id']}/{like_data['user_id']}")
+    get_resp = await authorized_client.get(
+        f"/api/v1/like_articles/{like_data['article_id']}/{like_data['user_id']}"
+    )
     assert get_resp.status_code == 404, f"Deleted like still found: {get_resp.text}"
 
 
 @pytest.mark.asyncio
 async def test_delete_like_not_found(authorized_client, setup_test_user):
     response = await authorized_client.delete(f"/api/v1/like_articles/8888/{setup_test_user.id}")
-    assert response.status_code == 404, f"Expected 404 for deletion of non-existent like: {response.text}"
+    assert response.status_code == 404, (
+        f"Expected 404 for deletion of non-existent like: {response.text}"
+    )
     data = response.json()
     assert data.get("detail") == "Like not found"
 
 
 @pytest.mark.asyncio
-async def test_list_likes_by_article(authorized_client, setup_test_article, setup_test_user, setup_second_user):
+async def test_list_likes_by_article(
+    authorized_client, setup_test_article, setup_test_user, setup_second_user
+):
     second_jwt_payload = {
         "sub": str(setup_second_user.id),
         "ver": setup_second_user.token_version,
@@ -154,6 +163,7 @@ async def test_list_likes_by_article(authorized_client, setup_test_article, setu
         "email": setup_second_user.email,
     }
     from api.auth.auth_utils import encode_jwt
+
     access_token2 = encode_jwt(second_jwt_payload)
     like_data1 = {"article_id": setup_test_article.id, "user_id": setup_test_user.id}
     like_data2 = {"article_id": setup_test_article.id, "user_id": setup_second_user.id}
@@ -163,7 +173,9 @@ async def test_list_likes_by_article(authorized_client, setup_test_article, setu
     second_client.headers["Authorization"] = f"Bearer {access_token2}"
     resp2 = await second_client.post("/api/v1/like_articles/", json=like_data2)
     assert resp2.status_code == 201, f"Response: {resp2.text}"
-    list_resp = await authorized_client.get(f"/api/v1/like_articles/article/{setup_test_article.id}")
+    list_resp = await authorized_client.get(
+        f"/api/v1/like_articles/article/{setup_test_article.id}"
+    )
     assert list_resp.status_code == 200, f"Listing likes for article failed: {list_resp.text}"
     payload = list_resp.json()
     assert payload["total"] == 2
@@ -283,9 +295,7 @@ async def test_like_article_list_pagination_sorting_and_validation(
     asc_users = [i["user_id"] for i in asc.json()["items"]]
     assert desc_users == list(reversed(asc_users))
 
-    by_user = await async_client.get(
-        f"/api/v1/like_articles/user/{setup_test_user.id}?limit=100"
-    )
+    by_user = await async_client.get(f"/api/v1/like_articles/user/{setup_test_user.id}?limit=100")
     assert by_user.status_code == 200
     assert by_user.json()["total"] == 1
 

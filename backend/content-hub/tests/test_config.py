@@ -17,9 +17,10 @@ from utils.db_url import build_postgres_db_url
 
 
 def test_parse_cors_origins_splits_and_strips():
-    assert parse_cors_origins(
-        "http://localhost:3000, https://app.example.com ,, "
-    ) == ["http://localhost:3000", "https://app.example.com"]
+    assert parse_cors_origins("http://localhost:3000, https://app.example.com ,, ") == [
+        "http://localhost:3000",
+        "https://app.example.com",
+    ]
 
 
 def test_parse_cors_origins_empty_values():
@@ -126,9 +127,7 @@ def _base_settings_kwargs() -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize(
-    "field", ["backend_port", "postgres_port", "test_postgres_port"]
-)
+@pytest.mark.parametrize("field", ["backend_port", "postgres_port", "test_postgres_port"])
 @pytest.mark.parametrize("value", [0, -1, 65536])
 def test_ports_reject_out_of_range_values(field, value):
     values = _base_settings_kwargs()
@@ -355,9 +354,7 @@ def test_migrate_timeout_and_admin_password_settings_validation():
                 _env_file=None,  # pyright: ignore[reportCallIssue]
                 **{**values, "migrate_timeout_seconds": invalid_timeout},
             )
-        assert "migrate_timeout_seconds" in {
-            error["loc"][0] for error in exc_info.value.errors()
-        }
+        assert "migrate_timeout_seconds" in {error["loc"][0] for error in exc_info.value.errors()}
 
 
 def test_migrate_timeout_dotenv_and_env_precedence(tmp_path, monkeypatch):
@@ -393,9 +390,7 @@ def test_invalid_migrate_timeout_env_fails_settings(monkeypatch):
             _env_file=None,  # pyright: ignore[reportCallIssue]
             **_base_settings_kwargs(),
         )
-    assert "migrate_timeout_seconds" in {
-        error["loc"][0] for error in exc_info.value.errors()
-    }
+    assert "migrate_timeout_seconds" in {error["loc"][0] for error in exc_info.value.errors()}
 
 
 def test_jwt_key_paths_from_dotenv_and_env_precedence(tmp_path, monkeypatch):
@@ -427,9 +422,7 @@ def test_jwt_key_paths_from_dotenv_and_env_precedence(tmp_path, monkeypatch):
     monkeypatch.setenv("JWT_PRIVATE_KEY_PATH", "/tmp/env-private.pem")
     env_override = Settings(_env_file=env_file)  # pyright: ignore[reportCallIssue]
     assert env_override.auth_jwt.private_key_path == Path("/tmp/env-private.pem")
-    assert env_override.auth_jwt.public_key_path == Path(
-        "keys/dotenv-public.pem"
-    )
+    assert env_override.auth_jwt.public_key_path == Path("keys/dotenv-public.pem")
 
 
 @pytest.mark.asyncio
@@ -498,9 +491,7 @@ async def test_cors_headers_for_allowed_and_disallowed_origin(async_client):
         headers={"Origin": "http://localhost:3000"},
     )
     assert allowed.status_code == 200
-    assert allowed.headers.get("access-control-allow-origin") == (
-        "http://localhost:3000"
-    )
+    assert allowed.headers.get("access-control-allow-origin") == ("http://localhost:3000")
 
     preflight = await async_client.options(
         "/api/v1/articles/suggested/",
@@ -510,9 +501,7 @@ async def test_cors_headers_for_allowed_and_disallowed_origin(async_client):
         },
     )
     assert preflight.status_code == 200
-    assert preflight.headers.get("access-control-allow-origin") == (
-        "http://localhost:3000"
-    )
+    assert preflight.headers.get("access-control-allow-origin") == ("http://localhost:3000")
 
     disallowed = await async_client.get(
         "/api/v1/articles/suggested/",
@@ -544,9 +533,7 @@ async def test_cors_middleware_uses_configured_origins(monkeypatch):
             },
         )
         assert allowed.status_code == 200
-        assert allowed.headers.get("access-control-allow-origin") == (
-            "https://app.example.com"
-        )
+        assert allowed.headers.get("access-control-allow-origin") == ("https://app.example.com")
 
         disallowed = await client.options(
             "/api/v1/articles/suggested/",

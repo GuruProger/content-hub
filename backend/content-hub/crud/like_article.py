@@ -97,9 +97,7 @@ class LikeManager:
     ) -> tuple[list[LikeArticle], int]:
         base = select(LikeArticle).filter(LikeArticle.article_id == article_id)
         total = (
-            await self.db_session.execute(
-                select(func.count()).select_from(base.subquery())
-            )
+            await self.db_session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
         query = _apply_like_article_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)
@@ -123,9 +121,7 @@ class LikeManager:
             )
         )
         total = (
-            await self.db_session.execute(
-                select(func.count()).select_from(base.subquery())
-            )
+            await self.db_session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
         query = _apply_like_article_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)

@@ -54,17 +54,11 @@ async def _call_asgi(
     await asgi_app(scope, receive, send)
 
     status = next(
-        (
-            message["status"]
-            for message in sent
-            if message["type"] == "http.response.start"
-        ),
+        (message["status"] for message in sent if message["type"] == "http.response.start"),
         None,
     )
     body = b"".join(
-        message.get("body", b"")
-        for message in sent
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in sent if message["type"] == "http.response.body"
     )
     return status, body
 
@@ -106,14 +100,10 @@ async def test_oversized_content_length_rejected_without_reading_body():
 
     assert receive_called is False
     status = next(
-        message["status"]
-        for message in sent
-        if message["type"] == "http.response.start"
+        message["status"] for message in sent if message["type"] == "http.response.start"
     )
     body = b"".join(
-        message.get("body", b"")
-        for message in sent
-        if message["type"] == "http.response.body"
+        message.get("body", b"") for message in sent if message["type"] == "http.response.body"
     )
     assert status == 413
     assert json.loads(body) == {"detail": REQUEST_BODY_TOO_LARGE_DETAIL}
@@ -123,8 +113,7 @@ async def test_oversized_content_length_rejected_without_reading_body():
 async def test_chunked_raw_asgi_body_over_limit_returns_413():
     chunk = b"x" * (1024 * 1024)
     incoming: list[Message] = [
-        {"type": "http.request", "body": chunk, "more_body": True}
-        for _ in range(10)
+        {"type": "http.request", "body": chunk, "more_body": True} for _ in range(10)
     ]
     incoming.append({"type": "http.request", "body": chunk, "more_body": False})
 

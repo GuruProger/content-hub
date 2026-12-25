@@ -31,9 +31,7 @@ def _get_private_key() -> str:
     try:
         return path.read_text()
     except OSError as exc:
-        raise RuntimeError(
-            f"JWT private key could not be read from {path}: {exc}"
-        ) from exc
+        raise RuntimeError(f"JWT private key could not be read from {path}: {exc}") from exc
 
 
 @lru_cache
@@ -42,9 +40,7 @@ def _get_public_key() -> str:
     try:
         return path.read_text()
     except OSError as exc:
-        raise RuntimeError(
-            f"JWT public key could not be read from {path}: {exc}"
-        ) from exc
+        raise RuntimeError(f"JWT public key could not be read from {path}: {exc}") from exc
 
 
 def _validate_jwt_keys() -> None:
@@ -82,11 +78,7 @@ def encode_jwt(
         exp=expire,
         iat=now,
     )
-    return jwt.encode(
-        to_encode,
-        private_key,
-        algorithm=algorithm
-    )
+    return jwt.encode(to_encode, private_key, algorithm=algorithm)
 
 
 def decode_jwt(

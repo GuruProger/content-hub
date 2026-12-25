@@ -60,9 +60,7 @@ async def _set_created_at(session_maker, article_id: int, moment: datetime) -> N
 
 
 @pytest.mark.asyncio
-async def test_related_articles_ranked_by_shared_tags_and_recency(
-    async_client, get_async_session
-):
+async def test_related_articles_ranked_by_shared_tags_and_recency(async_client, get_async_session):
     suffix = uuid4().hex[:6]
     tag_a = f"ra{suffix}"
     tag_b = f"rb{suffix}"
@@ -71,33 +69,54 @@ async def test_related_articles_ranked_by_shared_tags_and_recency(
     viewer_id, viewer_token = await _register(async_client, "relview")
 
     target = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Target {suffix}", tags=[tag_a, tag_b],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Target {suffix}",
+        tags=[tag_a, tag_b],
     )
     exact_new = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Exact new {suffix}", tags=[tag_a, tag_b],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Exact new {suffix}",
+        tags=[tag_a, tag_b],
     )
     exact_old = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Exact old {suffix}", tags=[tag_b, tag_a],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Exact old {suffix}",
+        tags=[tag_b, tag_a],
     )
     single_new = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Single new {suffix}", tags=[tag_a],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Single new {suffix}",
+        tags=[tag_a],
     )
     single_old = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Single old {suffix}", tags=[tag_b],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Single old {suffix}",
+        tags=[tag_b],
     )
     draft_candidate = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Draft candidate {suffix}", tags=[tag_a, tag_b],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Draft candidate {suffix}",
+        tags=[tag_a, tag_b],
         is_published=False,
     )
     unrelated = await _create_article(
-        async_client, author_id, author_token,
-        title=f"Unrelated {suffix}", tags=[tag_c],
+        async_client,
+        author_id,
+        author_token,
+        title=f"Unrelated {suffix}",
+        tags=[tag_c],
     )
 
     await _set_created_at(get_async_session, exact_new["id"], datetime(2026, 2, 2, 12, 0))
@@ -164,9 +183,7 @@ async def test_related_articles_ranked_by_shared_tags_and_recency(
     assert anon_items[single_new["id"]]["is_liked"] is False
     assert anon_items[exact_new["id"]]["is_saved"] is False
 
-    limited = await async_client.get(
-        f"{ARTICLES_URL}{target['id']}/related", params={"limit": 2}
-    )
+    limited = await async_client.get(f"{ARTICLES_URL}{target['id']}/related", params={"limit": 2})
     assert limited.status_code == 200, limited.text
     limited_body = limited.json()
     assert limited_body["total"] == 4
@@ -186,27 +203,37 @@ async def test_related_articles_visibility_and_validation(async_client):
     other_id, other_token = await _register(async_client, "reloth")
 
     published = await _create_article(
-        async_client, owner_id, owner_token,
-        title=f"Published peer {suffix}", tags=[tag],
+        async_client,
+        owner_id,
+        owner_token,
+        title=f"Published peer {suffix}",
+        tags=[tag],
     )
     draft_target = await _create_article(
-        async_client, owner_id, owner_token,
-        title=f"Draft target {suffix}", tags=[tag],
+        async_client,
+        owner_id,
+        owner_token,
+        title=f"Draft target {suffix}",
+        tags=[tag],
         is_published=False,
     )
     other_draft = await _create_article(
-        async_client, other_id, other_token,
-        title=f"Other draft {suffix}", tags=[tag],
+        async_client,
+        other_id,
+        other_token,
+        title=f"Other draft {suffix}",
+        tags=[tag],
         is_published=False,
     )
     untagged = await _create_article(
-        async_client, owner_id, owner_token,
-        title=f"Untagged {suffix}", tags=[],
+        async_client,
+        owner_id,
+        owner_token,
+        title=f"Untagged {suffix}",
+        tags=[],
     )
 
-    anon_draft = await async_client.get(
-        f"{ARTICLES_URL}{draft_target['id']}/related"
-    )
+    anon_draft = await async_client.get(f"{ARTICLES_URL}{draft_target['id']}/related")
     assert anon_draft.status_code == 404, anon_draft.text
     assert anon_draft.json()["detail"] == "Article not found"
 
@@ -227,9 +254,7 @@ async def test_related_articles_visibility_and_validation(async_client):
     assert other_draft["id"] not in owner_ids
     assert draft_target["id"] not in owner_ids
 
-    untagged_resp = await async_client.get(
-        f"{ARTICLES_URL}{untagged['id']}/related"
-    )
+    untagged_resp = await async_client.get(f"{ARTICLES_URL}{untagged['id']}/related")
     assert untagged_resp.status_code == 200, untagged_resp.text
     assert untagged_resp.json()["total"] == 0
     assert untagged_resp.json()["items"] == []

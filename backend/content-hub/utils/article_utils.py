@@ -32,9 +32,7 @@ def validate_tags(tags: List[str], max_tags: int) -> list[str]:
                 detail="Tag name contains characters that are invalid in XML",
             )
         if len(name) > TAG_MAX_LENGTH:
-            raise ValueError(
-                f"Tag length must not exceed {TAG_MAX_LENGTH} characters."
-            )
+            raise ValueError(f"Tag length must not exceed {TAG_MAX_LENGTH} characters.")
         if name not in seen:
             seen.add(name)
             normalized.append(name)
@@ -83,20 +81,14 @@ async def sync_article_tags(
     desired_ids = {tag.id for tag in new_tags}
 
     existing_by_tag_id = {at.tag_id: at for at in article.article_tags}
-    removed_tag_ids = [
-        at.tag_id for at in article.article_tags if at.tag_id not in desired_ids
-    ]
+    removed_tag_ids = [at.tag_id for at in article.article_tags if at.tag_id not in desired_ids]
     for tag_id in removed_tag_ids:
         await session.delete(existing_by_tag_id[tag_id])
 
     for position, tag in enumerate(new_tags):
         article_tag = existing_by_tag_id.get(tag.id)
         if article_tag is None:
-            session.add(
-                ArticleTag(
-                    article_id=article.id, tag_id=tag.id, position=position
-                )
-            )
+            session.add(ArticleTag(article_id=article.id, tag_id=tag.id, position=position))
         else:
             article_tag.position = position
 
@@ -104,9 +96,7 @@ async def sync_article_tags(
     return removed_tag_ids
 
 
-async def delete_unused_tags(
-    session: AsyncSession, tag_ids: Iterable[int]
-) -> int:
+async def delete_unused_tags(session: AsyncSession, tag_ids: Iterable[int]) -> int:
     """
     Delete the given tags if no article references them anymore.
 

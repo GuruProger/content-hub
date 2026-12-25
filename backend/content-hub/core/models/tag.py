@@ -44,9 +44,7 @@ class ArticleTag(Base):
     tag_id: Mapped[int] = mapped_column(
         ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True, index=True
     )
-    position: Mapped[int] = mapped_column(
-        Integer, nullable=False, server_default=text("0")
-    )
+    position: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
 
     article: Mapped["Article"] = relationship("Article", back_populates="article_tags")
     tag: Mapped["Tag"] = relationship("Tag", back_populates="article_tags", lazy=False)

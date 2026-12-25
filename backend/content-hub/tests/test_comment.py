@@ -22,7 +22,7 @@ async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[Use
     test_user = User(
         username=f"comment_user_{suffix}",
         password=hashed_password,
-        email=f"comment_user_{suffix}@example.com"
+        email=f"comment_user_{suffix}@example.com",
     )
     async with get_async_session as session:
         session.add(test_user)
@@ -35,7 +35,9 @@ async def setup_test_user(get_async_session: AsyncSession) -> AsyncGenerator[Use
 
 
 @pytest_asyncio.fixture(scope="function")
-async def setup_test_article(get_async_session: AsyncSession, setup_test_user: User) -> AsyncGenerator[Article, Any]:
+async def setup_test_article(
+    get_async_session: AsyncSession, setup_test_user: User
+) -> AsyncGenerator[Article, Any]:
     article = Article(
         title="Test Article",
         content="Some test content",
@@ -61,10 +63,7 @@ async def authorized_client(async_client, setup_test_user):
         "email": setup_test_user.email,
     }
     access_token = encode_jwt(jwt_payload)
-    async_client.headers = {
-        **async_client.headers,
-        "Authorization": f"Bearer {access_token}"
-    }
+    async_client.headers = {**async_client.headers, "Authorization": f"Bearer {access_token}"}
     return async_client
 
 
@@ -73,7 +72,7 @@ async def test_get_comment(authorized_client, setup_test_user, setup_test_articl
     comment_data = {
         "content": "Test Comment",
         "article_id": setup_test_article.id,
-        "user_id": setup_test_user.id
+        "user_id": setup_test_user.id,
     }
     create_resp = await authorized_client.post("/api/v1/comments/", json=comment_data)
     assert create_resp.status_code == 201
@@ -89,7 +88,7 @@ async def test_update_comment(authorized_client, setup_test_user, setup_test_art
     comment_data = {
         "content": "Initial Comment",
         "article_id": setup_test_article.id,
-        "user_id": setup_test_user.id
+        "user_id": setup_test_user.id,
     }
     create_resp = await authorized_client.post("/api/v1/comments/", json=comment_data)
     assert create_resp.status_code == 201
@@ -106,7 +105,7 @@ async def test_delete_comment(authorized_client, setup_test_user, setup_test_art
     comment_data = {
         "content": "To be deleted",
         "article_id": setup_test_article.id,
-        "user_id": setup_test_user.id
+        "user_id": setup_test_user.id,
     }
     create_resp = await authorized_client.post("/api/v1/comments/", json=comment_data)
     assert create_resp.status_code == 201
@@ -123,9 +122,9 @@ async def test_delete_comment(authorized_client, setup_test_user, setup_test_art
 async def test_list_comments_by_article(authorized_client, setup_test_user, setup_test_article):
     for i in range(2):
         comment_data = {
-            "content": f"Article Comment {i+1}",
+            "content": f"Article Comment {i + 1}",
             "article_id": setup_test_article.id,
-            "user_id": setup_test_user.id
+            "user_id": setup_test_user.id,
         }
         resp = await authorized_client.post("/api/v1/comments/", json=comment_data)
         assert resp.status_code == 201
@@ -145,9 +144,9 @@ async def test_list_comments_by_article(authorized_client, setup_test_user, setu
 async def test_list_comments_by_user(authorized_client, setup_test_user, setup_test_article):
     for i in range(2):
         comment_data = {
-            "content": f"User Comment {i+1}",
+            "content": f"User Comment {i + 1}",
             "article_id": setup_test_article.id,
-            "user_id": setup_test_user.id
+            "user_id": setup_test_user.id,
         }
         resp = await authorized_client.post("/api/v1/comments/", json=comment_data)
         assert resp.status_code == 201
@@ -175,9 +174,7 @@ async def test_update_and_delete_nonexistent_comment_return_404(authorized_clien
 
 
 @pytest.mark.asyncio
-async def test_create_comment_unknown_article_returns_404(
-    authorized_client, setup_test_user
-):
+async def test_create_comment_unknown_article_returns_404(authorized_client, setup_test_user):
     response = await authorized_client.post(
         "/api/v1/comments/",
         json={
@@ -307,9 +304,7 @@ async def test_comment_includes_author_and_like_stats(
     assert anon_data["like_count"] == 1
     assert anon_data["is_liked"] is False
 
-    liker_get = await async_client.get(
-        f"/api/v1/comments/{comment_id}", headers=headers2
-    )
+    liker_get = await async_client.get(f"/api/v1/comments/{comment_id}", headers=headers2)
     assert liker_get.status_code == 200
     assert liker_get.json()["like_count"] == 1
     assert liker_get.json()["is_liked"] is True
@@ -384,13 +379,9 @@ async def test_comment_pagination_sorting_and_validation(
     desc = await async_client.get(
         f"/api/v1/comments/article/{setup_test_article.id}?order=desc&limit=100"
     )
-    assert [c["id"] for c in desc.json()["items"]] == sorted(
-        comment_ids, reverse=True
-    )
+    assert [c["id"] for c in desc.json()["items"]] == sorted(comment_ids, reverse=True)
 
-    by_user = await async_client.get(
-        f"/api/v1/comments/user/{setup_test_user.id}?limit=100"
-    )
+    by_user = await async_client.get(f"/api/v1/comments/user/{setup_test_user.id}?limit=100")
     assert by_user.status_code == 200
     assert by_user.json()["total"] == 3
 
@@ -415,9 +406,7 @@ async def test_comment_pagination_sorting_and_validation(
 
 
 @pytest.mark.asyncio
-async def test_comment_list_rejects_invalid_bearer(
-    async_client, setup_test_article
-):
+async def test_comment_list_rejects_invalid_bearer(async_client, setup_test_article):
     resp = await async_client.get(
         f"/api/v1/comments/article/{setup_test_article.id}",
         headers={"Authorization": "Bearer not-a-jwt"},
@@ -427,9 +416,7 @@ async def test_comment_list_rejects_invalid_bearer(
 
 
 @pytest.mark.asyncio
-async def test_comment_manager_maps_fk_and_integrity_errors(
-    get_async_session, setup_test_user
-):
+async def test_comment_manager_maps_fk_and_integrity_errors(get_async_session, setup_test_user):
     from fastapi import HTTPException
 
     from crud.comment import CommentManager
@@ -577,9 +564,7 @@ async def test_delete_comment_manager_removes_like_comments(
     async with get_async_session as session:
         comment_count = (
             await session.execute(
-                select(func.count())
-                .select_from(Comment)
-                .where(Comment.id == comment_id)
+                select(func.count()).select_from(Comment).where(Comment.id == comment_id)
             )
         ).scalar_one()
         like_count = (
@@ -644,9 +629,7 @@ async def test_delete_comment_twice_raises_404_not_stale_data(
 
 
 @pytest.mark.asyncio
-async def test_delete_article_removes_comments_and_likes(
-    get_async_session, setup_test_user
-):
+async def test_delete_article_removes_comments_and_likes(get_async_session, setup_test_user):
     from crud.articles import delete_article
 
     async with get_async_session as session:
@@ -672,9 +655,7 @@ async def test_delete_article_removes_comments_and_likes(
             await session.commit()
             await session.refresh(comment)
             comment_ids.append(comment.id)
-            session.add(
-                LikeComment(comment_id=comment.id, user_id=setup_test_user.id)
-            )
+            session.add(LikeComment(comment_id=comment.id, user_id=setup_test_user.id))
             await session.commit()
 
         session.add(LikeArticle(article_id=article_id, user_id=setup_test_user.id))
@@ -690,9 +671,7 @@ async def test_delete_article_removes_comments_and_likes(
         ).scalar_one()
         comment_count = (
             await session.execute(
-                select(func.count())
-                .select_from(Comment)
-                .where(Comment.article_id == article_id)
+                select(func.count()).select_from(Comment).where(Comment.article_id == article_id)
             )
         ).scalar_one()
         comment_like_count = (
@@ -752,8 +731,6 @@ async def test_create_comment_for_foreign_user_returns_403(
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "No access."
 
-    listed = await authorized_client.get(
-        f"/api/v1/comments/article/{setup_test_article.id}"
-    )
+    listed = await authorized_client.get(f"/api/v1/comments/article/{setup_test_article.id}")
     assert listed.status_code == 200, listed.text
     assert listed.json()["total"] == 0

@@ -44,9 +44,7 @@ async def list_bookmarks_endpoint(
         )
         for article in articles
     ]
-    return Page[ArticlePreviewSchema](
-        items=items, total=total, limit=limit, offset=offset
-    )
+    return Page[ArticlePreviewSchema](items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post("/", response_model=BookmarkOut, status_code=status.HTTP_201_CREATED)

@@ -86,9 +86,7 @@ async def create_fake_users(session: AsyncSession) -> List[User]:
     emails = [email for _, email in identities]
 
     result = await session.execute(
-        select(User).where(
-            or_(User.username.in_(usernames), User.email.in_(emails))
-        )
+        select(User).where(or_(User.username.in_(usernames), User.email.in_(emails)))
     )
     existing = result.scalars().all()
     by_username = {user.username: user for user in existing}
@@ -102,9 +100,7 @@ async def create_fake_users(session: AsyncSession) -> List[User]:
             user = User(
                 username=username,
                 email=email,
-                password=hash_password(
-                    fake.password(length=12, special_chars=False)
-                ),
+                password=hash_password(fake.password(length=12, special_chars=False)),
                 bio=fake.text(max_nb_chars=200) if random.random() > 0.3 else None,
                 status=random.choice(list(AccountStatus)),
                 created_at=fake.date_time_between(start_date="-1y"),

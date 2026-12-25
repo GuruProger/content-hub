@@ -19,9 +19,7 @@ async def test_create_fake_tags_returns_full_pool_and_is_idempotent(
         assert [tag.id for tag in second] == [tag.id for tag in first]
 
         count = await session.execute(
-            select(func.count())
-            .select_from(Tag)
-            .where(Tag.name.in_(fake_data.TAG_POOL))
+            select(func.count()).select_from(Tag).where(Tag.name.in_(fake_data.TAG_POOL))
         )
         assert count.scalar_one() == len(fake_data.TAG_POOL)
 
@@ -32,10 +30,7 @@ async def test_create_fake_users_reuses_deterministic_identities(
 ):
     async with get_async_session as session:
         first = await fake_data.create_fake_users(session)
-        expected_usernames = [
-            f"fake_user_{index}"
-            for index in range(1, fake_data.NUM_USERS + 1)
-        ]
+        expected_usernames = [f"fake_user_{index}" for index in range(1, fake_data.NUM_USERS + 1)]
         assert [user.username for user in first] == expected_usernames
         assert len({user.id for user in first}) == fake_data.NUM_USERS
 
@@ -43,25 +38,19 @@ async def test_create_fake_users_reuses_deterministic_identities(
         assert [user.id for user in second] == [user.id for user in first]
 
         count = await session.execute(
-            select(func.count())
-            .select_from(User)
-            .where(User.username.in_(expected_usernames))
+            select(func.count()).select_from(User).where(User.username.in_(expected_usernames))
         )
         assert count.scalar_one() == fake_data.NUM_USERS
 
 
 @pytest.mark.asyncio
-async def test_create_fake_articles_links_existing_tags(
-    get_async_session, monkeypatch
-):
+async def test_create_fake_articles_links_existing_tags(get_async_session, monkeypatch):
     monkeypatch.setattr(fake_data, "NUM_ARTICLES_PER_USER", (1, 1))
     async with get_async_session as session:
         await fake_data.create_fake_tags(session)
         existing_tags = await fake_data.create_fake_tags(session)
         users = await fake_data.create_fake_users(session)
-        articles = await fake_data.create_fake_articles(
-            session, users, existing_tags
-        )
+        articles = await fake_data.create_fake_articles(session, users, existing_tags)
         assert len(articles) == fake_data.NUM_USERS
 
         for article in articles:

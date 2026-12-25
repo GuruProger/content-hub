@@ -57,14 +57,10 @@ async def _create_article(
 
 
 @pytest.mark.asyncio
-async def test_writers_directory_counts_ordering_and_visibility(
-    async_client, get_async_session
-):
+async def test_writers_directory_counts_ordering_and_visibility(async_client, get_async_session):
     prefix = f"wr{uuid4().hex[:10]}"
     alpha_id, alpha_token = await _register(async_client, f"{prefix}a")
-    beta_id, beta_token = await _register(
-        async_client, f"{prefix}b", bio=f"Bio marker {prefix}"
-    )
+    beta_id, beta_token = await _register(async_client, f"{prefix}b", bio=f"Bio marker {prefix}")
     gamma_id, gamma_token = await _register(async_client, f"{prefix}c")
     delta_id, delta_token = await _register(async_client, f"{prefix}d")
     epsilon_id, epsilon_token = await _register(async_client, f"{prefix}e")
@@ -99,15 +95,11 @@ async def test_writers_directory_counts_ordering_and_visibility(
 
     async with get_async_session as session:
         await session.execute(
-            update(User)
-            .where(User.id == epsilon_id)
-            .values(status=AccountStatus.BANNED)
+            update(User).where(User.id == epsilon_id).values(status=AccountStatus.BANNED)
         )
         await session.commit()
 
-    first = await async_client.get(
-        USERS_URL, params={"q": prefix, "limit": 2, "offset": 0}
-    )
+    first = await async_client.get(USERS_URL, params={"q": prefix, "limit": 2, "offset": 0})
     assert first.status_code == 200, first.text
     body = first.json()
     assert body["total"] == 3
@@ -133,9 +125,7 @@ async def test_writers_directory_counts_ordering_and_visibility(
     assert "avatar" not in alpha
     assert not {"email", "is_admin", "status"} & set(alpha)
 
-    second = await async_client.get(
-        USERS_URL, params={"q": prefix, "limit": 2, "offset": 2}
-    )
+    second = await async_client.get(USERS_URL, params={"q": prefix, "limit": 2, "offset": 2})
     assert second.status_code == 200, second.text
     second_body = second.json()
     assert second_body["total"] == 3

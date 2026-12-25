@@ -72,9 +72,7 @@ async def _save(
 async def test_bookmark_create_duplicate_delete_and_saved_flags(async_client):
     author_id, author_token = await _create_user(async_client, "author")
     reader_id, reader_token = await _create_user(async_client, "reader")
-    article = await _create_article(
-        async_client, author_id, author_token, title="A story to save"
-    )
+    article = await _create_article(async_client, author_id, author_token, title="A story to save")
     article_id = article["id"]
 
     created = await _save(async_client, article_id, reader_id, reader_token)
@@ -116,15 +114,11 @@ async def test_bookmark_create_duplicate_delete_and_saved_flags(async_client):
     reader_suggested = await async_client.get(
         f"{ARTICLES_URL}suggested/", headers=_headers(reader_token)
     )
-    reader_items = {
-        item["id"]: item for item in reader_suggested.json()["items"]
-    }
+    reader_items = {item["id"]: item for item in reader_suggested.json()["items"]}
     assert reader_items[article_id]["is_saved"] is True
 
     anonymous_suggested = await async_client.get(f"{ARTICLES_URL}suggested/")
-    anonymous_items = {
-        item["id"]: item for item in anonymous_suggested.json()["items"]
-    }
+    anonymous_items = {item["id"]: item for item in anonymous_suggested.json()["items"]}
     assert anonymous_items[article_id]["is_saved"] is False
 
     author_list = await async_client.get(
@@ -167,9 +161,7 @@ async def test_bookmark_ownership_visibility_and_auth(async_client):
         title="Private draft",
         is_published=False,
     )
-    published = await _create_article(
-        async_client, author_id, author_token, title="Public story"
-    )
+    published = await _create_article(async_client, author_id, author_token, title="Public story")
 
     missing_auth = await async_client.post(
         BOOKMARKS_URL,
@@ -288,9 +280,7 @@ async def test_bookmark_list_order_pagination_and_visibility(async_client):
 
     hidden_list = await async_client.get(BOOKMARKS_URL, headers=_headers(reader_token))
     assert hidden_list.json()["total"] == 3
-    assert third["id"] not in [
-        item["id"] for item in hidden_list.json()["items"]
-    ]
+    assert third["id"] not in [item["id"] for item in hidden_list.json()["items"]]
 
     # Deleting a bookmark for an invisible article reports 404, not 500/204.
     hidden_delete = await async_client.delete(
@@ -311,9 +301,7 @@ async def test_bookmark_list_order_pagination_and_visibility(async_client):
 async def test_bookmark_removed_when_article_is_deleted(async_client):
     author_id, author_token = await _create_user(async_client, "deleter")
     reader_id, reader_token = await _create_user(async_client, "collector")
-    article = await _create_article(
-        async_client, author_id, author_token, title="Will vanish"
-    )
+    article = await _create_article(async_client, author_id, author_token, title="Will vanish")
     await _save(async_client, article["id"], reader_id, reader_token)
 
     before = await async_client.get(BOOKMARKS_URL, headers=_headers(reader_token))

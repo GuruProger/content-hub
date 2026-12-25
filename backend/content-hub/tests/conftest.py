@@ -33,16 +33,12 @@ def _initialize_database() -> None:
 
     db_config = settings.db
     test_url_configured = db_config.test_url_configured
-    test_url = (
-        str(test_url_configured) if test_url_configured is not None else None
-    )
+    test_url = str(test_url_configured) if test_url_configured is not None else None
     ensure_test_database_isolated(str(db_config.url), test_url)
     assert test_url is not None
 
     _engine = create_async_engine(url=test_url, poolclass=NullPool)
-    _async_session_maker = async_sessionmaker(
-        _engine, class_=AsyncSession, expire_on_commit=False
-    )
+    _async_session_maker = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
 
 
 def _require_session_maker() -> async_sessionmaker[AsyncSession]:
@@ -54,15 +50,11 @@ def _require_session_maker() -> async_sessionmaker[AsyncSession]:
 async def _truncate_all_tables(engine: AsyncEngine) -> None:
     from core.models.base import Base
 
-    table_names = ", ".join(
-        f'"{table.name}"' for table in Base.metadata.sorted_tables
-    )
+    table_names = ", ".join(f'"{table.name}"' for table in Base.metadata.sorted_tables)
     if not table_names:
         return
     async with engine.begin() as conn:
-        await conn.execute(
-            text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE")
-        )
+        await conn.execute(text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE"))
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -122,7 +114,5 @@ async def async_client(
     from main import app
 
     app.dependency_overrides[db_helper.session_getter] = override_get_async_session
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac

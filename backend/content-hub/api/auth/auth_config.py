@@ -43,12 +43,11 @@ def _get_user_id_from_payload(payload: dict[str, Any], detail: str) -> int:
             detail=detail,
         )
 
+
 class _BearerAuth(HTTPBearer):
     """Bearer auth that reports a uniform 403 for missing or non-Bearer headers."""
 
-    async def __call__(
-        self, request: HTTPConnection
-    ) -> HTTPAuthorizationCredentials | None:
+    async def __call__(self, request: HTTPConnection) -> HTTPAuthorizationCredentials | None:
         authorization = request.headers.get("Authorization")
         scheme, credentials = get_authorization_scheme_param(authorization)
         if not (authorization and scheme and credentials):
@@ -65,9 +64,7 @@ class _BearerAuth(HTTPBearer):
                     detail="Not authenticated",
                 )
             return None
-        return HTTPAuthorizationCredentials(
-            scheme=scheme, credentials=credentials
-        )
+        return HTTPAuthorizationCredentials(scheme=scheme, credentials=credentials)
 
 
 security = _BearerAuth(auto_error=True)
@@ -102,9 +99,7 @@ async def get_disabled_auth_user(
     A persisted ``dev`` row is returned only when ACTIVE; non-ACTIVE rows are
     never reactivated automatically and produce a 403 response.
     """
-    result = await session.execute(
-        select(User).where(User.username == DEV_USER_USERNAME)
-    )
+    result = await session.execute(select(User).where(User.username == DEV_USER_USERNAME))
     user = result.scalar_one_or_none()
     if user is not None:
         return _require_active_dev_user(user)
@@ -112,9 +107,7 @@ async def get_disabled_auth_user(
     user = User(
         username=DEV_USER_USERNAME,
         email=DEV_USER_EMAIL,
-        password=await run_in_threadpool(
-            auth_utils.hash_password, token_urlsafe(32)
-        ),
+        password=await run_in_threadpool(auth_utils.hash_password, token_urlsafe(32)),
         status=AccountStatus.ACTIVE,
     )
     session.add(user)
@@ -122,9 +115,7 @@ async def get_disabled_auth_user(
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        result = await session.execute(
-            select(User).where(User.username == DEV_USER_USERNAME)
-        )
+        result = await session.execute(select(User).where(User.username == DEV_USER_USERNAME))
         user = result.scalar_one_or_none()
         if user is None:
             raise
@@ -187,9 +178,7 @@ async def _decode_access_payload(token: str) -> dict:
     return payload
 
 
-async def get_token_payload(
-    credentials: HTTPAuthorizationCredentials = Depends(security)
-) -> dict:
+async def get_token_payload(credentials: HTTPAuthorizationCredentials = Depends(security)) -> dict:
     return await _decode_access_payload(credentials.credentials)
 
 
@@ -331,7 +320,7 @@ def create_token_pair(user: User) -> Token:
 @router.post("/login/", response_model=Token)
 async def auth_user_jwt(
     form_data: OAuth2PasswordRequestForm = Depends(),
-    session: AsyncSession = Depends(session_getter)
+    session: AsyncSession = Depends(session_getter),
 ) -> Token:
     try:
         user_login = UserLoginInput(
@@ -387,9 +376,7 @@ async def logout_endpoint(
 ) -> None:
     """Revoke all currently issued access and refresh tokens for the user."""
     await session.execute(
-        update(User)
-        .where(User.id == current_user.id)
-        .values(token_version=User.token_version + 1)
+        update(User).where(User.id == current_user.id).values(token_version=User.token_version + 1)
     )
     await session.commit()
     return None
@@ -419,9 +406,7 @@ async def register_user(
     session: AsyncSession = Depends(session_getter),
 ) -> Token:
     try:
-        hashed_password = await run_in_threadpool(
-            auth_utils.hash_password, user_data.password
-        )
+        hashed_password = await run_in_threadpool(auth_utils.hash_password, user_data.password)
         new_user = User(
             username=user_data.username.lower(),
             email=user_data.email.lower(),

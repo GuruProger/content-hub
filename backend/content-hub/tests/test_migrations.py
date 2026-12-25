@@ -252,12 +252,9 @@ async def _fetch_index_defs(database: MigrationDatabase) -> dict[str, str]:
     connection = await asyncpg.connect(**database.connect_kwargs())
     try:
         rows = await connection.fetch(
-            "SELECT indexname, indexdef FROM pg_indexes "
-            "WHERE schemaname = 'public'"
+            "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public'"
         )
-        return {
-            str(row["indexname"]): str(row["indexdef"]) for row in rows
-        }
+        return {str(row["indexname"]): str(row["indexdef"]) for row in rows}
     finally:
         await connection.close()
 
@@ -399,9 +396,7 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
     _run_alembic(migration_database, "downgrade", PREVIOUS_HEAD_REVISION)
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert (
-        EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES
-    ).isdisjoint(indexes)
+    assert (EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES).isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert set(delete_rules) == EXPECTED_CASCADING_FKS
@@ -442,9 +437,7 @@ def test_downgrade_past_head_restores_status_default_and_reaches_base(
 
     _run_alembic(migration_database, "downgrade", PREVIOUS_HEAD_REVISION)
 
-    defaults = asyncio.run(
-        _fetch_column_defaults(migration_database, "user", ("status",))
-    )
+    defaults = asyncio.run(_fetch_column_defaults(migration_database, "user", ("status",)))
     assert defaults == {"status": "'ACTIVE'::account_status"}
 
     status = asyncio.run(
@@ -487,7 +480,6 @@ def test_utc_timestamp_defaults_and_downgrade(migration_database):
             _fetch_column_defaults(migration_database, table_name, column_names)
         )
         assert all(defaults[name] == "now()" for name in column_names)
-
 
 
 def test_bookmark_migration_creates_and_drops_table(migration_database):
@@ -541,7 +533,6 @@ async def test_model_defaults_are_utc_and_naive(get_async_session):
     assert article.updated_at.tzinfo is None
     assert before <= article.updated_at <= after
     await get_async_session.rollback()
-
 
 
 def _run_migrate(

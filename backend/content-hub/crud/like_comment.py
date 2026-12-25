@@ -27,14 +27,14 @@ def _apply_like_comment_ordering(query, sort_by: str, order: str):
         LikeComment.user_id.asc(),
     )
 
+
 class LikeCommentManager:
     def __init__(self, db_session: AsyncSession):
         self.db_session = db_session
 
     async def get_like(self, comment_id: int, user_id: int) -> LikeComment | None:
         query = select(LikeComment).filter(
-            LikeComment.comment_id == comment_id,
-            LikeComment.user_id == user_id
+            LikeComment.comment_id == comment_id, LikeComment.user_id == user_id
         )
         result = await self.db_session.execute(query)
         return result.scalar()
@@ -97,9 +97,7 @@ class LikeCommentManager:
     ) -> tuple[list[LikeComment], int]:
         base = select(LikeComment).filter(LikeComment.comment_id == comment_id)
         total = (
-            await self.db_session.execute(
-                select(func.count()).select_from(base.subquery())
-            )
+            await self.db_session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
         query = _apply_like_comment_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)
@@ -125,9 +123,7 @@ class LikeCommentManager:
             )
         )
         total = (
-            await self.db_session.execute(
-                select(func.count()).select_from(base.subquery())
-            )
+            await self.db_session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
         query = _apply_like_comment_ordering(base, sort_by, order).limit(limit).offset(offset)
         result = await self.db_session.execute(query)

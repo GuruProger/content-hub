@@ -105,9 +105,9 @@ async def test_register_duplicate(async_client):
     response1 = await async_client.post("/jwt/register/", json=payload)
     assert response1.status_code == 201, f"First registration failed: {response1.text}"
     response2 = await async_client.post("/jwt/register/", json=payload)
-    assert (
-        response2.status_code == 409
-    ), f"Duplicate registration did not produce expected error: {response2.text}"
+    assert response2.status_code == 409, (
+        f"Duplicate registration did not produce expected error: {response2.text}"
+    )
     resp_data = response2.json()
     assert resp_data["detail"] == "Username or email already exists."
 
@@ -119,9 +119,7 @@ async def test_register_missing_field(async_client):
         "password": "my_secure_password",
     }
     response = await async_client.post("/jwt/register/", json=payload)
-    assert (
-        response.status_code == 422
-    ), f"Validation error was not triggered: {response.text}"
+    assert response.status_code == 422, f"Validation error was not triggered: {response.text}"
 
 
 @pytest.mark.asyncio
@@ -286,9 +284,7 @@ async def test_expired_access_token_is_rejected(async_client, setup_test_user):
 
 
 @pytest.mark.asyncio
-async def test_expired_and_untyped_refresh_tokens_are_rejected(
-    async_client, setup_test_user
-):
+async def test_expired_and_untyped_refresh_tokens_are_rejected(async_client, setup_test_user):
     from datetime import timedelta
 
     from api.auth.auth_utils import encode_jwt
@@ -301,9 +297,7 @@ async def test_expired_and_untyped_refresh_tokens_are_rejected(
         expire_timedelta=timedelta(seconds=-1),
         token_type="refresh",
     )
-    expired_response = await async_client.post(
-        "/jwt/refresh/", json={"refresh_token": expired}
-    )
+    expired_response = await async_client.post("/jwt/refresh/", json={"refresh_token": expired})
     assert expired_response.status_code == 401
     assert expired_response.json()["detail"] == "Invalid refresh token"
 
@@ -315,9 +309,7 @@ async def test_expired_and_untyped_refresh_tokens_are_rejected(
         expire_timedelta=timedelta(days=1),
         token_type=None,
     )
-    untyped_response = await async_client.post(
-        "/jwt/refresh/", json={"refresh_token": untyped}
-    )
+    untyped_response = await async_client.post("/jwt/refresh/", json={"refresh_token": untyped})
     assert untyped_response.status_code == 401
     assert untyped_response.json()["detail"] == "Invalid refresh token"
 
@@ -387,9 +379,7 @@ async def test_disabled_auth_uses_persisted_dev_user(monkeypatch, prepare_databa
     monkeypatch.setattr(settings, "disable_auth", True)
     monkeypatch.setattr(settings, "app_env", "test")
     custom_app = create_app()
-    custom_app.dependency_overrides[db_helper.session_getter] = (
-        override_get_async_session
-    )
+    custom_app.dependency_overrides[db_helper.session_getter] = override_get_async_session
     async with AsyncClient(
         transport=ASGITransport(app=custom_app), base_url="http://test"
     ) as client:
@@ -522,9 +512,7 @@ async def test_token_version_mismatch_is_rejected(
 
 
 @pytest.mark.asyncio
-async def test_logout_revokes_access_and_refresh_tokens(
-    async_client, setup_test_user
-):
+async def test_logout_revokes_access_and_refresh_tokens(async_client, setup_test_user):
     login_response = await async_client.post(
         "/jwt/login/",
         data={"username": setup_test_user.username, "password": "test_password"},
@@ -564,9 +552,7 @@ async def test_logout_revokes_access_and_refresh_tokens(
 
 
 @pytest.mark.asyncio
-async def test_password_change_revokes_existing_tokens(
-    async_client, setup_test_user
-):
+async def test_password_change_revokes_existing_tokens(async_client, setup_test_user):
     login_response = await async_client.post(
         "/jwt/login/",
         data={"username": setup_test_user.username, "password": "test_password"},
@@ -609,9 +595,7 @@ async def test_password_change_revokes_existing_tokens(
 
 
 @pytest.mark.asyncio
-async def test_login_unknown_user_performs_dummy_password_check(
-    async_client, monkeypatch
-):
+async def test_login_unknown_user_performs_dummy_password_check(async_client, monkeypatch):
     from api.auth import auth_config
 
     calls = []
@@ -646,9 +630,7 @@ async def test_login_unknown_user_performs_dummy_password_check(
         {"Authorization": "Bearer"},
     ],
 )
-async def test_protected_endpoint_rejects_missing_or_non_bearer_auth(
-    async_client, headers
-):
+async def test_protected_endpoint_rejects_missing_or_non_bearer_auth(async_client, headers):
     response = await async_client.get("/jwt/users/me/", headers=headers)
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "Not authenticated"
@@ -700,9 +682,7 @@ def _encode_raw_jwt(payload: dict[str, Any]) -> str:
 
 
 @pytest.mark.asyncio
-async def test_access_token_missing_iat_or_exp_returns_401(
-    async_client, setup_test_user
-):
+async def test_access_token_missing_iat_or_exp_returns_401(async_client, setup_test_user):
     from datetime import datetime, timedelta, timezone
 
     base_payload: dict[str, Any] = {
@@ -727,9 +707,7 @@ async def test_access_token_missing_iat_or_exp_returns_401(
 
 
 @pytest.mark.asyncio
-async def test_refresh_token_missing_iat_or_exp_returns_401(
-    async_client, setup_test_user
-):
+async def test_refresh_token_missing_iat_or_exp_returns_401(async_client, setup_test_user):
     from datetime import datetime, timedelta, timezone
 
     now = datetime.now(timezone.utc)
@@ -743,16 +721,12 @@ async def test_refresh_token_missing_iat_or_exp_returns_401(
 
     for payload in (missing_iat, missing_exp):
         token = _encode_raw_jwt(payload)
-        response = await async_client.post(
-            "/jwt/refresh/", json={"refresh_token": token}
-        )
+        response = await async_client.post("/jwt/refresh/", json={"refresh_token": token})
         assert response.status_code == 401, response.text
         assert response.json()["detail"] == "Invalid refresh token"
 
 
-def test_missing_jwt_private_key_settings_path_raises_runtime_error(
-    monkeypatch, tmp_path
-):
+def test_missing_jwt_private_key_settings_path_raises_runtime_error(monkeypatch, tmp_path):
     from api.auth import auth_utils
     from core.config import settings
 
@@ -767,9 +741,7 @@ def test_missing_jwt_private_key_settings_path_raises_runtime_error(
         auth_utils._get_private_key.cache_clear()
 
 
-def test_missing_jwt_public_key_settings_path_raises_runtime_error(
-    monkeypatch, tmp_path
-):
+def test_missing_jwt_public_key_settings_path_raises_runtime_error(monkeypatch, tmp_path):
     from api.auth import auth_utils
     from core.config import settings
 
@@ -806,12 +778,8 @@ def test_jwt_key_paths_resolve_relative_to_backend_root(monkeypatch):
     )
     assert auth_utils.BACKEND_DIR == Path(__file__).resolve().parent.parent
 
-    monkeypatch.setattr(
-        settings.auth_jwt, "private_key_path", Path("~/jwt-private.pem")
-    )
-    assert auth_utils._get_private_key_path() == (
-        Path.home() / "jwt-private.pem"
-    )
+    monkeypatch.setattr(settings.auth_jwt, "private_key_path", Path("~/jwt-private.pem"))
+    assert auth_utils._get_private_key_path() == (Path.home() / "jwt-private.pem")
 
 
 def test_auth_utils_import_validates_jwt_keys(tmp_path):
@@ -842,9 +810,7 @@ def test_auth_utils_import_validates_jwt_keys(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_bcrypt_operations_run_in_threadpool(
-    async_client, setup_test_user, monkeypatch
-):
+async def test_bcrypt_operations_run_in_threadpool(async_client, setup_test_user, monkeypatch):
     from api.auth import auth_config
 
     calls: list[str] = []
@@ -878,9 +844,7 @@ async def test_bcrypt_operations_run_in_threadpool(
 
 
 @pytest.mark.asyncio
-async def test_disabled_auth_fails_closed_for_inactive_dev_user(
-    monkeypatch, get_async_session
-):
+async def test_disabled_auth_fails_closed_for_inactive_dev_user(monkeypatch, get_async_session):
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy import select
 
@@ -894,9 +858,7 @@ async def test_disabled_auth_fails_closed_for_inactive_dev_user(
     dev_id: int | None = None
     original_status: AccountStatus | None = None
     async with get_async_session as session:
-        result = await session.execute(
-            select(User).where(User.username == "dev")
-        )
+        result = await session.execute(select(User).where(User.username == "dev"))
         dev_user = result.scalar_one_or_none()
         if dev_user is None:
             dev_user = User(
@@ -917,19 +879,14 @@ async def test_disabled_auth_fails_closed_for_inactive_dev_user(
     monkeypatch.setattr(settings, "disable_auth", True)
     monkeypatch.setattr(settings, "app_env", "test")
     custom_app = create_app()
-    custom_app.dependency_overrides[db_helper.session_getter] = (
-        override_get_async_session
-    )
+    custom_app.dependency_overrides[db_helper.session_getter] = override_get_async_session
     try:
         async with AsyncClient(
             transport=ASGITransport(app=custom_app), base_url="http://test"
         ) as client:
             response = await client.get("/jwt/users/me/")
             assert response.status_code == 403, response.text
-            assert (
-                response.json()["detail"]
-                == "Disabled-auth dev user is not active"
-            )
+            assert response.json()["detail"] == "Disabled-auth dev user is not active"
         async with get_async_session as session:
             stored = await session.get(User, dev_id)
             assert stored is not None
@@ -943,4 +900,3 @@ async def test_disabled_auth_fails_closed_for_inactive_dev_user(
                 else:
                     stored.status = original_status
                 await session.commit()
-

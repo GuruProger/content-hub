@@ -38,11 +38,7 @@ def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSch
 
 
 def _escape_like(value: str) -> str:
-    return (
-        value.replace("\\", "\\\\")
-        .replace("%", "\\%")
-        .replace("_", "\\_")
-    )
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 async def get_writers_page(
@@ -112,9 +108,7 @@ async def get_writers_page(
 async def get_active_user_ids(session: AsyncSession) -> list[int]:
     """Return ids of active users for the public sitemap, ordered by id."""
     result = await session.execute(
-        select(User.id)
-        .where(User.status == AccountStatus.ACTIVE)
-        .order_by(User.id.asc())
+        select(User.id).where(User.status == AccountStatus.ACTIVE).order_by(User.id.asc())
     )
     return list(result.scalars().all())
 
@@ -187,9 +181,7 @@ async def update_user(
             )
 
     if update_data.get("password"):
-        update_data["password"] = await run_in_threadpool(
-            hash_password, update_data["password"]
-        )
+        update_data["password"] = await run_in_threadpool(hash_password, update_data["password"])
         password_changed = True
 
     if processed_avatar is not None:
@@ -201,9 +193,7 @@ async def update_user(
 
     if password_changed:
         await session.execute(
-            update(User)
-            .where(User.id == user.id)
-            .values(token_version=User.token_version + 1)
+            update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
         )
 
     await session.commit()
@@ -306,9 +296,7 @@ async def update_user_status(
     user.status = new_status
     if new_status != previous_status:
         await session.execute(
-            update(User)
-            .where(User.id == user.id)
-            .values(token_version=User.token_version + 1)
+            update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
         )
     await session.commit()
     await session.refresh(user)

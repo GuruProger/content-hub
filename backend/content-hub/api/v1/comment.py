@@ -164,9 +164,7 @@ async def update_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if not existing_comment or not await is_comment_visible(
-        db, comment_id, current_user.id
-    ):
+    if not existing_comment or not await is_comment_visible(db, comment_id, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
@@ -177,9 +175,7 @@ async def update_comment_endpoint(
             detail="No access.",
         )
     _validate_comment_content(comment_update.content)
-    updated_comment = await manager.update_comment(
-        comment_id, comment_update.content
-    )
+    updated_comment = await manager.update_comment(comment_id, comment_update.content)
     await _attach_comment_metadata(db, [updated_comment], current_user.id)
     return updated_comment
 
@@ -192,9 +188,7 @@ async def delete_comment_endpoint(
 ):
     manager = CommentManager(db)
     existing_comment = await manager.get_comment(comment_id)
-    if not existing_comment or not await is_comment_visible(
-        db, comment_id, current_user.id
-    ):
+    if not existing_comment or not await is_comment_visible(db, comment_id, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",

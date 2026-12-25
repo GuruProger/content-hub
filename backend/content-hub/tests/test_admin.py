@@ -83,15 +83,9 @@ async def normal_user(get_async_session: AsyncSession):
 
 
 @pytest.mark.asyncio
-async def test_admin_can_ban_and_unban_user(
-    async_client, admin_user, normal_user
-):
-    admin_tokens = await _login(
-        async_client, admin_user.username, "admin_password"
-    )
-    user_tokens = await _login(
-        async_client, normal_user.username, "test_password"
-    )
+async def test_admin_can_ban_and_unban_user(async_client, admin_user, normal_user):
+    admin_tokens = await _login(async_client, admin_user.username, "admin_password")
+    user_tokens = await _login(async_client, normal_user.username, "test_password")
     headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
     ban_response = await async_client.patch(
@@ -163,9 +157,7 @@ async def test_admin_can_ban_and_unban_user(
 
 
 @pytest.mark.asyncio
-async def test_admin_status_endpoint_authorization(
-    async_client, admin_user, normal_user
-):
+async def test_admin_status_endpoint_authorization(async_client, admin_user, normal_user):
     url = f"/api/v1/users/{normal_user.id}/status"
 
     anonymous = await async_client.patch(url, json={"status": "banned"})
@@ -179,9 +171,7 @@ async def test_admin_status_endpoint_authorization(
     assert invalid.status_code == 401
     assert invalid.json()["detail"] == "Invalid token"
 
-    user_tokens = await _login(
-        async_client, normal_user.username, "test_password"
-    )
+    user_tokens = await _login(async_client, normal_user.username, "test_password")
     non_admin = await async_client.patch(
         url,
         json={"status": "banned"},
@@ -195,9 +185,7 @@ async def test_admin_status_endpoint_authorization(
 async def test_admin_status_validation_and_target_errors(
     async_client, admin_user, get_async_session: AsyncSession
 ):
-    admin_tokens = await _login(
-        async_client, admin_user.username, "admin_password"
-    )
+    admin_tokens = await _login(async_client, admin_user.username, "admin_password")
     headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
     missing = await async_client.patch(
@@ -260,9 +248,7 @@ async def test_admin_status_endpoint_error_details(
         prefix="inactive",
         status=AccountStatus.BANNED,
     )
-    inactive_token = encode_jwt(
-        {"sub": str(banned_user.id), "ver": banned_user.token_version}
-    )
+    inactive_token = encode_jwt({"sub": str(banned_user.id), "ver": banned_user.token_version})
     inactive = await async_client.patch(
         url,
         json=body,
@@ -280,9 +266,7 @@ async def test_admin_status_endpoint_error_details(
     assert ghost.status_code == 401, ghost.text
     assert ghost.json()["detail"] == "Invalid token"
 
-    user_tokens = await _login(
-        async_client, normal_user.username, "test_password"
-    )
+    user_tokens = await _login(async_client, normal_user.username, "test_password")
     non_admin = await async_client.patch(
         url,
         json=body,
@@ -291,9 +275,7 @@ async def test_admin_status_endpoint_error_details(
     assert non_admin.status_code == 403, non_admin.text
     assert non_admin.json()["detail"] == "Admin access required"
 
-    admin_tokens = await _login(
-        async_client, admin_user.username, "admin_password"
-    )
+    admin_tokens = await _login(async_client, admin_user.username, "admin_password")
     admin_headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
     missing = await async_client.patch(
@@ -323,10 +305,7 @@ async def test_admin_status_endpoint_error_details(
         headers=admin_headers,
     )
     assert deleted_target.status_code == 409, deleted_target.text
-    assert (
-        deleted_target.json()["detail"]
-        == "Cannot change status of deleted user"
-    )
+    assert deleted_target.json()["detail"] == "Cannot change status of deleted user"
 
 
 @pytest.mark.asyncio
@@ -339,9 +318,7 @@ async def test_admin_can_ban_other_admin_while_remaining_admin_stays_active(
         password="target_admin_password",
         is_admin=True,
     )
-    admin_tokens = await _login(
-        async_client, admin_user.username, "admin_password"
-    )
+    admin_tokens = await _login(async_client, admin_user.username, "admin_password")
     headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
 
     response = await async_client.patch(
@@ -374,9 +351,7 @@ async def test_mutual_admin_ban_cannot_remove_the_last_active_administrator(
 
     async with get_async_session as session:
         await session.execute(
-            update(User)
-            .where(User.id == banned_actor.id)
-            .values(status=AccountStatus.BANNED)
+            update(User).where(User.id == banned_actor.id).values(status=AccountStatus.BANNED)
         )
         other_admin_result = await session.execute(
             select(User.id).where(
@@ -408,10 +383,7 @@ async def test_mutual_admin_ban_cannot_remove_the_last_active_administrator(
                     actor_id=banned_actor.id,
                 )
             assert exc_info.value.status_code == 409
-            assert (
-                exc_info.value.detail
-                == "Cannot remove the last active administrator"
-            )
+            assert exc_info.value.detail == "Cannot remove the last active administrator"
             await session.rollback()
 
         async with get_async_session as session:
@@ -599,9 +571,7 @@ def test_resolve_password_rejects_empty_env(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_admin_cli_reads_password_from_env_and_stdin(
-    monkeypatch, capsys
-):
+async def test_admin_cli_reads_password_from_env_and_stdin(monkeypatch, capsys):
     recorded: list[tuple[str, str, str]] = []
 
     async def fake_create_admin(username, email, password):
@@ -611,9 +581,7 @@ async def test_admin_cli_reads_password_from_env_and_stdin(
     monkeypatch.setattr(create_admin_module, "create_admin", fake_create_admin)
     monkeypatch.setenv("ADMIN_PASSWORD", "env_password_123")
 
-    exit_code = await admin_main(
-        ["--username", "admin", "--email", "admin@example.com"]
-    )
+    exit_code = await admin_main(["--username", "admin", "--email", "admin@example.com"])
     assert exit_code == 0
     assert recorded[-1] == (
         "admin",
@@ -647,14 +615,10 @@ async def test_admin_cli_reads_password_from_env_and_stdin(
 @pytest.mark.asyncio
 async def test_admin_cli_reports_missing_password(monkeypatch, capsys):
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
-    monkeypatch.setattr(
-        create_admin_module, "Settings", lambda: _resolve_settings()
-    )
+    monkeypatch.setattr(create_admin_module, "Settings", lambda: _resolve_settings())
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))
 
-    exit_code = await admin_main(
-        ["--username", "admin", "--email", "admin@example.com"]
-    )
+    exit_code = await admin_main(["--username", "admin", "--email", "admin@example.com"])
     assert exit_code == 1
     captured = capsys.readouterr()
     assert "Password is required" in captured.err

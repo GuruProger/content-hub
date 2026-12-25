@@ -42,9 +42,7 @@ async def create_article_endpoint(
         session=session,
         article_create=article_create,
     )
-    stats = await articles_crud.get_article_stats(
-        session, [article.id], viewer_id=current_user.id
-    )
+    stats = await articles_crud.get_article_stats(session, [article.id], viewer_id=current_user.id)
     return articles_crud.build_article_read(
         article, stats.get(article.id, articles_crud.ArticleStats())
     )
@@ -56,15 +54,9 @@ async def create_article_endpoint(
     response_model_exclude_none=True,
 )
 async def get_suggested_articles_endpoint(
-    limit: int = Query(
-        description="Maximum number of articles", default=20, ge=1, le=100
-    ),
-    offset: int = Query(
-        description="Pagination offset", default=0, ge=0, le=1_000_000
-    ),
-    sort_by: ArticleSortBy = Query(
-        description="Sort field", default="created_at"
-    ),
+    limit: int = Query(description="Maximum number of articles", default=20, ge=1, le=100),
+    offset: int = Query(description="Pagination offset", default=0, ge=0, le=1_000_000),
+    sort_by: ArticleSortBy = Query(description="Sort field", default="created_at"),
     order: SortOrder = Query(description="Sort order", default="desc"),
     tags: List[str] = Query(default=None, description="Filter by tag names"),
     q: Optional[str] = Query(
@@ -79,9 +71,7 @@ async def get_suggested_articles_endpoint(
     ),
     end_date: Optional[str] = Query(
         default=None,
-        description=(
-            "Filter articles created on or before this date (format: yyyy-mm-dd)"
-        ),
+        description=("Filter articles created on or before this date (format: yyyy-mm-dd)"),
         example=date.today().isoformat(),
     ),
     user_id: Optional[int] = Query(
@@ -107,8 +97,7 @@ async def get_suggested_articles_endpoint(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=(
-                    "Query parameter tags accepts at most "
-                    f"{settings.article.max_tags} values"
+                    f"Query parameter tags accepts at most {settings.article.max_tags} values"
                 ),
             )
         normalized_tags = []
@@ -128,8 +117,7 @@ async def get_suggested_articles_endpoint(
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=(
-                        "Query parameter tags values must be at most "
-                        f"{TAG_MAX_LENGTH} characters"
+                        f"Query parameter tags values must be at most {TAG_MAX_LENGTH} characters"
                     ),
                 )
             if tag_name not in normalized_tags:
@@ -158,10 +146,7 @@ async def get_suggested_articles_endpoint(
         if parsed_end_date.date() == date.max:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=(
-                    "end_date is out of range; the latest supported date is "
-                    "9999-12-30"
-                ),
+                detail=("end_date is out of range; the latest supported date is 9999-12-30"),
             )
 
     search = q.strip() if q and q.strip() else None
@@ -191,9 +176,7 @@ async def get_suggested_articles_endpoint(
         )
         for article in articles
     ]
-    return Page[ArticlePreviewSchema](
-        items=items, total=total, limit=limit, offset=offset
-    )
+    return Page[ArticlePreviewSchema](items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get(
@@ -247,9 +230,7 @@ async def get_user_articles_endpoint(
         )
         for article in articles
     ]
-    return Page[ArticlePreviewSchema](
-        items=items, total=total, limit=limit, offset=offset
-    )
+    return Page[ArticlePreviewSchema](items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get(
@@ -294,9 +275,7 @@ async def get_related_articles_endpoint(
         )
         for related_article in articles
     ]
-    return Page[ArticlePreviewSchema](
-        items=items, total=total, limit=limit, offset=0
-    )
+    return Page[ArticlePreviewSchema](items=items, total=total, limit=limit, offset=0)
 
 
 @router.get("/{article_id:int}", response_model=ArticleReadSchema)
@@ -349,9 +328,7 @@ async def update_article_endpoint(
         article_id=article_id,
         article_update=article_update,
     )
-    stats = await articles_crud.get_article_stats(
-        session, [article.id], viewer_id=current_user.id
-    )
+    stats = await articles_crud.get_article_stats(session, [article.id], viewer_id=current_user.id)
     return articles_crud.build_article_read(
         article, stats.get(article.id, articles_crud.ArticleStats())
     )

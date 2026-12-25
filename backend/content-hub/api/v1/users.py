@@ -101,19 +101,13 @@ async def update_user_endpoint(
     ),
     avatar: UploadFile | None = None,
     current_password: str | None = Form(None),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ) -> UserPublicSchema:
     if current_user.id != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access.")
     user = await users_crud.get_user(session=session, user_id=user_id)
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access for editing"
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access for editing")
     try:
         user_update = UserUpdateSchema(
             username=username,
@@ -122,9 +116,7 @@ async def update_user_endpoint(
             password=password,
         )
     except ValidationError as exc:
-        raise RequestValidationError(
-            exc.errors(include_input=False, include_url=False)
-        ) from exc
+        raise RequestValidationError(exc.errors(include_input=False, include_url=False)) from exc
 
     updated_user = await users_crud.update_user(
         session=session,
@@ -140,13 +132,10 @@ async def update_user_endpoint(
 async def delete_user_endpoint(
     user_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
-    current_user: User = Depends(get_current_auth_user_for_delete)
+    current_user: User = Depends(get_current_auth_user_for_delete),
 ) -> None:
     if current_user.id != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access.")
     await users_crud.delete_user(
         session=session,
         user_id=user_id,

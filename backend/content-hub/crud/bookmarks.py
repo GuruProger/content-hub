@@ -89,9 +89,7 @@ async def list_bookmarked_articles(
         .join(Bookmark, Bookmark.article_id == Article.id)
         .where(Bookmark.user_id == user_id, visible)
     )
-    total = (
-        await session.execute(select(func.count()).select_from(base.subquery()))
-    ).scalar_one()
+    total = (await session.execute(select(func.count()).select_from(base.subquery()))).scalar_one()
 
     query = (
         select(Article)

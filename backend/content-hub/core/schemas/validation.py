@@ -53,9 +53,7 @@ def sanitize_xml_text(value: str) -> str:
 def validate_xml_text(value: str, field_name: str = "Text") -> str:
     """Reject XML-invalid characters in text (raises ``ValueError``)."""
     if contains_invalid_xml_char(value):
-        raise ValueError(
-            f"{field_name} contains characters that are invalid in XML"
-        )
+        raise ValueError(f"{field_name} contains characters that are invalid in XML")
     return value
 
 
@@ -69,28 +67,24 @@ def validate_no_nul(value: str, field_name: str = "Value") -> str:
     if contains_nul_byte(value):
         raise ValueError(f"{field_name} must not contain NUL bytes")
     return value
+
+
 RESERVED_USERNAMES = frozenset({"dev"})
 RESERVED_USERNAME_PREFIXES = ("deleted_",)
 
 
 def _normalize_username(value: str) -> str:
     if not USERNAME_PATTERN.fullmatch(value):
-        raise ValueError(
-            "Username may only contain letters, digits, '_', '.', '-'"
-        )
+        raise ValueError("Username may only contain letters, digits, '_', '.', '-'")
     normalized = value.lower()
-    if normalized in RESERVED_USERNAMES or normalized.startswith(
-        RESERVED_USERNAME_PREFIXES
-    ):
+    if normalized in RESERVED_USERNAMES or normalized.startswith(RESERVED_USERNAME_PREFIXES):
         raise ValueError("Username is reserved")
     return normalized
 
 
 def _validate_password_bytes(value: str) -> str:
     if len(value.encode("utf-8")) > PASSWORD_MAX_BYTES:
-        raise ValueError(
-            f"Password must not exceed {PASSWORD_MAX_BYTES} UTF-8 bytes"
-        )
+        raise ValueError(f"Password must not exceed {PASSWORD_MAX_BYTES} UTF-8 bytes")
     return value
 
 

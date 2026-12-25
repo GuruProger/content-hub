@@ -13,7 +13,6 @@ if TYPE_CHECKING:
 
 
 class Comment(Base, TimestampMixin):
-
     __table_args__ = (
         Index("ix_comment_article_id_created_at", "article_id", "created_at"),
         Index("ix_comment_user_id_created_at", "user_id", "created_at"),
@@ -24,9 +23,7 @@ class Comment(Base, TimestampMixin):
     article_id: Mapped[int] = mapped_column(
         ForeignKey("article.id", ondelete="CASCADE"), nullable=False
     )
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("user.id", ondelete="CASCADE"), nullable=False
-    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
 
     article: Mapped["Article"] = relationship("Article", back_populates="comments")
     user: Mapped["User"] = relationship("User", back_populates="comments")

@@ -91,9 +91,7 @@ def _parse_declared_keys(text: str) -> set[str]:
 def test_env_example_exists_and_declares_expected_keys():
     declared_keys = _parse_declared_keys(_read(ENV_EXAMPLE_PATH))
     missing = sorted(set(EXPECTED_ENV_VARS) - declared_keys)
-    assert not missing, (
-        f"{ENV_EXAMPLE_PATH.relative_to(REPO_ROOT)} does not declare: {missing}"
-    )
+    assert not missing, f"{ENV_EXAMPLE_PATH.relative_to(REPO_ROOT)} does not declare: {missing}"
 
 
 @pytest.mark.parametrize("variable", EXPECTED_ENV_VARS)
@@ -111,9 +109,7 @@ def test_env_example_and_docs_cover_all_settings_fields():
     from core.config import Settings
 
     expected = {
-        name.upper()
-        for name in Settings.model_fields
-        if name not in NESTED_SETTINGS_FIELDS
+        name.upper() for name in Settings.model_fields if name not in NESTED_SETTINGS_FIELDS
     }
     expected.add("ADMIN_PASSWORD")
 
@@ -126,13 +122,10 @@ def test_env_example_and_docs_cover_all_settings_fields():
 
     docs = _read(API_DOCS_PATH)
     missing_docs = sorted(
-        variable
-        for variable in expected
-        if re.search(rf"\b{re.escape(variable)}\b", docs) is None
+        variable for variable in expected if re.search(rf"\b{re.escape(variable)}\b", docs) is None
     )
     assert not missing_docs, (
-        f"{API_DOCS_PATH.relative_to(REPO_ROOT)} does not mention Settings "
-        f"fields: {missing_docs}"
+        f"{API_DOCS_PATH.relative_to(REPO_ROOT)} does not mention Settings fields: {missing_docs}"
     )
 
 

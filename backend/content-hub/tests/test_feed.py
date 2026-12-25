@@ -133,9 +133,7 @@ async def test_feed_lists_published_articles_newest_first_and_excludes_drafts(
     assert draft_link not in links
     assert links.index(second_link) < links.index(first_link)
 
-    items_by_link = {
-        item.findtext("link"): item for item in channel.findall("item")
-    }
+    items_by_link = {item.findtext("link"): item for item in channel.findall("item")}
     our_item = items_by_link[second_link]
     assert our_item.findtext("title") == f"Feed two {suffix}"
     guid = our_item.find("guid")
@@ -144,9 +142,7 @@ async def test_feed_lists_published_articles_newest_first_and_excludes_drafts(
     assert guid.attrib.get("isPermaLink") == "true"
     pub_date = our_item.findtext("pubDate")
     assert pub_date is not None
-    published_at = datetime.fromisoformat(second["created_at"]).replace(
-        tzinfo=timezone.utc
-    )
+    published_at = datetime.fromisoformat(second["created_at"]).replace(tzinfo=timezone.utc)
     parsed_date = parsedate_to_datetime(pub_date)
     assert abs((parsed_date - published_at).total_seconds()) < 1
     assert our_item.findtext(f"{DC_NS}creator")
@@ -159,9 +155,7 @@ async def test_feed_lists_published_articles_newest_first_and_excludes_drafts(
     assert suffix in description
 
     # Feed is public: even the author's token never exposes drafts.
-    with_auth = await async_client.get(
-        FEED_URL, headers={"Authorization": f"Bearer {token}"}
-    )
+    with_auth = await async_client.get(FEED_URL, headers={"Authorization": f"Bearer {token}"})
     assert with_auth.status_code == 200
     auth_links = _item_links(_channel(ET.fromstring(with_auth.content)))
     assert draft_link not in auth_links
@@ -173,9 +167,7 @@ async def test_feed_escapes_xml_special_characters(async_client):
     suffix = uuid4().hex[:10]
     title = f'R&D <script>alert("x")</script> {suffix}'
     content = f'5 < 6 & "quoted" > 2 for {suffix}.'
-    article = await _create_article(
-        async_client, user_id, token, title=title, content=content
-    )
+    article = await _create_article(async_client, user_id, token, title=title, content=content)
 
     response = await async_client.get(FEED_URL)
     assert response.status_code == 200
@@ -185,9 +177,7 @@ async def test_feed_escapes_xml_special_characters(async_client):
 
     channel = _channel(ET.fromstring(response.content))
     link = f"{settings.site_url}/articles/{article['id']}"
-    items_by_link = {
-        item.findtext("link"): item for item in channel.findall("item")
-    }
+    items_by_link = {item.findtext("link"): item for item in channel.findall("item")}
     item = items_by_link[link]
     assert item.findtext("title") == title
     assert content in (item.findtext("description") or "")
@@ -246,9 +236,7 @@ async def test_feed_tag_filter_and_limit_validation(async_client):
     assert link_b not in links
     assert draft_link not in links
 
-    missing = await async_client.get(
-        FEED_URL, params={"tag": f"no-such-feed-tag-{suffix}"}
-    )
+    missing = await async_client.get(FEED_URL, params={"tag": f"no-such-feed-tag-{suffix}"})
     assert missing.status_code == 200
     missing_channel = _channel(ET.fromstring(missing.content))
     assert missing_channel.findall("item") == []
@@ -329,9 +317,7 @@ async def test_feed_author_filter_and_validation(async_client):
 
 
 @pytest.mark.asyncio
-async def test_feed_sanitizes_legacy_invalid_xml_characters(
-    async_client, get_async_session
-):
+async def test_feed_sanitizes_legacy_invalid_xml_characters(async_client, get_async_session):
     user_id, token = await _create_user(async_client)
     suffix = uuid4().hex[:10]
     tag_name = f"legacy-tag-{suffix}"
@@ -354,9 +340,7 @@ async def test_feed_sanitizes_legacy_invalid_xml_characters(
             .where(Article.id == article["id"])
             .values(title=bad_title, content=bad_content)
         )
-        await session.execute(
-            update(Tag).where(Tag.name == tag_name).values(name=bad_tag)
-        )
+        await session.execute(update(Tag).where(Tag.name == tag_name).values(name=bad_tag))
         await session.commit()
 
     response = await async_client.get(FEED_URL)
@@ -366,9 +350,7 @@ async def test_feed_sanitizes_legacy_invalid_xml_characters(
 
     channel = _channel(ET.fromstring(response.content))
     link = f"{settings.site_url}/articles/{article['id']}"
-    item = next(
-        item for item in channel.findall("item") if item.findtext("link") == link
-    )
+    item = next(item for item in channel.findall("item") if item.findtext("link") == link)
     assert item.findtext("title") == bad_title.replace("\x01", "").replace("\x0b", "")
     categories = [category.text for category in item.findall("category")]
     assert bad_tag.replace("\x0c", "") in categories

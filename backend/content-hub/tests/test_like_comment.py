@@ -50,7 +50,9 @@ async def setup_second_user(get_async_session: AsyncSession) -> AsyncGenerator[U
 
 
 @pytest_asyncio.fixture(scope="function")
-async def setup_test_article(get_async_session: AsyncSession, setup_test_user: User) -> AsyncGenerator[Article, Any]:
+async def setup_test_article(
+    get_async_session: AsyncSession, setup_test_user: User
+) -> AsyncGenerator[Article, Any]:
     article = Article(
         title="Test Article",
         content="Some test content",
@@ -69,11 +71,11 @@ async def setup_test_article(get_async_session: AsyncSession, setup_test_user: U
 
 @pytest_asyncio.fixture(scope="function")
 async def setup_test_comment(
-    get_async_session: AsyncSession,
-    setup_test_user: User,
-    setup_test_article: Article
+    get_async_session: AsyncSession, setup_test_user: User, setup_test_article: Article
 ) -> AsyncGenerator[Comment, Any]:
-    comment = Comment(content="Test Comment", user_id=setup_test_user.id, article_id=setup_test_article.id)
+    comment = Comment(
+        content="Test Comment", user_id=setup_test_user.id, article_id=setup_test_article.id
+    )
     async with get_async_session as session:
         session.add(comment)
         await session.commit()
@@ -112,7 +114,9 @@ async def test_create_like(authorized_client, setup_test_user, setup_test_commen
 async def test_get_like(authorized_client, setup_test_user, setup_test_comment):
     payload = {"comment_id": setup_test_comment.id, "user_id": setup_test_user.id}
     await authorized_client.post("/api/v1/like_comments/", json=payload)
-    response = await authorized_client.get(f"/api/v1/like_comments/{payload['comment_id']}/{payload['user_id']}")
+    response = await authorized_client.get(
+        f"/api/v1/like_comments/{payload['comment_id']}/{payload['user_id']}"
+    )
     assert response.status_code == 200
     data = response.json()
     assert data["comment_id"] == payload["comment_id"]
@@ -139,17 +143,19 @@ async def test_get_like_not_found(authorized_client):
 async def test_delete_like(authorized_client, setup_test_user, setup_test_comment):
     payload = {"comment_id": setup_test_comment.id, "user_id": setup_test_user.id}
     await authorized_client.post("/api/v1/like_comments/", json=payload)
-    delete_resp = await authorized_client.delete(f"/api/v1/like_comments/{payload['comment_id']}/{payload['user_id']}")
+    delete_resp = await authorized_client.delete(
+        f"/api/v1/like_comments/{payload['comment_id']}/{payload['user_id']}"
+    )
     assert delete_resp.status_code == 204
-    get_resp = await authorized_client.get(f"/api/v1/like_comments/{payload['comment_id']}/{payload['user_id']}")
+    get_resp = await authorized_client.get(
+        f"/api/v1/like_comments/{payload['comment_id']}/{payload['user_id']}"
+    )
     assert get_resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_delete_like_not_found(authorized_client, setup_test_user):
-    response = await authorized_client.delete(
-        f"/api/v1/like_comments/8888/{setup_test_user.id}"
-    )
+    response = await authorized_client.delete(f"/api/v1/like_comments/8888/{setup_test_user.id}")
     assert response.status_code == 404
     assert response.json()["detail"] == "Like not found"
 
@@ -163,16 +169,20 @@ async def test_list_likes_by_comment(
 
     await authorized_client.post("/api/v1/like_comments/", json=payload1)
 
-    token2 = encode_jwt({
-        "sub": str(setup_second_user.id),
-        "ver": setup_second_user.token_version,
-        "username": setup_second_user.username,
-        "email": setup_second_user.email,
-    })
+    token2 = encode_jwt(
+        {
+            "sub": str(setup_second_user.id),
+            "ver": setup_second_user.token_version,
+            "username": setup_second_user.username,
+            "email": setup_second_user.email,
+        }
+    )
     headers2 = {"Authorization": f"Bearer {token2}"}
     await authorized_client.post("/api/v1/like_comments/", json=payload2, headers=headers2)
 
-    list_resp = await authorized_client.get(f"/api/v1/like_comments/comment/{setup_test_comment.id}")
+    list_resp = await authorized_client.get(
+        f"/api/v1/like_comments/comment/{setup_test_comment.id}"
+    )
     assert list_resp.status_code == 200
     payload = list_resp.json()
     assert payload["total"] == 2
@@ -182,9 +192,15 @@ async def test_list_likes_by_comment(
 
 
 @pytest.mark.asyncio
-async def test_list_likes_by_user(authorized_client, setup_test_user, get_async_session, setup_test_article):
-    comment1 = Comment(content="Comment 1", user_id=setup_test_user.id, article_id=setup_test_article.id)
-    comment2 = Comment(content="Comment 2", user_id=setup_test_user.id, article_id=setup_test_article.id)
+async def test_list_likes_by_user(
+    authorized_client, setup_test_user, get_async_session, setup_test_article
+):
+    comment1 = Comment(
+        content="Comment 1", user_id=setup_test_user.id, article_id=setup_test_article.id
+    )
+    comment2 = Comment(
+        content="Comment 2", user_id=setup_test_user.id, article_id=setup_test_article.id
+    )
     async with get_async_session as session:
         session.add_all([comment1, comment2])
         await session.commit()
@@ -273,9 +289,7 @@ async def test_like_comment_list_pagination_sorting_and_validation(
     asc_users = [i["user_id"] for i in asc.json()["items"]]
     assert desc_users == list(reversed(asc_users))
 
-    by_user = await async_client.get(
-        f"/api/v1/like_comments/user/{setup_test_user.id}?limit=100"
-    )
+    by_user = await async_client.get(f"/api/v1/like_comments/user/{setup_test_user.id}?limit=100")
     assert by_user.status_code == 200
     assert by_user.json()["total"] == 1
 
@@ -303,9 +317,7 @@ async def test_like_comment_list_pagination_sorting_and_validation(
 async def test_delete_foreign_like_on_missing_comment_returns_403(
     authorized_client, setup_second_user
 ):
-    response = await authorized_client.delete(
-        f"/api/v1/like_comments/8888/{setup_second_user.id}"
-    )
+    response = await authorized_client.delete(f"/api/v1/like_comments/8888/{setup_second_user.id}")
     assert response.status_code == 403, response.text
     assert response.json()["detail"] == "No access."
 

@@ -61,12 +61,8 @@ async def test_tags_directory_lists_published_tags_with_counts_and_order(async_c
     low_tag = f"zzdisco-low-{suffix}"
     draft_only_tag = f"zzdisco-draft-{suffix}"
 
-    await _create_article(
-        async_client, user_id, token, title=f"One {suffix}", tags=[most_tag]
-    )
-    await _create_article(
-        async_client, user_id, token, title=f"Two {suffix}", tags=[most_tag]
-    )
+    await _create_article(async_client, user_id, token, title=f"One {suffix}", tags=[most_tag])
+    await _create_article(async_client, user_id, token, title=f"Two {suffix}", tags=[most_tag])
     await _create_article(
         async_client,
         user_id,
@@ -74,9 +70,7 @@ async def test_tags_directory_lists_published_tags_with_counts_and_order(async_c
         title=f"Three {suffix}",
         tags=[most_tag, mid_tag],
     )
-    await _create_article(
-        async_client, user_id, token, title=f"Four {suffix}", tags=[low_tag]
-    )
+    await _create_article(async_client, user_id, token, title=f"Four {suffix}", tags=[low_tag])
     await _create_article(
         async_client,
         user_id,
@@ -107,9 +101,7 @@ async def test_tags_directory_lists_published_tags_with_counts_and_order(async_c
     assert all("id" in item and "name" in item for item in data["items"])
 
     # Global ordering: count desc, then name asc.
-    ordered = [
-        (-item["article_count"], item["name"]) for item in data["items"]
-    ]
+    ordered = [(-item["article_count"], item["name"]) for item in data["items"]]
     assert ordered == sorted(ordered)
     names = [item["name"] for item in data["items"]]
     assert names.index(most_tag) < names.index(mid_tag) < names.index(low_tag)
@@ -131,9 +123,7 @@ async def test_tags_directory_pagination(async_client):
     assert second_data["offset"] == 2
     assert first_data["total"] == second_data["total"]
     if first_data["total"] > 2:
-        assert [i["id"] for i in first_data["items"]] != [
-            i["id"] for i in second_data["items"]
-        ]
+        assert [i["id"] for i in first_data["items"]] != [i["id"] for i in second_data["items"]]
 
     bad_limit = await async_client.get(TAGS_URL, params={"limit": 0})
     assert bad_limit.status_code == 422

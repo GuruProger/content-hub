@@ -148,9 +148,7 @@ def article_error_handler(func):
 
         except NoResultFound:
             # If scalar_one() was used and nothing was found
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
 
         except IntegrityError:
             if session:

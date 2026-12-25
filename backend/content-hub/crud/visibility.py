@@ -30,9 +30,7 @@ def is_article_visible_to(article: Article, viewer_id: int | None) -> bool:
     """In-memory mirror of ``article_visibility_clause`` for a loaded article."""
     if article.author.status != AccountStatus.ACTIVE:
         return False
-    return article.is_published or (
-        viewer_id is not None and article.user_id == viewer_id
-    )
+    return article.is_published or (viewer_id is not None and article.user_id == viewer_id)
 
 
 async def is_article_visible(

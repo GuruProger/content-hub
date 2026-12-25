@@ -82,9 +82,7 @@ async def create_admin(username: str, email: str, password: str) -> User:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Create an active administrator account."
-    )
+    parser = argparse.ArgumentParser(description="Create an active administrator account.")
     parser.add_argument("--username", required=True)
     parser.add_argument("--email", required=True)
     parser.add_argument(
@@ -136,9 +134,7 @@ def resolve_password(
             return env_password
     else:
         settings_source = (
-            settings
-            if settings is not None
-            else Settings()  # pyright: ignore[reportCallIssue]
+            settings if settings is not None else Settings()  # pyright: ignore[reportCallIssue]
         )
         env_password = _admin_password_from_settings(settings_source)
         if env_password is not None:
@@ -152,8 +148,7 @@ def resolve_password(
         return password
 
     raise PasswordInputError(
-        "Password is required: set ADMIN_PASSWORD, use --password-stdin, "
-        "or run interactively"
+        "Password is required: set ADMIN_PASSWORD, use --password-stdin, or run interactively"
     )
 
 

@@ -13,9 +13,7 @@ error_logger = logging.getLogger("content_hub.errors")
 
 REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-request_id_contextvar: ContextVar[str | None] = ContextVar(
-    "request_id", default=None
-)
+request_id_contextvar: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 
 def sanitize_request_id(raw: str | None) -> str:

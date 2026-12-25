@@ -77,9 +77,7 @@ async def _create_comment(
 
 async def _set_status(get_async_session, user_id: int, status: AccountStatus) -> None:
     async with get_async_session as session:
-        await session.execute(
-            update(User).where(User.id == user_id).values(status=status)
-        )
+        await session.execute(update(User).where(User.id == user_id).values(status=status))
         await session.commit()
 
 
@@ -152,9 +150,7 @@ async def test_banned_and_deleted_authors_articles_hidden_from_public_surfaces(
 
     # Suggested: search and tag filters must not leak hidden authors' stories.
     for title in (banned_title, deleted_title):
-        search = await async_client.get(
-            "/api/v1/articles/suggested/", params={"q": title}
-        )
+        search = await async_client.get("/api/v1/articles/suggested/", params={"q": title})
         assert search.status_code == 200, search.text
         assert search.json()["total"] == 0, search.text
 
@@ -162,24 +158,16 @@ async def test_banned_and_deleted_authors_articles_hidden_from_public_surfaces(
         "/api/v1/articles/suggested/", params={"q": active_title}
     )
     assert search_active.status_code == 200, search_active.text
-    assert [item["id"] for item in search_active.json()["items"]] == [
-        active_article["id"]
-    ]
+    assert [item["id"] for item in search_active.json()["items"]] == [active_article["id"]]
 
     for tag in (banned_only_tag, deleted_only_tag):
-        tagged = await async_client.get(
-            "/api/v1/articles/suggested/", params={"tags": tag}
-        )
+        tagged = await async_client.get("/api/v1/articles/suggested/", params={"tags": tag})
         assert tagged.status_code == 200, tagged.text
         assert tagged.json()["total"] == 0, tagged.text
 
-    shared = await async_client.get(
-        "/api/v1/articles/suggested/", params={"tags": shared_tag}
-    )
+    shared = await async_client.get("/api/v1/articles/suggested/", params={"tags": shared_tag})
     assert shared.status_code == 200, shared.text
-    assert [item["id"] for item in shared.json()["items"]] == [
-        active_article["id"]
-    ]
+    assert [item["id"] for item in shared.json()["items"]] == [active_article["id"]]
 
     # Public user article listing for hidden authors is empty.
     for user_id in (banned_id, deleted_id):
@@ -199,9 +187,7 @@ async def test_banned_and_deleted_authors_articles_hidden_from_public_surfaces(
     assert related.json()["total"] == 0, related.text
 
     for hidden_id in (banned_article["id"], deleted_article["id"]):
-        hidden_related = await async_client.get(
-            f"/api/v1/articles/{hidden_id}/related"
-        )
+        hidden_related = await async_client.get(f"/api/v1/articles/{hidden_id}/related")
         assert hidden_related.status_code == 404, hidden_related.text
         assert hidden_related.json()["detail"] == "Article not found"
 
@@ -236,15 +222,11 @@ async def test_banned_and_deleted_authors_articles_hidden_from_public_surfaces(
     assert tag_names[shared_tag]["article_count"] == 1
 
     # Bookmarks and likes listings exclude hidden articles.
-    bookmarks = await async_client.get(
-        "/api/v1/bookmarks/", headers=_headers(owner_token)
-    )
+    bookmarks = await async_client.get("/api/v1/bookmarks/", headers=_headers(owner_token))
     assert bookmarks.status_code == 200, bookmarks.text
     assert bookmarks.json()["total"] == 0, bookmarks.text
 
-    owner_likes = await async_client.get(
-        f"/api/v1/like_articles/user/{owner_id}"
-    )
+    owner_likes = await async_client.get(f"/api/v1/like_articles/user/{owner_id}")
     assert owner_likes.status_code == 200, owner_likes.text
     assert owner_likes.json()["total"] == 0, owner_likes.text
 
@@ -300,14 +282,10 @@ async def test_banned_and_deleted_authors_comments_hidden_and_not_counted(
     assert deleted.status_code == 204, deleted.text
 
     # Article comment list exposes only active authors' comments.
-    listed = await async_client.get(
-        f"/api/v1/comments/article/{article['id']}"
-    )
+    listed = await async_client.get(f"/api/v1/comments/article/{article['id']}")
     assert listed.status_code == 200, listed.text
     assert listed.json()["total"] == 1, listed.text
-    assert [item["id"] for item in listed.json()["items"]] == [
-        active_comment["id"]
-    ]
+    assert [item["id"] for item in listed.json()["items"]] == [active_comment["id"]]
 
     # Single comment read returns 404 for hidden authors.
     for hidden_comment_id in (banned_comment["id"], deleted_comment["id"]):
@@ -328,15 +306,11 @@ async def test_banned_and_deleted_authors_comments_hidden_and_not_counted(
     assert like_detail.status_code == 404, like_detail.text
     assert like_detail.json()["detail"] == "Like not found"
 
-    like_list = await async_client.get(
-        f"/api/v1/like_comments/comment/{banned_comment['id']}"
-    )
+    like_list = await async_client.get(f"/api/v1/like_comments/comment/{banned_comment['id']}")
     assert like_list.status_code == 404, like_list.text
     assert like_list.json()["detail"] == "Comment not found"
 
-    user_like_list = await async_client.get(
-        f"/api/v1/like_comments/user/{owner_id}"
-    )
+    user_like_list = await async_client.get(f"/api/v1/like_comments/user/{owner_id}")
     assert user_like_list.status_code == 200, user_like_list.text
     assert user_like_list.json()["total"] == 0, user_like_list.text
 

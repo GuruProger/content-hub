@@ -73,9 +73,7 @@ def _url_entries(response) -> dict[str, str | None]:
 
 
 def _expected_lastmod(article: dict) -> str:
-    updated_at = datetime.fromisoformat(article["updated_at"]).replace(
-        tzinfo=timezone.utc
-    )
+    updated_at = datetime.fromisoformat(article["updated_at"]).replace(tzinfo=timezone.utc)
     return updated_at.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
@@ -106,9 +104,7 @@ async def test_sitemap_lists_static_pages_published_articles_and_active_writers(
 
     async with get_async_session as session:
         await session.execute(
-            update(User)
-            .where(User.id == banned_id)
-            .values(status=AccountStatus.BANNED)
+            update(User).where(User.id == banned_id).values(status=AccountStatus.BANNED)
         )
         await session.commit()
 
@@ -129,9 +125,7 @@ async def test_sitemap_lists_static_pages_published_articles_and_active_writers(
     assert lastmod is not None
     assert lastmod.endswith("Z")
     parsed = datetime.fromisoformat(lastmod.replace("Z", "+00:00"))
-    updated_at = datetime.fromisoformat(published["updated_at"]).replace(
-        tzinfo=timezone.utc
-    )
+    updated_at = datetime.fromisoformat(published["updated_at"]).replace(tzinfo=timezone.utc)
     assert abs((parsed - updated_at).total_seconds()) < 1
 
     assert f"{site_url}/users/{owner_id}" in entries
@@ -143,9 +137,7 @@ async def test_sitemap_lists_static_pages_published_articles_and_active_writers(
 
 
 @pytest.mark.asyncio
-async def test_sitemap_index_chunks_when_url_limit_exceeded(
-    async_client, monkeypatch
-):
+async def test_sitemap_index_chunks_when_url_limit_exceeded(async_client, monkeypatch):
     monkeypatch.setattr("api.sitemap.SITEMAP_MAX_URLS", 4)
     owner_id, owner_token = await _register(async_client, "sitemapidx")
     articles = []
@@ -160,9 +152,7 @@ async def test_sitemap_index_chunks_when_url_limit_exceeded(
         )
 
     site_url = settings.site_url
-    article_locs = [
-        f"{site_url}/articles/{article['id']}" for article in reversed(articles)
-    ]
+    article_locs = [f"{site_url}/articles/{article['id']}" for article in reversed(articles)]
     expected_locs = [
         f"{site_url}/",
         f"{site_url}/writers",
@@ -179,8 +169,7 @@ async def test_sitemap_index_chunks_when_url_limit_exceeded(
     root = ET.fromstring(response.content)
     assert root.tag == f"{SITEMAP_NS}sitemapindex"
     index_locs = [
-        sitemap.findtext(f"{SITEMAP_NS}loc")
-        for sitemap in root.findall(f"{SITEMAP_NS}sitemap")
+        sitemap.findtext(f"{SITEMAP_NS}loc") for sitemap in root.findall(f"{SITEMAP_NS}sitemap")
     ]
     assert index_locs == [
         f"{site_url}/sitemap/1.xml",
@@ -216,9 +205,7 @@ async def test_sitemap_index_chunks_when_url_limit_exceeded(
 
 
 @pytest.mark.asyncio
-async def test_sitemap_chunk_rejects_invalid_ids_and_methods(
-    async_client, monkeypatch
-):
+async def test_sitemap_chunk_rejects_invalid_ids_and_methods(async_client, monkeypatch):
     monkeypatch.setattr("api.sitemap.SITEMAP_MAX_URLS", 4)
     owner_id, owner_token = await _register(async_client, "sitemapbad")
     for index in range(2):
@@ -245,9 +232,7 @@ async def test_sitemap_chunk_rejects_invalid_ids_and_methods(
 
 
 @pytest.mark.asyncio
-async def test_sitemap_single_mode_serves_chunk_one_and_rejects_others(
-    async_client, monkeypatch
-):
+async def test_sitemap_single_mode_serves_chunk_one_and_rejects_others(async_client, monkeypatch):
     owner_id, owner_token = await _register(async_client, "sitemapsing")
     await _create_article(
         async_client,

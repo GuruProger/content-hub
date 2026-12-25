@@ -41,9 +41,7 @@ def test_driver_scheme_variants_with_same_target_raise():
         ("localhost", "::"),
     ],
 )
-def test_loopback_alias_variants_with_same_target_raise(
-    app_host: str, test_host: str
-):
+def test_loopback_alias_variants_with_same_target_raise(app_host: str, test_host: str):
     def _url(host: str) -> str:
         if ":" in host and not host.startswith("["):
             host = f"[{host}]"
@@ -67,17 +65,10 @@ def test_loopback_alias_variants_with_same_target_raise(
 def test_distinct_test_target_passes_across_loopback_aliases(
     test_host: str, test_port: int, test_database: str
 ):
-    host = (
-        f"[{test_host}]"
-        if ":" in test_host and not test_host.startswith("[")
-        else test_host
-    )
+    host = f"[{test_host}]" if ":" in test_host and not test_host.startswith("[") else test_host
     ensure_test_database_isolated(
         "postgresql+asyncpg://user:password@localhost:5432/content-hub",
-        (
-            f"postgresql+asyncpg://user:password@{host}:{test_port}/"
-            f"{test_database}"
-        ),
+        (f"postgresql+asyncpg://user:password@{host}:{test_port}/{test_database}"),
     )
 
 

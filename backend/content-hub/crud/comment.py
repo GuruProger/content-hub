@@ -87,16 +87,12 @@ class CommentManager:
 
     async def get_comment(self, comment_id: int) -> Comment | None:
         query = (
-            select(Comment)
-            .filter(Comment.id == comment_id)
-            .options(selectinload(Comment.user))
+            select(Comment).filter(Comment.id == comment_id).options(selectinload(Comment.user))
         )
         result = await self.db_session.execute(query)
         return result.scalar()
 
-    async def create_comment(
-        self, content: str, article_id: int, user_id: int
-    ) -> Comment:
+    async def create_comment(self, content: str, article_id: int, user_id: int) -> Comment:
         new_comment = Comment(
             content=content,
             article_id=article_id,
@@ -119,24 +115,18 @@ class CommentManager:
             )
         comment = await self.get_comment(new_comment.id)
         if comment is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
         return comment
 
     async def update_comment(self, comment_id: int, new_content: str) -> Comment:
         comment = await self.get_comment(comment_id)
         if not comment:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
         comment.content = new_content
         await self.db_session.commit()
         updated_comment = await self.get_comment(comment_id)
         if updated_comment is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found"
-            )
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
         return updated_comment
 
     async def delete_comment(self, comment_id: int) -> None:
@@ -145,9 +135,7 @@ class CommentManager:
         Executes a single DELETE statement so a concurrent double-delete
         reports the same 404 as a missing row instead of a StaleDataError.
         """
-        result = await self.db_session.execute(
-            delete(Comment).where(Comment.id == comment_id)
-        )
+        result = await self.db_session.execute(delete(Comment).where(Comment.id == comment_id))
         deleted_rows = cast(CursorResult[Any], result).rowcount
         await self.db_session.commit()
         if deleted_rows == 0:
@@ -164,21 +152,18 @@ class CommentManager:
         limit: int = 20,
         offset: int = 0,
     ) -> tuple[list[Comment], int]:
-        base = (
-            select(Comment)
-            .filter(
-                Comment.article_id == article_id,
-                comment_author_active_clause(),
-            )
+        base = select(Comment).filter(
+            Comment.article_id == article_id,
+            comment_author_active_clause(),
         )
         total = (
-            await self.db_session.execute(
-                select(func.count()).select_from(base.subquery())
-            )
+            await self.db_session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
-        query = _apply_comment_ordering(
-            base.options(selectinload(Comment.user)), sort_by, order
-        ).limit(limit).offset(offset)
+        query = (
+            _apply_comment_ordering(base.options(selectinload(Comment.user)), sort_by, order)
+            .limit(limit)
+            .offset(offset)
+        )
         result = await self.db_session.execute(query)
         return list(result.scalars().all()), total
 
@@ -201,12 +186,12 @@ class CommentManager:
             )
         )
         total = (
-            await self.db_session.execute(
-                select(func.count()).select_from(base.subquery())
-            )
+            await self.db_session.execute(select(func.count()).select_from(base.subquery()))
         ).scalar_one()
-        query = _apply_comment_ordering(
-            base.options(selectinload(Comment.user)), sort_by, order
-        ).limit(limit).offset(offset)
+        query = (
+            _apply_comment_ordering(base.options(selectinload(Comment.user)), sort_by, order)
+            .limit(limit)
+            .offset(offset)
+        )
         result = await self.db_session.execute(query)
         return list(result.scalars().all()), total

@@ -36,11 +36,13 @@ async def avatar_file():
     assert avatar_path.exists(), f"Test avatar file not found at {avatar_path}"
     return avatar_path
 
+
 async def _login_user(async_client, username: str, password: str) -> str:
-    response = await async_client.post("/jwt/login/", data={"username": username, "password": password})
+    response = await async_client.post(
+        "/jwt/login/", data={"username": username, "password": password}
+    )
     assert response.status_code == 200, f"Login failed: {response.text}"
     return response.json()["access_token"]
-
 
 
 class TestUserAPI:
@@ -69,9 +71,7 @@ class TestUserAPI:
         return int(decode_jwt(token)["sub"])
 
     @pytest.mark.asyncio
-    async def test_register_and_public_profile_schema(
-        self, async_client, user_data
-    ):
+    async def test_register_and_public_profile_schema(self, async_client, user_data):
         """Registration exposes only public fields and /me includes privileges."""
         user_id = await self._create_user(async_client, user_data)
 
@@ -95,9 +95,7 @@ class TestUserAPI:
         assert login_response.status_code == 200, login_response.text
         me_response = await async_client.get(
             "/jwt/users/me/",
-            headers={
-                "Authorization": f"Bearer {login_response.json()['access_token']}"
-            },
+            headers={"Authorization": f"Bearer {login_response.json()['access_token']}"},
         )
         assert me_response.status_code == 200, me_response.text
         me = me_response.json()
@@ -114,10 +112,7 @@ class TestUserAPI:
         assert first.status_code == 201, first.text
         duplicate = await async_client.post("/jwt/register/", json=user_data)
         assert duplicate.status_code == 409, duplicate.text
-        assert (
-            duplicate.json()["detail"]
-            == "Username or email already exists."
-        )
+        assert duplicate.json()["detail"] == "Username or email already exists."
 
     @pytest.mark.asyncio
     async def test_duplicate_users_endpoint_removed(self, async_client, user_data):
@@ -247,7 +242,9 @@ class TestUserAPI:
         assert response_data.get("avatar") is True
 
     @pytest.mark.asyncio
-    async def test_update_user_with_avatar_and_text(self, async_client, user_data: dict, avatar_file):
+    async def test_update_user_with_avatar_and_text(
+        self, async_client, user_data: dict, avatar_file
+    ):
         """
         Test updating both text fields and avatar at the same time.
         """
@@ -293,7 +290,7 @@ class TestUserAPI:
             "sub": str(nonexistent_id),
             "ver": 0,
             "username": "ghost_user",
-            "email": "ghost@example.com"
+            "email": "ghost@example.com",
         }
 
         try:
@@ -410,9 +407,7 @@ class TestUserAPI:
             legacy_id = legacy.id
 
         try:
-            delete_response = await async_client.delete(
-                f"{BASE_URL}{user_id}", headers=headers
-            )
+            delete_response = await async_client.delete(f"{BASE_URL}{user_id}", headers=headers)
             assert delete_response.status_code == 204, delete_response.text
 
             async with get_async_session as session:
@@ -550,9 +545,7 @@ class TestUserAPI:
         assert "hash_password" in calls
 
     @pytest.mark.asyncio
-    async def test_update_and_delete_foreign_user_returns_403(
-        self, async_client, user_data: dict
-    ):
+    async def test_update_and_delete_foreign_user_returns_403(self, async_client, user_data: dict):
         """Only the owner may PATCH or DELETE a user profile."""
         owner_id = await self._create_user(async_client, user_data)
 
@@ -592,14 +585,10 @@ class TestUserAPI:
         assert owner["bio"] is None
 
     @pytest.mark.asyncio
-    async def test_update_user_duplicate_username_returns_409(
-        self, async_client, user_data: dict
-    ):
+    async def test_update_user_duplicate_username_returns_409(self, async_client, user_data: dict):
         """Renaming to an existing username returns a 409 field-level detail."""
         user_id = await self._create_user(async_client, user_data)
-        token = await _login_user(
-            async_client, user_data["username"], user_data["password"]
-        )
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
 
         suffix = uuid4().hex[:8]
         taken_username = f"taken_name_{suffix}"
@@ -623,14 +612,10 @@ class TestUserAPI:
         assert detail["loc"] == "username"
 
     @pytest.mark.asyncio
-    async def test_update_user_duplicate_email_returns_409(
-        self, async_client, user_data: dict
-    ):
+    async def test_update_user_duplicate_email_returns_409(self, async_client, user_data: dict):
         """Changing to an existing email returns a 409 field-level detail."""
         user_id = await self._create_user(async_client, user_data)
-        token = await _login_user(
-            async_client, user_data["username"], user_data["password"]
-        )
+        token = await _login_user(async_client, user_data["username"], user_data["password"])
 
         suffix = uuid4().hex[:8]
         taken_email = f"taken_{suffix}@example.com"
@@ -699,9 +684,7 @@ class TestUserAPI:
 
         async def recording_get_user(session, target_id, *, for_update=False):
             events.append(f"get:{for_update}")
-            return await original_get_user(
-                session, target_id, for_update=for_update
-            )
+            return await original_get_user(session, target_id, for_update=for_update)
 
         async def fake_process_avatar(upload):
             events.append("avatar")

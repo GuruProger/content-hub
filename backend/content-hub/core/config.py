@@ -58,9 +58,7 @@ def _normalise_postgres_host(host: str) -> str:
 
     hostname = normalised.rstrip(".")
     try:
-        infos = socket.getaddrinfo(
-            hostname, None, proto=socket.IPPROTO_TCP
-        )
+        infos = socket.getaddrinfo(hostname, None, proto=socket.IPPROTO_TCP)
     except OSError:
         return hostname
     resolved_loopback = False
@@ -84,9 +82,7 @@ def _normalise_postgres_target(url: str) -> tuple[str, int, str]:
     return host, port, database
 
 
-def ensure_test_database_isolated(
-    app_url: str, test_url: str | None
-) -> None:
+def ensure_test_database_isolated(app_url: str, test_url: str | None) -> None:
     """Refuse to run tests against the application database.
 
     Tests drop all tables, so the test database must be explicitly configured
@@ -198,9 +194,7 @@ class Settings(BaseSettings):
     test_postgres_user: str | None = None
     test_postgres_password: str | None = None
     test_postgres_host: str | None = None
-    test_postgres_port: int | None = Field(
-        default=None, ge=MIN_PORT, le=MAX_PORT
-    )
+    test_postgres_port: int | None = Field(default=None, ge=MIN_PORT, le=MAX_PORT)
 
     backend_host: str = "0.0.0.0"
     backend_port: int = Field(default=8000, ge=MIN_PORT, le=MAX_PORT)
@@ -216,15 +210,9 @@ class Settings(BaseSettings):
     log_level: LogLevel = "INFO"
     disable_auth: bool = False
     cors_origins: str = DEFAULT_CORS_ORIGINS
-    access_token_expire_minutes: int = Field(
-        default=10, gt=0, le=MAX_ACCESS_TOKEN_EXPIRE_MINUTES
-    )
-    refresh_token_expire_days: int = Field(
-        default=7, gt=0, le=MAX_REFRESH_TOKEN_EXPIRE_DAYS
-    )
-    migrate_timeout_seconds: float = Field(
-        default=60.0, gt=0, allow_inf_nan=False
-    )
+    access_token_expire_minutes: int = Field(default=10, gt=0, le=MAX_ACCESS_TOKEN_EXPIRE_MINUTES)
+    refresh_token_expire_days: int = Field(default=7, gt=0, le=MAX_REFRESH_TOKEN_EXPIRE_DAYS)
+    migrate_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     admin_password: SecretStr | None = None
 
     api: ApiPrefix = ApiPrefix()
@@ -318,9 +306,7 @@ class Settings(BaseSettings):
             )
         return DatabaseConfig(
             url=PostgresDsn(url),
-            test_url_configured=(
-                PostgresDsn(test_url) if test_url is not None else None
-            ),
+            test_url_configured=(PostgresDsn(test_url) if test_url is not None else None),
             max_overflow=self.max_overflow,
             pool_size=self.pool_size,
         )

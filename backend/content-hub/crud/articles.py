@@ -50,16 +50,12 @@ async def create_article(
 
     # Process tags if provided
     if article_create.tags:
-        normalized_tags = validate_tags(
-            article_create.tags, settings.article.max_tags
-        )
+        normalized_tags = validate_tags(article_create.tags, settings.article.max_tags)
 
         # Get or create tags and associate with article, persisting the order
         tags = await process_tags(session, normalized_tags)
         for position, tag in enumerate(tags):
-            session.add(
-                ArticleTag(article_id=article.id, tag_id=tag.id, position=position)
-            )
+            session.add(ArticleTag(article_id=article.id, tag_id=tag.id, position=position))
 
     # Commit transaction
     await session.commit()
@@ -87,9 +83,7 @@ async def get_article(
         .where(Article.id == article_id)
         .options(
             selectinload(Article.author),
-            selectinload(
-                Article.article_tags
-            ).selectinload(  # Load through junction table
+            selectinload(Article.article_tags).selectinload(  # Load through junction table
                 ArticleTag.tag
             ),  # Then load actual tags
         )
@@ -98,9 +92,7 @@ async def get_article(
     article = result.scalar_one_or_none()
 
     if not article:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
 
     return article
 
@@ -130,9 +122,7 @@ async def update_article(
     article = result.scalar_one_or_none()
 
     if not article:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
 
     # Apply partial update to article fields
     update_data = article_update.model_dump(
@@ -144,12 +134,8 @@ async def update_article(
 
     # Process tags if provided in update
     if article_update.tags is not None:
-        normalized_tags = validate_tags(
-            article_update.tags, settings.article.max_tags
-        )
-        existing_tag_names = [
-            article_tag.tag.name for article_tag in article.article_tags
-        ]
+        normalized_tags = validate_tags(article_update.tags, settings.article.max_tags)
+        existing_tag_names = [article_tag.tag.name for article_tag in article.article_tags]
 
         # Synchronize tags (add new, reorder, remove detached)
         removed_tag_ids = await sync_article_tags(
@@ -186,15 +172,11 @@ async def delete_article(
         detached and that no other article uses
     """
     stmt = (
-        select(Article)
-        .where(Article.id == article_id)
-        .options(selectinload(Article.article_tags))
+        select(Article).where(Article.id == article_id).options(selectinload(Article.article_tags))
     )
     article = (await session.execute(stmt)).scalar_one_or_none()
     if not article:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Article not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Article not found")
     detached_tag_ids = [article_tag.tag_id for article_tag in article.article_tags]
 
     await session.delete(article)
@@ -228,12 +210,8 @@ def _apply_article_ordering(query, sort_by: str, order: str):
             .scalar_subquery()
         )
         if order == "desc":
-            return query.order_by(
-                like_count.desc(), Article.created_at.desc(), Article.id.desc()
-            )
-        return query.order_by(
-            like_count.asc(), Article.created_at.asc(), Article.id.asc()
-        )
+            return query.order_by(like_count.desc(), Article.created_at.desc(), Article.id.desc())
+        return query.order_by(like_count.asc(), Article.created_at.asc(), Article.id.asc())
     column = ARTICLE_SORT_COLUMNS[sort_by]
     if order == "desc":
         return query.order_by(column.desc(), Article.id.desc())
@@ -280,15 +258,19 @@ async def get_user_articles_page(
 
     total = await _count_articles(session, base_query)
 
-    query = _apply_article_ordering(
-        base_query.options(
-            selectinload(Article.article_tags).selectinload(ArticleTag.tag),
-            selectinload(Article.author),
-            load_only(*_preview_load_fields(include_content=False)),
-        ),
-        sort_by,
-        order,
-    ).limit(limit).offset(offset)
+    query = (
+        _apply_article_ordering(
+            base_query.options(
+                selectinload(Article.article_tags).selectinload(ArticleTag.tag),
+                selectinload(Article.author),
+                load_only(*_preview_load_fields(include_content=False)),
+            ),
+            sort_by,
+            order,
+        )
+        .limit(limit)
+        .offset(offset)
+    )
 
     result = await session.execute(query)
     articles = result.scalars().all()
@@ -353,15 +335,19 @@ async def get_suggested_articles_page(
 
     total = await _count_articles(session, base_query)
 
-    query = _apply_article_ordering(
-        base_query.options(
-            selectinload(Article.article_tags).selectinload(ArticleTag.tag),
-            selectinload(Article.author),
-            load_only(*_preview_load_fields(include_content=include_content)),
-        ),
-        sort_by,
-        order,
-    ).limit(limit).offset(offset)
+    query = (
+        _apply_article_ordering(
+            base_query.options(
+                selectinload(Article.article_tags).selectinload(ArticleTag.tag),
+                selectinload(Article.author),
+                load_only(*_preview_load_fields(include_content=include_content)),
+            ),
+            sort_by,
+            order,
+        )
+        .limit(limit)
+        .offset(offset)
+    )
 
     result = await session.execute(query)
     articles = result.scalars().all()
@@ -416,9 +402,7 @@ async def get_related_articles(
         .subquery()
     )
 
-    total = int(
-        (await session.execute(select(func.count()).select_from(ranked))).scalar_one()
-    )
+    total = int((await session.execute(select(func.count()).select_from(ranked))).scalar_one())
 
     ranked_ids = list(
         (
@@ -449,9 +433,7 @@ async def get_related_articles(
     )
     articles_by_id = {article.id: article for article in result.scalars().all()}
     ordered = [
-        articles_by_id[related_id]
-        for related_id in ranked_ids
-        if related_id in articles_by_id
+        articles_by_id[related_id] for related_id in ranked_ids if related_id in articles_by_id
     ]
     return ordered, total
 
@@ -492,9 +474,7 @@ async def get_article_stats(
         )
         .group_by(Comment.article_id)
     )
-    comment_counts = {
-        article_id: count for article_id, count in comment_counts_result.all()
-    }
+    comment_counts = {article_id: count for article_id, count in comment_counts_result.all()}
 
     liked_ids: set[int] = set()
     saved_ids: set[int] = set()

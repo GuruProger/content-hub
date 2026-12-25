@@ -25,17 +25,11 @@ async def get_like_endpoint(
 ):
     viewer_id = current_user.id if current_user else None
     if not await is_comment_visible(db, comment_id, viewer_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     manager = LikeCommentManager(db)
     like = await manager.get_like(comment_id, user_id)
     if not like:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     return like
 
 
@@ -43,13 +37,10 @@ async def get_like_endpoint(
 async def create_like_endpoint(
     like_in: LikeCommentCreate,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     if like_in.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access.")
     if not await is_comment_visible(db, like_in.comment_id, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -58,10 +49,7 @@ async def create_like_endpoint(
     manager = LikeCommentManager(db)
     existing_like = await manager.get_like(like_in.comment_id, like_in.user_id)
     if existing_like:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Like already exists"
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Like already exists")
     like = await manager.create_like(like_in.comment_id, like_in.user_id)
     return like
 
@@ -71,25 +59,16 @@ async def delete_like_endpoint(
     comment_id: int,
     user_id: int,
     db: AsyncSession = Depends(db_helper.session_getter),
-    current_user: User = Depends(get_current_auth_user)
+    current_user: User = Depends(get_current_auth_user),
 ):
     if user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="No access."
-        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="No access.")
     if not await is_comment_visible(db, comment_id, current_user.id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     manager = LikeCommentManager(db)
     existing_like = await manager.get_like(comment_id, user_id)
     if not existing_like:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Like not found"
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Like not found")
     await manager.delete_like(comment_id, user_id)
     return None
 

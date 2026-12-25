@@ -90,9 +90,7 @@ async def test_suggested_search_matches_title_and_content_case_insensitively(
         content="Nothing to find here.",
     )
 
-    response = await async_client.get(
-        SUGGESTED_URL, params={"q": token_word.lower()}
-    )
+    response = await async_client.get(SUGGESTED_URL, params={"q": token_word.lower()})
     assert response.status_code == 200, response.text
     ids = [item["id"] for item in response.json()["items"]]
     assert set(ids) == {title_article["id"], content_article["id"]}
@@ -141,23 +139,17 @@ async def test_suggested_search_escapes_like_wildcards(async_client):
         title=f"pathname {suffix}",
     )
 
-    percent_response = await async_client.get(
-        SUGGESTED_URL, params={"q": f"100% {suffix}"}
-    )
+    percent_response = await async_client.get(SUGGESTED_URL, params={"q": f"100% {suffix}"})
     assert percent_response.status_code == 200
-    assert [
-        item["id"] for item in percent_response.json()["items"]
-    ] == [literal_percent["id"]]
-    assert wildcard_percent["id"] not in [
-        item["id"] for item in percent_response.json()["items"]
-    ]
+    assert [item["id"] for item in percent_response.json()["items"]] == [literal_percent["id"]]
+    assert wildcard_percent["id"] not in [item["id"] for item in percent_response.json()["items"]]
 
     underscore_response = await async_client.get(
         SUGGESTED_URL, params={"q": f"under_score {suffix}"}
     )
-    assert [
-        item["id"] for item in underscore_response.json()["items"]
-    ] == [literal_underscore["id"]]
+    assert [item["id"] for item in underscore_response.json()["items"]] == [
+        literal_underscore["id"]
+    ]
     assert wildcard_underscore["id"] not in [
         item["id"] for item in underscore_response.json()["items"]
     ]
@@ -165,9 +157,7 @@ async def test_suggested_search_escapes_like_wildcards(async_client):
     backslash_response = await async_client.get(
         SUGGESTED_URL, params={"q": f"path\\name {suffix}"}
     )
-    assert [
-        item["id"] for item in backslash_response.json()["items"]
-    ] == [literal_backslash["id"]]
+    assert [item["id"] for item in backslash_response.json()["items"]] == [literal_backslash["id"]]
     assert wildcard_backslash["id"] not in [
         item["id"] for item in backslash_response.json()["items"]
     ]
@@ -213,9 +203,7 @@ async def test_suggested_search_excludes_drafts_and_combines_with_tags(async_cli
         tags=[f"othertag-{suffix}"],
     )
 
-    response = await async_client.get(
-        SUGGESTED_URL, params={"q": suffix, "tags": tag}
-    )
+    response = await async_client.get(SUGGESTED_URL, params={"q": suffix, "tags": tag})
     assert response.status_code == 200
     ids = [item["id"] for item in response.json()["items"]]
     assert ids == [published["id"]]

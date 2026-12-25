@@ -31,9 +31,7 @@ from core.middleware import RequestBodySizeLimitMiddleware
 from core.models import db_helper
 
 
-async def request_validation_exception_handler(
-    _request: Request, exc: Exception
-) -> JSONResponse:
+async def request_validation_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, RequestValidationError):
         raise exc
     detail = []
@@ -57,22 +55,20 @@ async def lifespan(lifespan_app: FastAPI):
     # Code to run after the application has finished
     await db_helper.dispose()  # Closing all connections
 
+
 def create_app() -> FastAPI:
     if settings.disable_auth and settings.app_env not in {"development", "test"}:
-        raise RuntimeError(
-            "DISABLE_AUTH=true is only allowed when APP_ENV is development or test"
-        )
+        raise RuntimeError("DISABLE_AUTH=true is only allowed when APP_ENV is development or test")
 
     configure_logging(settings.log_level)
     app = FastAPI(lifespan=lifespan)
     app.add_exception_handler(Exception, unhandled_exception_handler)
-    app.add_exception_handler(
-        RequestValidationError, request_validation_exception_handler
-    )
+    app.add_exception_handler(RequestValidationError, request_validation_exception_handler)
     app.add_middleware(RequestBodySizeLimitMiddleware)
     app.middleware("http")(request_logging_middleware)
     app.middleware("http")(request_id_middleware)
     if settings.disable_auth:
+
         async def override_security():
             return None
 
@@ -105,7 +101,9 @@ def create_app() -> FastAPI:
         app.dependency_overrides[get_token_payload] = override_get_token_payload
         app.dependency_overrides[get_current_auth_user] = override_get_current_auth_user
         app.dependency_overrides[get_token_payload_optional] = override_get_token_payload_optional
-        app.dependency_overrides[get_current_auth_user_optional] = override_get_current_auth_user_optional
+        app.dependency_overrides[get_current_auth_user_optional] = (
+            override_get_current_auth_user_optional
+        )
     app.include_router(api_router)
     app.include_router(auth_router)
     app.include_router(health_router)

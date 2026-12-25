@@ -70,9 +70,7 @@ def build_sitemap_entries(
         )
         for article_id, updated_at in article_entries
     )
-    entries.extend(
-        SitemapUrl(f"{site_url}/users/{writer_id}") for writer_id in writer_ids
-    )
+    entries.extend(SitemapUrl(f"{site_url}/users/{writer_id}") for writer_id in writer_ids)
     return entries
 
 
@@ -85,9 +83,7 @@ def split_sitemap_chunks(
     limit = SITEMAP_MAX_URLS if max_urls is None else max_urls
     if limit < 1:
         raise ValueError("max_urls must be positive")
-    return [
-        list(entries[start : start + limit]) for start in range(0, len(entries), limit)
-    ]
+    return [list(entries[start : start + limit]) for start in range(0, len(entries), limit)]
 
 
 def render_urlset(entries: Sequence[SitemapUrl]) -> bytes:
@@ -106,9 +102,9 @@ def render_sitemap_index(*, site_url: str, chunk_count: int) -> bytes:
     index = ET.Element(f"{{{SITEMAP_NAMESPACE}}}sitemapindex")
     for chunk_number in range(1, chunk_count + 1):
         sitemap = ET.SubElement(index, f"{{{SITEMAP_NAMESPACE}}}sitemap")
-        ET.SubElement(sitemap, f"{{{SITEMAP_NAMESPACE}}}loc").text = (
-            f"{site_url}{sitemap_chunk_path(chunk_number)}"
-        )
+        ET.SubElement(
+            sitemap, f"{{{SITEMAP_NAMESPACE}}}loc"
+        ).text = f"{site_url}{sitemap_chunk_path(chunk_number)}"
     return ET.tostring(index, encoding="utf-8", xml_declaration=True)
 
 

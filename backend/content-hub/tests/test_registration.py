@@ -33,9 +33,7 @@ def _long_username(length: int) -> str:
         ({"email": f"{uuid4().hex}{'a' * 7}@example.com"}, 422),
     ],
 )
-async def test_jwt_register_validation_bounds(
-    async_client, overrides, expected_status
-):
+async def test_jwt_register_validation_bounds(async_client, overrides, expected_status):
     payload = {
         "username": _unique("reg"),
         "email": f"{uuid4().hex}@example.com",
@@ -60,9 +58,7 @@ async def test_jwt_register_validation_bounds(
         "имя",
     ],
 )
-async def test_register_rejects_reserved_and_invalid_usernames(
-    async_client, username
-):
+async def test_register_rejects_reserved_and_invalid_usernames(async_client, username):
     response = await async_client.post(
         "/jwt/register/",
         json={
@@ -151,10 +147,7 @@ async def test_register_conflict_on_duplicate_username_or_email(
         },
     )
     assert duplicate_username.status_code == 409
-    assert (
-        duplicate_username.json()["detail"]
-        == "Username or email already exists."
-    )
+    assert duplicate_username.json()["detail"] == "Username or email already exists."
 
     duplicate_email = await async_client.post(
         "/jwt/register/",
@@ -165,10 +158,7 @@ async def test_register_conflict_on_duplicate_username_or_email(
         },
     )
     assert duplicate_email.status_code == 409
-    assert (
-        duplicate_email.json()["detail"]
-        == "Username or email already exists."
-    )
+    assert duplicate_email.json()["detail"] == "Username or email already exists."
 
 
 @pytest.mark.asyncio
