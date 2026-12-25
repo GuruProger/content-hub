@@ -23,6 +23,16 @@ updates:
     versioning-strategy: "increase"
     commit-message:
       prefix: "chore(deps)"
+    ignore:
+      # PrimeVue 5 switched to the PrimeUI License (license key required and an
+      # "Invalid PrimeUI License" notice is shown without one); the project stays
+      # on the MIT-licensed 4.x line. Upgrade deliberately with a license key.
+      - dependency-name: "primevue"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@primevue/nuxt-module"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@primeuix/themes"
+        update-types: ["version-update:semver-major"]
     groups:
       frontend-minor-patch:
         patterns: ["*"]
