@@ -1,6 +1,40 @@
 # Content Hub
 
-Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), bookmarks/saved stories, RSS/sitemap/robots, and JWT authentication, with a Nuxt 4 + PrimeVue 5 single-page frontend for auth, discovery, articles, comments, likes, saves and profiles.
+**A full-stack publishing platform for long-form software writing.** Content Hub pairs a FastAPI + PostgreSQL backend — users, articles with tags, comments, likes (on articles and comments), bookmarks, RSS/sitemap/robots, and RS256 JWT authentication — with a Nuxt 4 + PrimeVue 5 single-page frontend styled as an editorial print journal ("Grid & Ink") covering auth, discovery, articles, comments, likes, saves and profiles.
+
+![Content Hub home feed with the featured story](docs/screenshots/home.png)
+
+## Contents
+
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Tech stack](#tech-stack)
+- [Project structure](#project-structure)
+- [Quick start (Docker)](#quick-start-docker)
+- [Admin CLI](#admin-cli)
+- [Local development](#local-development)
+- [Environment variables](#environment-variables)
+- [Quality checks](#quality-checks)
+- [Tests](#tests)
+- [API documentation](#api-documentation)
+- [Frontend](#frontend)
+- [CI](#ci)
+
+## Screenshots
+
+Captured from the production frontend build with sample content:
+
+| Article reader | Writers directory |
+| --- | --- |
+| ![Article page with table of contents, reading progress and comments](docs/screenshots/article.png) | ![Writers directory with search and contributor list](docs/screenshots/writers.png) |
+
+| Profile | Saved stories |
+| --- | --- |
+| ![Author profile with published stories](docs/screenshots/profile.png) | ![Saved stories reading list](docs/screenshots/saved.png) |
+
+| Story editor | Sign in |
+| --- | --- |
+| ![New story editor with Write and Preview tabs](docs/screenshots/editor.png) | ![Sign in page](docs/screenshots/login.png) |
 
 ## Features
 
