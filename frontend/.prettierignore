@@ -2,6 +2,7 @@
 .output
 node_modules
 yarn.lock
+yarn-audit.json
 test-results
 playwright-report
 app/components.d.ts
