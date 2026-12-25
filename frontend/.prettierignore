@@ -1,0 +1,7 @@
+.nuxt
+.output
+node_modules
+yarn.lock
+test-results
+playwright-report
+app/components.d.ts

@@ -4,7 +4,15 @@ export default defineNuxtConfig({
   ssr: false,
   devtools: { enabled: false },
 
-  modules: ["@primevue/nuxt-module"],
+  modules: ["@primevue/nuxt-module", "@nuxt/eslint"],
+
+  // The module only generates `.nuxt/eslint.config.mjs`; formatting is handled by Prettier.
+  eslint: {
+    config: {
+      stylistic: false,
+    },
+  },
+
   css: ["~/assets/css/main.css"],
 
   runtimeConfig: {

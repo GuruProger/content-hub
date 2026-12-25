@@ -1,10 +1,10 @@
 {
   "$schema": "https://json.schemastore.org/prettierrc",
-  "semi": false,
+  "semi": true,
   "bracketSpacing": true,
-  "trailingComma": "none",
+  "trailingComma": "all",
   "printWidth": 120,
   "tabWidth": 2,
-  "arrowParens": "avoid",
+  "arrowParens": "always",
   "quoteProps": "as-needed"
 }
