@@ -1,0 +1,15 @@
+# Docker & operations
+
+[← Back to README](../README.md)
+
+## Images, Compose and healthchecks
+
+- The backend image runs as non-root UID/GID `1000` (matching the default Linux host user so read-only key mounts remain readable). Only application sources are copied; development files (`fake_data.py`, `pyrightconfig.json`, tests, docs) are excluded. The bind-mounted JWT keys must be readable by UID `1000` inside the container; if your host user has another UID or restrictive permissions and the backend exits with a missing/unreadable key error, grant local read access to the key files/group or override the container user (CI makes its throwaway keys `chmod 644` for this reason).
+- `backend/.env`, `backend/.env.example`, and JWT keys are **not** copied into the image (`.dockerignore` excludes them along with `**/*.pem`, `.venv`, and caches). Secrets arrive via env vars, and keys are mounted read-only at `/app/content-hub/keys`.
+- The Compose PostgreSQL service (`postgres:17`, digest-pinned) receives only `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, each required through `${VAR:?...}` interpolation; it has no `env_file`. Starting Compose without `--env-file ./backend/.env` fails fast. The backend service reads `backend/.env` via `env_file` and overrides `POSTGRES_HOST=postgres_db`/`POSTGRES_PORT=5432` internally. All three services use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
+- `backend/entrypoint.sh` runs `python scripts/migrate.py` before starting uvicorn (no reload in the container). The script waits for PostgreSQL, takes a PostgreSQL advisory lock so concurrent replicas apply migrations one at a time, runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure. `MIGRATE_TIMEOUT_SECONDS` (default `60`, read through `Settings`) sets the deadline; an invalid value prints `Invalid MIGRATE_TIMEOUT_SECONDS` and exits with code `2`.
+- The backend image defines a `HEALTHCHECK` against `GET http://127.0.0.1:8000/health` with `--start-period=90s` to cover the DB wait and migrations; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
+
+## Frontend Compose service
+
+In Docker Compose the `frontend` service builds `frontend/Dockerfile` (multi-stage with a digest-pinned `node:22-alpine`: build then `node .output/server/index.mjs` on port `3000` as non-root `node`), publishes `127.0.0.1:3000`, sets `NUXT_PUBLIC_API_BASE` to `http://localhost:${BACKEND_PORT:-8000}` by default so the browser calls the published backend host port (for example `http://localhost:9000` with `BACKEND_PORT=9000`), and sets `NUXT_API_INTERNAL_BASE=http://backend:8000` for the server-side SEO proxies. It waits for `backend` to become healthy (`depends_on: condition: service_healthy`) and exposes a Node-based HTTP healthcheck (`GET /`) against `http://127.0.0.1:3000/`. Override `NUXT_PUBLIC_API_BASE` (shell env or Compose override) when the browser reaches the backend at a different address, e.g. from another host; the backend port still has to be reachable from the browser.
