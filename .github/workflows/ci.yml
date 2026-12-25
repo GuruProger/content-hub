@@ -322,7 +322,15 @@ jobs:
           grep -qi '^content-type: application/xml' /tmp/frontend-sitemap.headers || { echo "::error::frontend /sitemap.xml has unexpected Content-Type"; exit 1; }
           grep -q '<urlset' /tmp/frontend-sitemap.xml || { echo "::error::frontend /sitemap.xml is missing <urlset"; exit 1; }
           grep -q '/writers' /tmp/frontend-sitemap.xml || { echo "::error::frontend /sitemap.xml is missing the writers page"; exit 1; }
-          echo "frontend robots.txt and sitemap.xml proxy correctly"
+
+          chunk_status="$(curl -sS -D /tmp/frontend-sitemap-chunk.headers -o /tmp/frontend-sitemap-chunk.xml -w '%{http_code}' http://127.0.0.1:3000/sitemap/1.xml)"
+          if [ "${chunk_status}" != "200" ]; then
+            echo "::error::frontend /sitemap/1.xml returned HTTP ${chunk_status}"
+            exit 1
+          fi
+          grep -qi '^content-type: application/xml' /tmp/frontend-sitemap-chunk.headers || { echo "::error::frontend /sitemap/1.xml has unexpected Content-Type"; exit 1; }
+          grep -q '<urlset' /tmp/frontend-sitemap-chunk.xml || { echo "::error::frontend /sitemap/1.xml is missing <urlset"; exit 1; }
+          echo "frontend robots.txt and sitemap proxies (including chunks) work correctly"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
