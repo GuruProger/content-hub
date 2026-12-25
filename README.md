@@ -1,6 +1,6 @@
 # Content Hub
 
-Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), bookmarks/saved stories, RSS/sitemap/robots, and JWT authentication, with a Nuxt 4 + PrimeVue 4 single-page frontend for auth, discovery, articles, comments, likes, saves and profiles.
+Backend for a blog / article platform: users, articles with tags, comments, likes (for articles and comments), bookmarks/saved stories, RSS/sitemap/robots, and JWT authentication, with a Nuxt 4 + PrimeVue 5 single-page frontend for auth, discovery, articles, comments, likes, saves and profiles.
 
 ## Features
 
@@ -10,16 +10,16 @@ Backend for a blog / article platform: users, articles with tags, comments, like
 - **Bookmarks** — authenticated saved stories at `/api/v1/bookmarks/`: idempotent-safe create/delete semantics (`403 No access.` for another user's `user_id`, `400 Bookmark already exists`, `404` for invisible targets) and a paginated list ordered by save time, excluding content hidden by banned/deleted authors.
 - **Comments** — CRUD with draft visibility, ownership checks, 1–10000 character content (whitespace-only/NUL rejected with `422`), SQLSTATE-based duplicate/FK error mapping, database-cascaded cleanup (`passive_deletes=True`), rowcount-based idempotent delete (concurrent double-delete → `404`), paginated/sortable lists by article and by user, article `comment_count`, and `author` plus like aggregates (`like_count`, `is_liked`) on every comment response; user comment lists include `article_title` for navigation.
 - **Likes** — likes for articles and for comments with draft visibility, SQLSTATE-based duplicate/FK error mapping, `created_at` on all like responses, rowcount-based idempotent delete (concurrent double-delete → `404`), and paginated/sortable lists by target and by user.
-- **Feeds & SEO** — public RSS 2.0 feed at `/feed.xml` (`limit` 1–50, `tag` and `user_id` filters, `Cache-Control: public, max-age=300`), XML sitemap at `/sitemap.xml`, and crawler rules at `/robots.txt`; all links are built from the validated bare-origin `SITE_URL`. Content from banned/soft-deleted authors is hidden from every public surface.
+- **Feeds & SEO** — public RSS 2.0 feed at `/feed.xml` (`limit` 1–50, `tag` and `user_id` filters, `Cache-Control: public, max-age=300`), XML sitemap at `/sitemap.xml` (switching to a `<sitemapindex>` with `/sitemap/{n}.xml` chunks, 50,000 URLs per file, once the URL count exceeds the protocol limit), and crawler rules at `/robots.txt`; all links are built from the validated bare-origin `SITE_URL`. Content from banned/soft-deleted authors is hidden from every public surface.
 - **Operations** — `GET /health` liveness/readiness check, wait-and-advisory-lock migrations before uvicorn, fixed container port `8000` with Compose `BACKEND_PORT` host mapping, 10 MiB request-body limit returning `413` before auth/parsing (plus a separate 5 MB avatar limit), structured request logging with `X-Request-ID` propagation/correlation and one traceback per unhandled error, hidden SQL bind parameters, pool pre-ping/10-second connect timeout, generic `500 Internal server error` responses, and a reduced single-column foreign-key index set (composite hot-query indexes cover those lookups).
 - **CORS** — allowed origins configured from the `CORS_ORIGINS` environment variable; wildcard `*` entries are rejected.
 - **Test suite** — pytest + httpx against a real PostgreSQL database, including migration tests on temporary databases and static docs/env drift checks. Tests defer database connection to fixtures, require a test target distinct from the application database (loopback aliases normalized), drop/recreate their own schema once per session, and truncate all tables after each database test for order-independent runs. Frontend unit tests (Vitest) and Playwright smoke tests cover the SPA.
-- **Quality gates** — Ruff lint/import checks, Pyright type checking, Vitest, production build and Playwright smoke tests run in CI alongside the backend suite; dependency audits (`pip-audit` and `yarn audit`) are blocking (the frontend lockfile is advisory-free; Python ignores only the unpatched Pillow CVE explicitly).
+- **Quality gates** — Ruff lint/import checks and formatting (`ruff format --check`), Pyright type checking, ESLint + Prettier checks, Vitest, production build and Playwright smoke tests run in CI alongside the backend suite; dependency audits (`pip-audit` and `yarn audit`) are blocking (the frontend lockfile is advisory-free; Python ignores only the unpatched Pillow CVE explicitly). Dependabot (`.github/dependabot.yml`) tracks pip, npm, Docker, and GitHub Actions updates weekly.
 
 ## Tech stack
 
 Python 3.12, FastAPI, SQLAlchemy 2 (async) + asyncpg, Alembic, Pydantic v2, PyJWT (RS256), bcrypt, Pillow, PostgreSQL, Docker Compose.
-Frontend: Nuxt 4 (SPA, `ssr: false`), Vue 3, PrimeVue 4 (`@primevue/nuxt-module`, custom Grid & Ink preset), TypeScript, Vitest, Playwright, Yarn 1 via Corepack.
+Frontend: Nuxt 4 (SPA, `ssr: false`), Vue 3, PrimeVue 5 (`@primevue/nuxt-module`, custom Grid & Ink preset), TypeScript, Vitest, Playwright, Yarn 1 via Corepack.
 
 ## Project structure
 
@@ -43,7 +43,7 @@ backend/
     keys/                         # JWT keys (gitignored, generate locally)
     tests/                        # pytest suite + migration tests (temp databases)
     fake_data.py                  # Faker-based data generator (idempotent tags/users)
-frontend/                         # Nuxt 4 + PrimeVue 4 SPA (Grid & Ink design)
+frontend/                         # Nuxt 4 + PrimeVue 5 SPA (Grid & Ink design)
   nuxt.config.ts                  # runtime config, PrimeVue module options
   app/                            # Nuxt app source directory (~ alias)
     app.vue, error.vue
@@ -51,11 +51,12 @@ frontend/                         # Nuxt 4 + PrimeVue 4 SPA (Grid & Ink design)
     assets/css/main.css           # Grid & Ink layout and components
     composables/, middleware/, plugins/ # auth store, API client, route guards
     pages/, components/, utils/, types/ # routes, UI, helpers, API types
-  server/routes/, server/utils/   # Nitro proxies for /robots.txt and /sitemap.xml
+  server/routes/, server/utils/   # Nitro proxies for /robots.txt, /sitemap.xml, /sitemap/{n}.xml
   e2e/                            # Playwright smoke suite
-  DockerFile                      # multi-stage production image (:3000)
+  Dockerfile                      # multi-stage production image (:3000)
 docker-compose.yml
 .github/workflows/ci.yml
+.github/dependabot.yml
 ```
 
 ## Quick start (Docker)
@@ -89,7 +90,7 @@ Docker notes:
 - The Compose PostgreSQL service (`postgres:17`, digest-pinned) receives only `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD`, each required through `${VAR:?...}` interpolation; it has no `env_file`. Starting Compose without `--env-file ./backend/.env` fails fast. The backend service reads `backend/.env` via `env_file` and overrides `POSTGRES_HOST=postgres_db`/`POSTGRES_PORT=5432` internally. All three services use `restart: always`; PostgreSQL has a `pg_isready` healthcheck and the backend starts only after it is healthy.
 - `backend/entrypoint.sh` runs `python scripts/migrate.py` before starting uvicorn (no reload in the container). The script waits for PostgreSQL, takes a PostgreSQL advisory lock so concurrent replicas apply migrations one at a time, runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure. `MIGRATE_TIMEOUT_SECONDS` (default `60`, read through `Settings`) sets the deadline; an invalid value prints `Invalid MIGRATE_TIMEOUT_SECONDS` and exits with code `2`.
 - The backend image defines a `HEALTHCHECK` against `GET http://127.0.0.1:8000/health` with `--start-period=90s` to cover the DB wait and migrations; verify manually with `curl http://localhost:${BACKEND_PORT:-8000}/health` → `{"status":"ok"}`.
-- The Compose `frontend` service builds `frontend/DockerFile` (digest-pinned Node base image), publishes `127.0.0.1:3000`, waits for the backend to become healthy (`depends_on: condition: service_healthy`), and has its own HTTP healthcheck (`GET /`). It receives `NUXT_PUBLIC_API_BASE`, defaulting to `http://localhost:${BACKEND_PORT:-8000}` for browser requests, and `NUXT_API_INTERNAL_BASE=http://backend:8000` so its Nitro server routes proxy `/robots.txt` and `/sitemap.xml` to the backend over the Compose network. Override `NUXT_PUBLIC_API_BASE` (shell env or Compose override) when the browser reaches the backend at a different address, e.g. from another host.
+- The Compose `frontend` service builds `frontend/Dockerfile` (digest-pinned Node base image), publishes `127.0.0.1:3000`, waits for the backend to become healthy (`depends_on: condition: service_healthy`), and has its own HTTP healthcheck (`GET /`). It receives `NUXT_PUBLIC_API_BASE`, defaulting to `http://localhost:${BACKEND_PORT:-8000}` for browser requests, and `NUXT_API_INTERNAL_BASE=http://backend:8000` so its Nitro server routes proxy `/robots.txt`, `/sitemap.xml`, and `/sitemap/{n}.xml` to the backend over the Compose network. Override `NUXT_PUBLIC_API_BASE` (shell env or Compose override) when the browser reaches the backend at a different address, e.g. from another host.
 
 ## Admin CLI
 
@@ -183,21 +184,30 @@ Frontend runtime variables (Nuxt only; not read by the backend):
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `NUXT_PUBLIC_API_BASE` | `http://localhost:8000` | Browser-facing API base URL exposed through `runtimeConfig.public.apiBase`; Compose sets it to `http://localhost:${BACKEND_PORT:-8000}` |
-| `NUXT_API_INTERNAL_BASE` | `http://localhost:8000` | Server-side (Nitro) upstream origin used by the `/robots.txt` and `/sitemap.xml` proxy routes; Compose sets it to `http://backend:8000` |
+| `NUXT_API_INTERNAL_BASE` | `http://localhost:8000` | Server-side (Nitro) upstream origin used by the `/robots.txt`, `/sitemap.xml`, and `/sitemap/{n}.xml` proxy routes; Compose sets it to `http://backend:8000` |
 
 > **Security:** `DISABLE_AUTH=true` is accepted only when `APP_ENV` is `development` or `test`. With any other `APP_ENV` (including the default `production`), `create_app()` raises `RuntimeError` and the app refuses to start. Both access and refresh tokens embed the user's `token_version` (`ver`) and are revoked together by `POST /jwt/logout/`, password changes, status changes, and account deletion; tokens are also rejected if `exp`/`iat` are missing or the key files cannot be loaded. See the API reference for details.
 
 ## Quality checks
 
-Ruff and Pyright are pinned in `backend/requirements-dev.txt` and run in CI:
+Ruff (lint + formatting) and Pyright are pinned in `backend/requirements-dev.txt` and run in CI:
 
 ```bash
 cd backend/content-hub
+ruff format --check .
 ruff check .
 pyright
 ```
 
 Ruff configuration lives in `backend/content-hub/pyproject.toml` (target Python 3.12, line length 99, rules `E4,E7,E9,F,I`; generated Alembic revisions are excluded). Pyright includes application modules, tests, scripts, and migrations via `pyrightconfig.json` with zero errors enforced.
+
+The frontend enforces Prettier formatting and ESLint (flat config via `@nuxt/eslint`, with formatting rules delegated to Prettier) in CI:
+
+```bash
+cd frontend
+corepack yarn format:check
+corepack yarn lint
+```
 
 Dependency audits are also part of the tooling (`pip-audit` is pinned in `backend/requirements-dev.txt`):
 
@@ -206,7 +216,9 @@ pip-audit -r backend/requirements.txt
 cd frontend && corepack yarn audit
 ```
 
-CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on any reported advisory (the current Nuxt 4 dependency tree has none). `black` was removed from `backend/requirements-dev.txt`; Ruff lint is the enforced Python check.
+CI runs both audits as blocking gates: `pip-audit` fails on any new advisory (with an explicit temporary ignore for `CVE-2026-137940` in Pillow, which has no fixed release yet), and the frontend audit fails on any reported advisory (the current Nuxt 4 dependency tree has none). `black` was removed from `backend/requirements-dev.txt`; `ruff format --check .` and Ruff lint are the enforced Python checks.
+
+The frontend keeps three forced Yarn `resolutions` (`glob`, `minimatch`, `tar`) on patched transitive versions; without them the Nuxt/Nitro dependency tree reports moderate/high advisories, so the strict `yarn audit` gate depends on them. Revisit them when upstream Nuxt/Nitro raises its minimum versions. Dependency updates are automated weekly via `.github/dependabot.yml` (pip, npm, Docker Compose/Dockerfiles, and GitHub Actions, with minor/patch grouped); major upgrades and the temporary Pillow ignore are handled manually.
 
 ## Tests
 
@@ -225,7 +237,7 @@ Full endpoint reference: [`backend/docs/api-endpoints.md`](backend/docs/api-endp
 
 ## Frontend
 
-The frontend in `frontend/` is a Nuxt 4 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 4 components with a custom preset). Its source lives in `frontend/app/` (Nuxt's default `app/` directory, aliased as `~`); Nitro routes stay in `frontend/server/`. It covers:
+The frontend in `frontend/` is a Nuxt 4 SPA (client-side rendering, `ssr: false`) styled with the Grid & Ink editorial design system (paper/ink/signal red, 12-column grid, PrimeVue 5 components with a custom preset). Its source lives in `frontend/app/` (Nuxt's default `app/` directory, aliased as `~`); Nitro routes stay in `frontend/server/`. It covers:
 
 - **Auth** — sign in, registration with client validation, logout (refresh+retry if the access token expired, with unsaved-draft confirm), persisted session in `localStorage`, single-flight refresh-token rotation on `401`, resilient init/refresh that preserves the session on network/5xx errors, and route guards for private pages.
 - **Feed & discovery** — featured story, latest list, pagination, tag filter (`/?tag=…`), full-text search (`?q=`), sorting (new/top/updated), server-backed topics (tag directory) with fallback, RSS alternate link and topic/author feed links, and honest empty/error/out-of-range-page states.
@@ -233,7 +245,7 @@ The frontend in `frontend/` is a Nuxt 4 SPA (client-side rendering, `ssr: false`
 - **Likes, comments & saved** — like/unlike articles and comments with reconciled state, comment sort toggle (Oldest/Newest), create/edit/delete comments with pagination, Save/Saved bookmark controls on cards and the article page, and a protected `/saved` list with pagination and removal.
 - **Profile** — public profile with avatar (base64 data URI or initials, with fallback badges in the writers directory), published stories, comments tab, owner tabs for all/published/drafts, and settings for username, bio, avatar upload, email and password changes (both require `current_password`), logout and soft account deletion.
 - **Writers directory** — searchable `/writers` page with active writers, published-story counts, pagination and initials badges.
-- **SEO routes** — the Nuxt/Nitro server proxies `/robots.txt` and `/sitemap.xml` from the backend (`frontend/server/routes/robots.txt.ts`, `sitemap.xml.ts` via `proxyUpstreamText`), preserving `Content-Type`/`Cache-Control` and returning `502` when the backend is unreachable. In Compose `NUXT_API_INTERNAL_BASE=http://backend:8000` points these routes at the API container.
+- **SEO routes** — the Nuxt/Nitro server proxies `/robots.txt`, `/sitemap.xml`, and `/sitemap/{n}.xml` chunks from the backend (`frontend/server/routes/robots.txt.ts`, `sitemap.xml.ts`, `sitemap/[chunk].ts` via `proxyUpstreamText`), preserving `Content-Type`/`Cache-Control` (invalid chunk names return `404`) and returning `502` when the backend is unreachable. In Compose `NUXT_API_INTERNAL_BASE=http://backend:8000` points these routes at the API container.
 - **Other pages** — `/about`, `/login`, `/register`, and a styled 404/error page.
 
 Routes: `/`, `/writers`, `/saved`, `/login`, `/register`, `/articles/new`, `/articles/:id`, `/articles/:id/edit`, `/users/:id`, `/about`.
@@ -245,6 +257,8 @@ cd frontend
 corepack yarn install     # Yarn 1.22.22 is pinned via packageManager; corepack enables it
 corepack yarn dev         # http://localhost:3000
 corepack yarn typecheck   # nuxt typecheck (vue-tsc)
+corepack yarn lint        # eslint .
+corepack yarn format:check  # prettier --check .
 corepack yarn test        # vitest run
 corepack yarn test:e2e:install  # install Playwright Chromium locally (CI uses --with-deps)
 corepack yarn test:e2e    # Playwright smoke tests (needs a reachable stack at E2E_BASE_URL)
@@ -252,15 +266,15 @@ corepack yarn build       # production build to .output/
 node .output/server/index.mjs   # serve the production build on :3000
 ```
 
-The Playwright smoke suite lives in `frontend/e2e/` and targets `E2E_BASE_URL` (default `http://localhost:3000`); it exercises registration, publishing an article with TOC anchors, comments, likes, saves, local draft restore, logout confirmation, the writers directory, and the frontend `/robots.txt`/`/sitemap.xml` proxies. CI runs it against the full Compose stack.
+The Playwright smoke suite lives in `frontend/e2e/` and targets `E2E_BASE_URL` (default `http://localhost:3000`); it exercises registration, publishing an article with TOC anchors, comments, likes, saves, local draft restore, logout confirmation, the writers directory, and the frontend `/robots.txt`/`/sitemap.xml` proxies (including `/sitemap/1.xml` and a `404` for invalid chunk ids). CI runs it against the full Compose stack.
 
-In Docker Compose the `frontend` service builds `frontend/DockerFile` (multi-stage with a digest-pinned `node:22-alpine`: build then `node .output/server/index.mjs` on port `3000` as non-root `node`), publishes `127.0.0.1:3000`, sets `NUXT_PUBLIC_API_BASE` to `http://localhost:${BACKEND_PORT:-8000}` by default so the browser calls the published backend host port (for example `http://localhost:9000` with `BACKEND_PORT=9000`), and sets `NUXT_API_INTERNAL_BASE=http://backend:8000` for the server-side SEO proxies. It waits for `backend` to be healthy and exposes a Node-based HTTP healthcheck against `http://127.0.0.1:3000/`. Override `NUXT_PUBLIC_API_BASE` (shell env or Compose override) when the browser reaches the backend at a different address, e.g. from another host; the backend port still has to be reachable from the browser.
+In Docker Compose the `frontend` service builds `frontend/Dockerfile` (multi-stage with a digest-pinned `node:22-alpine`: build then `node .output/server/index.mjs` on port `3000` as non-root `node`), publishes `127.0.0.1:3000`, sets `NUXT_PUBLIC_API_BASE` to `http://localhost:${BACKEND_PORT:-8000}` by default so the browser calls the published backend host port (for example `http://localhost:9000` with `BACKEND_PORT=9000`), and sets `NUXT_API_INTERNAL_BASE=http://backend:8000` for the server-side SEO proxies. It waits for `backend` to be healthy and exposes a Node-based HTTP healthcheck against `http://127.0.0.1:3000/`. Override `NUXT_PUBLIC_API_BASE` (shell env or Compose override) when the browser reaches the backend at a different address, e.g. from another host; the backend port still has to be reachable from the browser.
 
 ## CI
 
 GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `main`, pull requests, and manual dispatch. The workflow is read-only (`permissions: contents: read`); third-party actions (`actions/checkout@v4`, `actions/setup-python@v5`, `actions/setup-node@v4`) are pinned to commit SHAs, dependency caches use `frontend/yarn.lock`/`backend/requirements*.txt`, and the PostgreSQL image and Dockerfile base images are digest-pinned:
 
-- **quality** — installs dependencies, runs `ruff check .` and `pyright` in `backend/content-hub`, and runs the blocking `pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940` step.
+- **quality** — installs dependencies, runs `ruff format --check .`, `ruff check .`, and `pyright` in `backend/content-hub`, and runs the blocking `pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940` step.
 - **tests** — starts a digest-pinned PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
-- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, runs a blocking `yarn audit` gate that fails on any reported advisory, then runs `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
-- **docker** — builds and starts the full Compose stack (backend, PostgreSQL, frontend) with `--env-file ./backend/.env` (`SITE_URL=http://localhost:3000`), verifies Compose fails fast without it, waits for backend `/health`, confirms Alembic is at head, checks `/feed.xml` (`<rss`), `/sitemap.xml` (`<urlset`) and `/robots.txt` (`Sitemap:` line), waits for the frontend to return HTTP 200 on `http://127.0.0.1:3000/`, checks the frontend container's `NUXT_PUBLIC_API_BASE` is `http://localhost:8000`, verifies the frontend `/robots.txt` (`text/plain`) and `/sitemap.xml` (`application/xml`) proxies, then installs Chromium and runs the Playwright smoke suite (`yarn test:e2e`). The stack is always torn down with `docker compose ... down -v` (`if: always()`).
+- **frontend** — enables Corepack, installs with `yarn install --frozen-lockfile`, runs a blocking `yarn audit` gate that fails on any reported advisory, then runs `yarn format:check`, `yarn lint`, `yarn typecheck`, `yarn test`, and `yarn build` in `frontend/`.
+- **docker** — builds and starts the full Compose stack (backend, PostgreSQL, frontend) with `--env-file ./backend/.env` (`SITE_URL=http://localhost:3000`), verifies Compose fails fast without it, waits for backend `/health`, confirms Alembic is at head, checks `/feed.xml` (`<rss`), `/sitemap.xml` (`<urlset`) and `/robots.txt` (`Sitemap:` line), waits for the frontend to return HTTP 200 on `http://127.0.0.1:3000/`, checks the frontend container's `NUXT_PUBLIC_API_BASE` is `http://localhost:8000`, verifies the frontend `/robots.txt` (`text/plain`), `/sitemap.xml` (`application/xml`), and `/sitemap/1.xml` chunk proxies, then installs Chromium and runs the Playwright smoke suite (`yarn test:e2e`). The stack is always torn down with `docker compose ... down -v` (`if: always()`).
