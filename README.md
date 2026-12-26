@@ -121,3 +121,7 @@ Docker image, Compose service, entrypoint, healthcheck, and frontend container d
 | [Local development](docs/development.md) | Local setup, Admin CLI, quality checks, and the test suite. |
 | [Frontend](docs/frontend.md) | Nuxt 4 SPA features, routes, commands, and Playwright smoke suite. |
 | [CI](docs/ci.md) | GitHub Actions jobs, quality gates, and integration checks. |
+
+## License
+
+Released under the [MIT License](LICENSE).
