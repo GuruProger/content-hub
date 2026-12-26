@@ -40,6 +40,13 @@ Authorization: Bearer <access_token>
 - The admin endpoint `PATCH /api/v1/users/{user_id}/status` uses optional-token parsing followed by an admin check: a missing `Authorization` header returns `401 {"detail": "Not authenticated"}`, a non-Bearer/malformed header or invalid/inactive token returns the `401` errors above, and an active non-admin user receives `403 {"detail": "Admin access required"}`.
 - When `DISABLE_AUTH=true` is enabled in `development`/`test`, requests run as the persisted `dev` user (created on first use if missing). If the persisted `dev` user exists but is not `active`, requests fail closed with `403 {"detail": "Disabled-auth dev user is not active"}` and the user is never reactivated automatically. In any other `APP_ENV` the application refuses to start.
 
+### Rate limiting
+
+- `POST /jwt/login/` and `POST /jwt/register/` are limited per direct client IP (60-second sliding window); `POST /api/v1/comments/` is limited per authenticated user after ownership and content validation.
+- Exceeding a limit returns `429 {"detail": "Too many requests"}` with `Retry-After: <seconds>`; the limit resets as old attempts slide out of the 60-second window.
+- Limits are configured by `RATE_LIMIT_ENABLED`, `RATE_LIMIT_LOGIN_PER_MINUTE`, `RATE_LIMIT_REGISTER_PER_MINUTE`, and `RATE_LIMIT_COMMENT_PER_MINUTE` (see [Environment variables](#environment-variables)).
+- The limiter is in-memory (per process); behind a reverse proxy all requests share the proxy's client IP, and limits are independent per replica.
+
 Some read endpoints use **optional authentication**:
 
 - Articles: `GET /api/v1/articles/suggested/`, `GET /api/v1/articles/user/{user_id}`, `GET /api/v1/articles/{article_id}/related`, `GET /api/v1/articles/{article_id}`
@@ -108,6 +115,7 @@ All list endpoints return a page envelope:
 | `413` | Request body exceeds the 10 MB request size limit (`{"detail": "Request body too large"}`, checked before authentication/body parsing for both `Content-Length` and chunked bodies), or uploaded avatar file exceeds 5 MB before processing |
 | `415` | Avatar has an unsupported/corrupt image format or cannot be decoded as an image |
 | `422` | Request validation errors (invalid/missing body, query, or path values; strict-type violations; explicit `null` in article `PATCH`; whitespace-only article `title`/`content`; XML-invalid control characters — C0 controls other than tab/newline/carriage return, `U+FFFE`, `U+FFFF`, and surrogates — in article `title`/`content`/tags; NUL bytes in article `title`/`content`/tags, comment `content`, or query filters (`q`, `tag`, `tags`); whitespace-only comment `content`; invalid username characters or reserved username `dev`/`deleted_*`; password over 72 UTF-8 bytes; out-of-range lengths; `offset` above `1,000,000` on article lists; invalid date format) |
+| `429` | Rate limit exceeded on `POST /jwt/login/`, `POST /jwt/register/`, or `POST /api/v1/comments/`: `{"detail": "Too many requests"}` with an integer `Retry-After` header (seconds until the sliding window allows another attempt) |
 | `500` | Unexpected server/database failures return a generic response such as `{"detail": "Internal server error"}`; article CRUD maps database failures to `{"detail": "Database error"}` and unhandled failures to `{"detail": "Internal server error"}`. Internal exception details are never returned. |
 
 Standard validation errors use FastAPI's `{"detail": [...]}` format, where each entry contains only `loc`, `msg`, and `type`; request input values, URLs, and error contexts are stripped so rejected values (for example passwords) are never echoed back. Some `422` responses, such as invalid `start_date`/`end_date`, use a string `detail`.
@@ -1323,6 +1331,10 @@ Removes the authenticated user's bookmark for the article.
 | `SITE_URL` | `http://localhost:3000` | Public frontend bare origin used to build links in the RSS feed (`GET /feed.xml`), sitemap (`GET /sitemap.xml`, `GET /sitemap/{n}.xml`), and robots file (`GET /robots.txt`). Must be an `http` or `https` origin (`scheme://host[:port]`) with a host, no credentials, no path other than an optional `/`, no query, no fragment, and no whitespace; it is normalized to the origin without a trailing slash at configuration load. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes; must be `> 0` and `<= 43200` (30 days) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days; must be `> 0` and `<= 3650` (10 years) |
+| `RATE_LIMIT_ENABLED` | `true` | Enables per-minute rate limiting on login, registration, and comment creation; set `false` to disable the checks entirely |
+| `RATE_LIMIT_LOGIN_PER_MINUTE` | `10` | Maximum `POST /jwt/login/` attempts per client IP in a 60-second sliding window; must be `> 0` and `<= 10000` |
+| `RATE_LIMIT_REGISTER_PER_MINUTE` | `5` | Maximum `POST /jwt/register/` attempts per client IP in a 60-second sliding window; must be `> 0` and `<= 10000` |
+| `RATE_LIMIT_COMMENT_PER_MINUTE` | `20` | Maximum `POST /api/v1/comments/` requests per authenticated user in a 60-second sliding window; must be `> 0` and `<= 10000` |
 | `POSTGRES_HOST` | `localhost` | Application database host |
 | `POSTGRES_PORT` | `5432` | Application database port; valid range `1`–`65535` |
 | `POSTGRES_DB` | — (required) | Application database name |

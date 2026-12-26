@@ -3,6 +3,7 @@ import sys
 from collections.abc import AsyncGenerator
 from typing import TYPE_CHECKING
 
+import pytest
 import pytest_asyncio
 from sqlalchemy import NullPool, text
 from sqlalchemy.ext.asyncio import (
@@ -21,6 +22,18 @@ if PROJECT_ROOT not in sys.path:
 
 _engine: AsyncEngine | None = None
 _async_session_maker: async_sessionmaker[AsyncSession] | None = None
+
+
+@pytest.fixture(autouse=True)
+def _disable_rate_limits(monkeypatch: pytest.MonkeyPatch):
+    """Disable HTTP rate limiting for the suite; tests enable it explicitly."""
+    from core.config import settings
+    from core.rate_limit import rate_limiter
+
+    monkeypatch.setattr(settings, "rate_limit_enabled", False)
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()
 
 
 def _initialize_database() -> None:

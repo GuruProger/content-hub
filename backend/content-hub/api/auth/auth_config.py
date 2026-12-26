@@ -24,6 +24,7 @@ from api.auth.schemas import (
 from core.config import settings
 from core.models.db_helper import db_helper
 from core.models.user import AccountStatus, User
+from core.rate_limit import client_ip, enforce_rate_limit
 
 session_getter = db_helper.session_getter
 
@@ -319,9 +320,16 @@ def create_token_pair(user: User) -> Token:
 
 @router.post("/login/", response_model=Token)
 async def auth_user_jwt(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: AsyncSession = Depends(session_getter),
 ) -> Token:
+    enforce_rate_limit(
+        request,
+        bucket="login",
+        identity=client_ip(request),
+        limit=settings.rate_limit_login_per_minute,
+    )
     try:
         user_login = UserLoginInput(
             username=form_data.username,
@@ -402,9 +410,16 @@ async def auth_user_check_info(
     status_code=status.HTTP_201_CREATED,
 )
 async def register_user(
+    request: Request,
     user_data: UserCreateInput,
     session: AsyncSession = Depends(session_getter),
 ) -> Token:
+    enforce_rate_limit(
+        request,
+        bucket="register",
+        identity=client_ip(request),
+        limit=settings.rate_limit_register_per_minute,
+    )
     try:
         hashed_password = await run_in_threadpool(auth_utils.hash_password, user_data.password)
         new_user = User(

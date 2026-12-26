@@ -1,13 +1,15 @@
 from typing import Literal, Sequence
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_config import (
     get_current_auth_user,
     get_current_auth_user_optional,
 )
+from core.config import settings
 from core.models import Comment, User, db_helper
+from core.rate_limit import enforce_rate_limit
 from core.schemas.comment import CommentCreate, CommentOut, CommentUpdate
 from core.schemas.pagination import Page
 from core.schemas.validation import contains_nul_byte
@@ -130,6 +132,7 @@ async def get_comment_endpoint(
 
 @router.post("/", response_model=CommentOut, status_code=status.HTTP_201_CREATED)
 async def create_comment_endpoint(
+    request: Request,
     comment_in: CommentCreate,
     db: AsyncSession = Depends(db_helper.session_getter),
     current_user: User = Depends(get_current_auth_user),
@@ -140,6 +143,12 @@ async def create_comment_endpoint(
             detail="No access.",
         )
     _validate_comment_content(comment_in.content)
+    enforce_rate_limit(
+        request,
+        bucket="comment",
+        identity=str(current_user.id),
+        limit=settings.rate_limit_comment_per_minute,
+    )
     if not await is_article_visible(db, comment_in.article_id, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
