@@ -13,6 +13,7 @@ const STATUS_MESSAGES: Record<number, string> = {
   413: "File is too large",
   415: "Unsupported media type",
   422: "Validation error",
+  429: "Too many requests",
   500: "Server error",
 };
 

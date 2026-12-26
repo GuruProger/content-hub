@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
-import type { UserPublic, UserUpdateResponse } from "~/types/api";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { AuthSession, Page, UserPublic, UserUpdateResponse } from "~/types/api";
 import { useApi } from "~/composables/useApi";
 import { useAuth } from "~/composables/useAuth";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { formatDateTime, relativeTime } from "~/utils/format";
 import { validateBio, validateEmail, validatePassword, validateUsername } from "~/utils/validation";
 
 const props = defineProps<{
@@ -51,6 +52,12 @@ const showDeleteDialog = ref(false);
 const deleting = ref(false);
 const deleteError = ref("");
 const loggingOut = ref(false);
+
+// Active sessions
+const sessions = ref<AuthSession[]>([]);
+const sessionsLoading = ref(true);
+const sessionsError = ref("");
+const revokingSessionId = ref<number | null>(null);
 
 const currentEmail = computed(() => auth.user.value?.email || "");
 const previewUsername = computed(() => username.value || props.profile.username);
@@ -266,6 +273,54 @@ async function logout() {
     loggingOut.value = false;
   }
 }
+
+function sessionLabel(session: AuthSession): string {
+  return session.user_agent?.trim() || "Unknown device";
+}
+
+async function loadSessions() {
+  sessionsLoading.value = true;
+  sessionsError.value = "";
+  try {
+    const response = await api.get<Page<AuthSession>>("/jwt/sessions/", {
+      query: { limit: 50 },
+    });
+    sessions.value = response.items;
+  } catch (error) {
+    sessionsError.value = errorMessage(error);
+  } finally {
+    sessionsLoading.value = false;
+  }
+}
+
+async function revokeSession(session: AuthSession) {
+  revokingSessionId.value = session.id;
+  sessionsError.value = "";
+  try {
+    await api.del(`/jwt/sessions/${session.id}`);
+    if (session.is_current) {
+      auth.clearSession();
+      await navigateTo("/login");
+      return;
+    }
+    sessions.value = sessions.value.filter((item) => item.id !== session.id);
+  } catch (error) {
+    if (isApiError(error) && error.status === 404) {
+      sessions.value = sessions.value.filter((item) => item.id !== session.id);
+    } else if (isApiError(error) && error.status === 401) {
+      auth.clearSession();
+      await navigateTo("/login");
+    } else {
+      sessionsError.value = errorMessage(error);
+    }
+  } finally {
+    revokingSessionId.value = null;
+  }
+}
+
+onMounted(() => {
+  void loadSessions();
+});
 </script>
 
 <template>
@@ -411,6 +466,32 @@ async function logout() {
         <PrimeButton type="submit" label="Change password" :loading="passwordSaving" />
       </div>
     </form>
+
+    <div class="form-section" aria-labelledby="settings-sessions-title">
+      <h3 id="settings-sessions-title">Active sessions</h3>
+      <p>Devices currently signed in to your account. Revoking a session signs that device out immediately.</p>
+      <div v-if="sessionsError" class="alert alert-error" role="alert">{{ sessionsError }}</div>
+      <p v-if="sessionsLoading" class="field-hint">Loading sessions…</p>
+      <p v-else-if="!sessions.length" class="field-hint">No active sessions.</p>
+      <ul v-else class="sessions-list">
+        <li v-for="session in sessions" :key="session.id" class="session-row">
+          <div class="session-meta">
+            <strong>{{ sessionLabel(session) }}</strong>
+            <span v-if="session.is_current" class="session-current">This device</span>
+            <span class="field-hint">
+              Last used {{ relativeTime(session.last_used_at) }} · Expires {{ formatDateTime(session.expires_at) }}
+            </span>
+          </div>
+          <PrimeButton
+            :label="session.is_current ? 'Sign out this device' : 'Revoke session'"
+            class="btn-ghost"
+            :loading="revokingSessionId === session.id"
+            :disabled="revokingSessionId !== null && revokingSessionId !== session.id"
+            @click="revokeSession(session)"
+          />
+        </li>
+      </ul>
+    </div>
 
     <div class="form-section">
       <h3>Session</h3>

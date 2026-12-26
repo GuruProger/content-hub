@@ -14,6 +14,15 @@ export interface Me {
   logged_in_at: number;
 }
 
+export interface AuthSession {
+  id: number;
+  user_agent: string | null;
+  created_at: string;
+  last_used_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
 export interface UserPublic {
   id: number;
   username: string;

@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { mount } from "@vue/test-utils";
+import { flushPromises, mount } from "@vue/test-utils";
 import { defineComponent, h, nextTick } from "vue";
 import ProfileSettings from "./ProfileSettings.vue";
-import { describe, expect, it, vi } from "vitest";
-import type { UserPublic } from "~/types/api";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthSession, UserPublic } from "~/types/api";
+import { ApiError } from "~/utils/api-error";
 
 const mocks = vi.hoisted(() => {
   const user = {
@@ -133,6 +134,163 @@ function fieldValue(wrapper: ReturnType<typeof mount>, selector: string): string
   const element = wrapper.find(selector).element as HTMLInputElement | HTMLTextAreaElement;
   return element.value;
 }
+
+const SESSION_CURRENT: AuthSession = {
+  id: 11,
+  user_agent: "Chrome on Linux",
+  created_at: "2026-12-27T10:00:00",
+  last_used_at: "2026-12-27T10:05:00",
+  expires_at: "2027-01-03T10:00:00",
+  is_current: true,
+};
+
+const SESSION_OTHER: AuthSession = {
+  id: 12,
+  user_agent: null,
+  created_at: "2026-12-26T08:00:00",
+  last_used_at: "2026-12-26T09:00:00",
+  expires_at: "2027-01-02T08:00:00",
+  is_current: false,
+};
+
+beforeEach(() => {
+  vi.unstubAllGlobals();
+  mocks.api.get.mockReset();
+  mocks.api.get.mockResolvedValue({ items: [], total: 0, limit: 50, offset: 0 });
+  mocks.api.del.mockReset();
+  mocks.auth.clearSession.mockReset();
+});
+
+describe("ProfileSettings active sessions", () => {
+  it("loads sessions and revokes another device without touching the local session", async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal("navigateTo", navigateTo);
+    mocks.api.get.mockResolvedValue({
+      items: [SESSION_CURRENT, SESSION_OTHER],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+    mocks.api.del.mockResolvedValue(undefined);
+
+    const wrapper = mount(ProfileSettings, {
+      props: { profile: makeProfile() },
+      global: { stubs },
+    });
+    await flushPromises();
+
+    expect(mocks.api.get).toHaveBeenCalledWith("/jwt/sessions/", { query: { limit: 50 } });
+    expect(wrapper.findAll(".session-row")).toHaveLength(2);
+    expect(wrapper.text()).toContain("Chrome on Linux");
+    expect(wrapper.text()).toContain("Unknown device");
+    expect(wrapper.text()).toContain("This device");
+
+    const revokeButton = wrapper.findAll("button").find((button) => button.text() === "Revoke session");
+    expect(revokeButton).toBeTruthy();
+    await revokeButton!.trigger("click");
+    await flushPromises();
+
+    expect(mocks.api.del).toHaveBeenCalledWith("/jwt/sessions/12");
+    expect(wrapper.findAll(".session-row")).toHaveLength(1);
+    expect(wrapper.text()).toContain("Chrome on Linux");
+    expect(mocks.auth.clearSession).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("clears the local session and redirects when revoking the current device", async () => {
+    const navigateTo = vi.fn();
+    vi.stubGlobal("navigateTo", navigateTo);
+    mocks.api.get.mockResolvedValue({
+      items: [SESSION_CURRENT],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    mocks.api.del.mockResolvedValue(undefined);
+
+    const wrapper = mount(ProfileSettings, {
+      props: { profile: makeProfile() },
+      global: { stubs },
+    });
+    await flushPromises();
+
+    const button = wrapper.findAll("button").find((item) => item.text() === "Sign out this device");
+    expect(button).toBeTruthy();
+    await button!.trigger("click");
+    await flushPromises();
+
+    expect(mocks.api.del).toHaveBeenCalledWith("/jwt/sessions/11");
+    expect(mocks.auth.clearSession).toHaveBeenCalledTimes(1);
+    expect(navigateTo).toHaveBeenCalledWith("/login");
+    wrapper.unmount();
+  });
+
+  it("shows an error when sessions fail to load", async () => {
+    mocks.api.get.mockRejectedValue(new Error("Network down"));
+    const wrapper = mount(ProfileSettings, {
+      props: { profile: makeProfile() },
+      global: { stubs },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[role="alert"]').text()).toContain("Network down");
+    expect(wrapper.text()).toContain("No active sessions.");
+    wrapper.unmount();
+  });
+
+  it("drops a session that is already gone and keeps the row on other errors", async () => {
+    mocks.api.get.mockResolvedValue({
+      items: [SESSION_OTHER],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    mocks.api.del.mockRejectedValueOnce(new ApiError(404, "Session not found"));
+
+    const wrapper = mount(ProfileSettings, {
+      props: { profile: makeProfile() },
+      global: { stubs },
+    });
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Revoke session")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.findAll(".session-row")).toHaveLength(0);
+    expect(wrapper.text()).toContain("No active sessions.");
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("keeps the session row and shows the error when revoke fails", async () => {
+    mocks.api.get.mockResolvedValue({
+      items: [SESSION_OTHER],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    mocks.api.del.mockRejectedValue(new ApiError(500, "Server error"));
+
+    const wrapper = mount(ProfileSettings, {
+      props: { profile: makeProfile() },
+      global: { stubs },
+    });
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Revoke session")!
+      .trigger("click");
+    await flushPromises();
+    expect(mocks.api.del).toHaveBeenCalledWith("/jwt/sessions/12");
+    expect(wrapper.findAll(".session-row")).toHaveLength(1);
+    expect(wrapper.find('[role="alert"]').text()).toContain("Server error");
+    wrapper.unmount();
+  });
+});
 
 describe("ProfileSettings", () => {
   it("preserves unsaved username and bio edits when the profile reloads after email save", async () => {
