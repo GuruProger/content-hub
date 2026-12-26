@@ -3,6 +3,7 @@ __all__ = (
     "Base",
     "User",
     "Article",
+    "AuthSession",
     "LikeArticle",
     "LikeComment",
     "Bookmark",
@@ -12,6 +13,7 @@ __all__ = (
 )
 
 from .article import Article
+from .auth_session import AuthSession
 from .base import Base
 from .bookmark import Bookmark
 from .comment import Comment

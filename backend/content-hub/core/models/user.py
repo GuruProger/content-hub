@@ -11,6 +11,7 @@ from .mixins.timestamp_mixin import TimestampMixin
 
 if TYPE_CHECKING:
     from .article import Article
+    from .auth_session import AuthSession
     from .bookmark import Bookmark
     from .comment import Comment
     from .like_article import LikeArticle
@@ -96,6 +97,12 @@ class User(IDMixin, TimestampMixin, Base):
     )
     bookmarks: Mapped[List["Bookmark"]] = relationship(
         "Bookmark", back_populates="user", cascade="all, delete-orphan"
+    )
+    sessions: Mapped[List["AuthSession"]] = relationship(
+        "AuthSession",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
 
     def __repr__(self) -> str:
