@@ -14,6 +14,10 @@ All backend settings come from environment variables, optionally loaded from `ba
 | `SITE_URL` | `http://localhost:3000` | Public frontend bare origin (`scheme://host[:port]`) embedded in `/feed.xml`, `/sitemap.xml` and `/robots.txt` links; validated at load (http/https, no credentials/path/query/fragment/whitespace) and normalized without a trailing slash |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10` | Access-token lifetime in minutes (`expires_in` in token responses is this value in seconds); `> 0` and `<= 43200` (30 days) |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | Refresh-token lifetime in days; `> 0` and `<= 3650` (10 years) |
+| `RATE_LIMIT_ENABLED` | `true` | Toggle per-minute rate limiting on login/register (per client IP) and comment creation (per user); set `false` to disable |
+| `RATE_LIMIT_LOGIN_PER_MINUTE` | `10` | `POST /jwt/login/` attempts per client IP per 60-second sliding window; `> 0` and `<= 10000` |
+| `RATE_LIMIT_REGISTER_PER_MINUTE` | `5` | `POST /jwt/register/` attempts per client IP per 60-second sliding window; `> 0` and `<= 10000` |
+| `RATE_LIMIT_COMMENT_PER_MINUTE` | `20` | `POST /api/v1/comments/` requests per authenticated user per 60-second sliding window; `> 0` and `<= 10000` |
 | `POOL_SIZE` | `10` | SQLAlchemy connection pool size; must be `> 0` |
 | `MAX_OVERFLOW` | `20` | Maximum overflow connections above `POOL_SIZE`; must be `> 0` |
 | `MIGRATE_TIMEOUT_SECONDS` | `60` | Deadline in seconds for `scripts/migrate.py`/the container entrypoint while waiting for PostgreSQL, taking the advisory lock and running migrations; finite and `> 0`, read through `Settings` (process environment overrides `backend/.env`); invalid values exit with code `2` |

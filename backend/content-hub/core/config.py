@@ -212,6 +212,10 @@ class Settings(BaseSettings):
     cors_origins: str = DEFAULT_CORS_ORIGINS
     access_token_expire_minutes: int = Field(default=10, gt=0, le=MAX_ACCESS_TOKEN_EXPIRE_MINUTES)
     refresh_token_expire_days: int = Field(default=7, gt=0, le=MAX_REFRESH_TOKEN_EXPIRE_DAYS)
+    rate_limit_enabled: bool = True
+    rate_limit_login_per_minute: int = Field(default=10, gt=0, le=10_000)
+    rate_limit_register_per_minute: int = Field(default=5, gt=0, le=10_000)
+    rate_limit_comment_per_minute: int = Field(default=20, gt=0, le=10_000)
     migrate_timeout_seconds: float = Field(default=60.0, gt=0, allow_inf_nan=False)
     admin_password: SecretStr | None = None
 
