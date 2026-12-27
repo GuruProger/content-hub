@@ -2581,6 +2581,32 @@ main#main-content:focus {
   letter-spacing: 0.06em;
 }
 
+.password-input {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.password-input .p-inputtext {
+  flex: 1;
+  min-width: 0;
+}
+
+.password-toggle {
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  background: var(--ink);
+  color: var(--paper, #fff);
+}
+
 .danger-zone {
   border-top: 1px solid var(--red);
   margin-top: 30px;

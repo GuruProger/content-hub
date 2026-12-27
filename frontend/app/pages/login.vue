@@ -80,11 +80,9 @@ async function submit() {
           </div>
           <div class="form-field">
             <label class="field-label" for="login-password">Password</label>
-            <PrimePassword
+            <PasswordInput
+              id="login-password"
               v-model="password"
-              input-id="login-password"
-              :feedback="false"
-              toggle-mask
               autocomplete="current-password"
               placeholder="Your password"
               :invalid="Boolean(fieldErrors.password)"

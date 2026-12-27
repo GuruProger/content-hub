@@ -409,11 +409,9 @@ onMounted(() => {
         </div>
         <div class="form-field">
           <label class="field-label" for="settings-email-password">Current password</label>
-          <PrimePassword
+          <PasswordInput
+            id="settings-email-password"
             v-model="emailCurrentPassword"
-            input-id="settings-email-password"
-            :feedback="false"
-            toggle-mask
             autocomplete="current-password"
             :invalid="Boolean(emailFieldErrors.current_password)"
           />
@@ -434,11 +432,9 @@ onMounted(() => {
       <div class="form-grid">
         <div class="form-field">
           <label class="field-label" for="settings-new-password">New password</label>
-          <PrimePassword
+          <PasswordInput
+            id="settings-new-password"
             v-model="newPassword"
-            input-id="settings-new-password"
-            :feedback="false"
-            toggle-mask
             autocomplete="new-password"
             :invalid="Boolean(passwordFieldErrors.password)"
           />
@@ -449,11 +445,9 @@ onMounted(() => {
         </div>
         <div class="form-field">
           <label class="field-label" for="settings-password-current">Current password</label>
-          <PrimePassword
+          <PasswordInput
+            id="settings-password-current"
             v-model="passwordCurrentPassword"
-            input-id="settings-password-current"
-            :feedback="false"
-            toggle-mask
             autocomplete="current-password"
             :invalid="Boolean(passwordFieldErrors.current_password)"
           />

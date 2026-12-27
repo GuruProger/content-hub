@@ -607,9 +607,9 @@ watch(
                 :class="{ 'is-liked': article.is_liked }"
                 :disabled="likeBusy"
                 :aria-pressed="article.is_liked"
-                :aria-label="article.is_liked ? 'Unlike this story' : 'Like this story'"
                 @click="toggleArticleLike"
               >
+                <span class="sr-only">{{ article.is_liked ? "Unlike this story: " : "Like this story: " }}</span>
                 <span class="heart" aria-hidden="true">♥</span>
                 {{ article.like_count }} {{ article.like_count === 1 ? "like" : "likes" }}
               </button>

@@ -111,10 +111,10 @@ async function deleteComment() {
           :class="{ 'is-liked': comment.is_liked }"
           :disabled="busyLike"
           :aria-pressed="comment.is_liked"
-          :aria-label="`${comment.is_liked ? 'Unlike' : 'Like'} comment by ${authorName}`"
           @click="toggleLike"
         >
           <span class="heart" aria-hidden="true">♥</span>
+          <span class="sr-only">{{ comment.is_liked ? "Unlike" : "Like" }} comment by {{ authorName }}: </span>
           {{ comment.like_count }}
         </button>
         <template v-if="isOwner">

@@ -105,11 +105,9 @@ async function submit() {
           </div>
           <div class="form-field">
             <label class="field-label" for="register-password">Password</label>
-            <PrimePassword
+            <PasswordInput
+              id="register-password"
               v-model="password"
-              input-id="register-password"
-              :feedback="false"
-              toggle-mask
               autocomplete="new-password"
               placeholder="At least 8 characters"
               :invalid="Boolean(fieldErrors.password)"

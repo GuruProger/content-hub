@@ -67,16 +67,16 @@ const TextareaStub = defineComponent({
   },
 });
 
-const PasswordStub = defineComponent({
-  name: "PrimePassword",
+const PasswordInputStub = defineComponent({
+  name: "PasswordInput",
   inheritAttrs: false,
-  props: { modelValue: { type: String, default: "" }, inputId: String },
+  props: { modelValue: { type: String, default: "" }, id: String },
   emits: ["update:modelValue"],
   setup(props, { attrs, emit }) {
     return () =>
       h("input", {
         ...attrs,
-        id: props.inputId,
+        id: props.id,
         type: "password",
         value: props.modelValue,
         onInput: (event: Event) => emit("update:modelValue", (event.target as HTMLInputElement).value),
@@ -112,7 +112,7 @@ const AvatarStub = defineComponent({
 const stubs = {
   PrimeInputText: InputStub,
   PrimeTextarea: TextareaStub,
-  PrimePassword: PasswordStub,
+  PasswordInput: PasswordInputStub,
   PrimeButton: ButtonStub,
   PrimeDialog: DialogStub,
   AvatarBadge: AvatarStub,

@@ -17,10 +17,11 @@ const label = computed(() => initials(props.username));
 <template>
   <span
     class="avatar-badge"
+    role="img"
     :style="{ '--avatar-size': `${size}px` }"
     :aria-label="username ? `Avatar of ${username}` : undefined"
   >
-    <img v-if="src" :src="src" :alt="`${username || 'User'} avatar`" />
+    <img v-if="src" :src="src" alt="" />
     <span v-else aria-hidden="true">{{ label }}</span>
   </span>
 </template>
