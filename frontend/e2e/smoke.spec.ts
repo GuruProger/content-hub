@@ -37,6 +37,18 @@ async function loginViaUi(page: Page, user: TestUser): Promise<void> {
   await expect(page.locator(".site-header").getByRole("button", { name: "Log out" })).toBeVisible();
 }
 
+async function createPublishedStory(page: Page, title: string, content: string, tags = "e2e"): Promise<void> {
+  await page.locator(".site-header").getByRole("link", { name: "Write", exact: true }).click();
+  await expect(page).toHaveURL(/\/articles\/new$/);
+  await page.locator("#article-title").fill(title);
+  await page.locator("#article-content").fill(content);
+  await page.locator("#article-tags").fill(tags);
+  await page.locator("#article-published").check();
+  await page.getByRole("button", { name: "Save article" }).click();
+  await expect(page).toHaveURL(/\/articles\/\d+$/);
+  await expect(page.locator(".article-head h1")).toHaveText(title);
+}
+
 function headerLogoutButton(page: Page) {
   return page.locator(".site-header").getByRole("button", { name: "Log out" });
 }
@@ -218,4 +230,102 @@ test("renders the writers directory with initial badges instead of avatar images
   await expect(badge).toBeVisible();
   await expect(badge.locator("img")).toHaveCount(0);
   await expect(badge).toHaveText(/^[A-Z0-9?]{1,2}$/);
+});
+
+test("updates profile settings, lists active sessions and changes password", async ({ page }) => {
+  const user = uniqueUser("settings");
+  const newPassword = `${PASSWORD}-new`;
+  await registerViaUi(page, user);
+
+  await page.locator(".site-header .nav-user").click();
+  await expect(page).toHaveURL(/\/users\/\d+$/);
+  await page.getByRole("button", { name: "Edit profile" }).click();
+
+  const sessionsList = page.locator(".sessions-list");
+  await expect(sessionsList.locator(".session-row")).toHaveCount(1);
+  await expect(sessionsList.locator(".session-current")).toHaveText("This device");
+  await expect(sessionsList.getByRole("button", { name: "Sign out this device" })).toBeVisible();
+
+  const bio = `Updated bio ${user.username}`;
+  await page.locator("#settings-bio").fill(bio);
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(page.locator(".alert-success", { hasText: "Profile updated." })).toBeVisible();
+  await expect(page.locator(".profile-bio")).toContainText(bio);
+
+  await page.locator("#settings-new-password").fill(newPassword);
+  await page.locator("#settings-password-current").fill(user.password);
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page).toHaveURL(/\/login\?changed=1/);
+  await loginViaUi(page, { ...user, password: newPassword });
+});
+
+test("revokes the current session from profile settings", async ({ page }) => {
+  const user = uniqueUser("revoke");
+  await registerViaUi(page, user);
+
+  await page.locator(".site-header .nav-user").click();
+  await page.getByRole("button", { name: "Edit profile" }).click();
+
+  const row = page.locator(".session-row", { hasText: "This device" });
+  await expect(row).toBeVisible();
+  await row.getByRole("button", { name: "Sign out this device" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator(".site-header").getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+
+  await page.goto("/saved");
+  await expect(page).toHaveURL(/\/login\?redirect=(%2F|\/)saved/);
+});
+
+test("searches, sorts and filters published stories by tag", async ({ page }) => {
+  const user = uniqueUser("feed");
+  const suffix = Date.now().toString(36);
+  const title = `Feed discovery ${suffix}`;
+  const tag = `e2etag${suffix}`;
+  await registerViaUi(page, user);
+  await createPublishedStory(page, title, "Discovery test story body.", tag);
+
+  await page.goto("/");
+  await page.locator("#stories-search").fill(title);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page).toHaveURL(/[?&]q=/);
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+
+  await page.locator("#stories-sort").selectOption("top");
+  await expect(page).toHaveURL(/sort=top/);
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+
+  await page.goto(`/?tag=${tag}`);
+  await expect(page).toHaveURL(new RegExp(`tag=${tag}`));
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+});
+
+test("edits a comment and switches comment sort order", async ({ page }) => {
+  const user = uniqueUser("comments");
+  const title = `Comment tools ${user.username}`;
+  await registerViaUi(page, user);
+  await createPublishedStory(page, title, "Story for comment editing.");
+
+  const stamp = Date.now();
+  const first = `First comment ${stamp}`;
+  const second = `Second comment ${stamp + 1}`;
+  await page.getByLabel("Write a comment").fill(first);
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.locator(".comment-text", { hasText: first })).toBeVisible();
+
+  await page.getByLabel("Write a comment").fill(second);
+  await page.getByRole("button", { name: "Post comment" }).click();
+  await expect(page.locator(".comment-text", { hasText: second })).toBeVisible();
+
+  await expect(page.locator(".comment-text").first()).toHaveText(first);
+  await page.getByRole("button", { name: "Newest", exact: true }).click();
+  await expect(page.locator(".comment-text").first()).toHaveText(second);
+  await page.getByRole("button", { name: "Oldest", exact: true }).click();
+  await expect(page.locator(".comment-text").first()).toHaveText(first);
+
+  const edited = `${first} edited`;
+  const firstItem = page.locator("li.comment", { hasText: first });
+  await firstItem.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByLabel("Edit comment").fill(edited);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator(".comment-text", { hasText: edited })).toBeVisible();
 });
