@@ -8,7 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from api.auth.auth_utils import hash_password, validate_password
-from core.models import Article, User
+from core.models import Article, AuthSession, User
+from core.models.mixins.timestamp_mixin import utc_now
 from core.models.user import AccountStatus
 from core.schemas.user import (
     UserPublicSchema,
@@ -195,10 +196,20 @@ async def update_user(
         await session.execute(
             update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
         )
+        await _revoke_user_sessions(session, user.id)
 
     await session.commit()
     await session.refresh(user)
     return user
+
+
+async def _revoke_user_sessions(session: AsyncSession, user_id: int) -> None:
+    """Mark all active auth sessions of a user as revoked."""
+    await session.execute(
+        update(AuthSession)
+        .where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+        .values(revoked_at=utc_now())
+    )
 
 
 async def _apply_soft_delete(
@@ -219,6 +230,7 @@ async def _apply_soft_delete(
             token_version=User.token_version + 1,
         )
     )
+    await _revoke_user_sessions(session, user.id)
 
 
 @user_error_handler
@@ -298,6 +310,7 @@ async def update_user_status(
         await session.execute(
             update(User).where(User.id == user.id).values(token_version=User.token_version + 1)
         )
+        await _revoke_user_sessions(session, user.id)
     await session.commit()
     await session.refresh(user)
     return user

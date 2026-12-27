@@ -301,8 +301,8 @@ Prefix: `/jwt`
 
 | Token | Claims | Default lifetime |
 |-------|--------|------------------|
-| Access | `sub` (`str(user.id)`), `ver` (`user.token_version`), `username`, `email`, `type: "access"`, `iat`, `exp` | `ACCESS_TOKEN_EXPIRE_MINUTES=10` |
-| Refresh | `sub` (`str(user.id)`), `ver` (`user.token_version`), `type: "refresh"`, `iat`, `exp` | `REFRESH_TOKEN_EXPIRE_DAYS=7` |
+| Access | `sub` (`str(user.id)`), `ver` (`user.token_version`), `sid` (session ID), `username`, `email`, `type: "access"`, `iat`, `exp` | `ACCESS_TOKEN_EXPIRE_MINUTES=10` |
+| Refresh | `sub` (`str(user.id)`), `ver` (`user.token_version`), `sid` (session ID), `jti` (random token ID), `type: "refresh"`, `iat`, `exp` | `REFRESH_TOKEN_EXPIRE_DAYS=7` |
 
 - Tokens without a `type` claim are rejected.
 - Access tokens must have `type: "access"`; refresh tokens must have `type: "refresh"`.
@@ -310,13 +310,15 @@ Prefix: `/jwt`
 - A refresh token cannot be used on protected endpoints, and an access token cannot be used on `/jwt/refresh/`.
 - Tokens are bound to the immutable internal user ID in `sub` (not the username), so renaming a user does not invalidate or redirect tokens. Tokens issued before this change with a username in `sub` are rejected (`401 Invalid token`).
 - Access and refresh tokens carry `ver = user.token_version`; every authenticated check requires `ver` to equal the current `user.token_version`.
-- `POST /jwt/logout/`, password changes via `PATCH /api/v1/users/{user_id}`, admin status changes, and soft deletion increment `token_version` atomically, invalidating **all** existing access and refresh tokens for that user. There are no per-device sessions, refresh-token rotation, or reuse detection yet: exchanging one refresh token does not revoke it, provided its `ver` is still current.
+- Login, registration, and refresh issue tokens bound to a per-device `auth_session` row via `sid`. Access tokens are rejected as `401 Invalid token` once their session is revoked (`DELETE /jwt/sessions/{session_id}` or logout); tokens without a `sid` claim are validated by `ver` only.
+- `POST /jwt/refresh/` rotates the session's refresh token: the old refresh token becomes invalid immediately and a new access/refresh pair is issued for the same session. Presenting an already-rotated refresh token is treated as reuse: the session is revoked (all tokens for that session stop working) and the request returns `401 Invalid refresh token`.
+- `POST /jwt/logout/`, password changes via `PATCH /api/v1/users/{user_id}`, admin status changes, and soft deletion increment `token_version` atomically and revoke all sessions (`revoked_at`), invalidating **all** existing access and refresh tokens for that user.
 - Tokens are signed with RS256. The key files default to `keys/jwt-private.pem` and `keys/jwt-public.pem` under `backend/content-hub` and can be overridden with `JWT_PRIVATE_KEY_PATH` / `JWT_PUBLIC_KEY_PATH`; both files are validated at startup and a missing/unreadable key fails startup.
 - Non-`active` users (`deleted`, `banned`) cannot log in, refresh, or use existing access tokens.
 
 ### POST `/jwt/login/`
 
-Authenticates a user and issues a token pair.
+Authenticates a user, creates a new per-device session (recording the `User-Agent` header, truncated to 255 characters), and issues a token pair bound to that session.
 
 **Content-Type:** `application/x-www-form-urlencoded`
 
@@ -333,6 +335,7 @@ Authenticates a user and issues a token pair.
 | `401` | `Incorrect username or password` — wrong credentials, unknown username, or credentials failing username/password length or format validation (including >72 UTF-8 bytes) |
 | `401` | `Inactive user` — account status is `deleted` or `banned` (checked after password verification) |
 | `422` | Missing required form fields |
+| `429` | `Too many requests` with `Retry-After` — more than `RATE_LIMIT_LOGIN_PER_MINUTE` attempts from this client IP in the sliding 60-second window |
 
 Unknown usernames still run a bcrypt verification against a dummy hash so response timing does not reveal whether the account exists. Login normalizes `username` to lowercase; usernames are stored lowercase.
 
@@ -344,7 +347,7 @@ curl -X POST http://127.0.0.1:8000/jwt/login/ \
 
 ### POST `/jwt/register/`
 
-Registers a new active user and returns a token pair. This is the only public user-creation endpoint; `POST /api/v1/users/` was removed.
+Registers a new active user, creates a per-device session (recording the `User-Agent` header, truncated to 255 characters), and returns a token pair. This is the only public user-creation endpoint; `POST /api/v1/users/` was removed.
 
 **Request body (`application/json`, strict types):**
 
@@ -361,28 +364,29 @@ Registers a new active user and returns a token pair. This is the only public us
 | `201` | User created; returns `Token` |
 | `409` | `Username or email already exists.` |
 | `422` | Validation error, including username charset/reserved names, email/password length bounds, and password UTF-8 byte limit |
+| `429` | `Too many requests` with `Retry-After` — more than `RATE_LIMIT_REGISTER_PER_MINUTE` attempts from this client IP in the sliding 60-second window |
 
 ### POST `/jwt/refresh/`
 
-Exchanges a refresh token for a new access/refresh pair.
+Rotates the refresh token of a per-device session and returns a new access/refresh pair. The presented refresh token is invalidated on success.
 
 **Request body (`application/json`):**
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `refresh_token` | string | yes | A refresh JWT |
+| `refresh_token` | string | yes | A refresh JWT issued by login/register/previous refresh |
 
 **Responses**
 
 | Code | Description |
 |------|-------------|
-| `200` | New token pair (`Token`) bound to the user's current `token_version` |
-| `401` | `Invalid refresh token` — returned for malformed/expired/wrong-type/untyped tokens, tokens missing `exp` or `iat`, tokens without a usable `sub`, missing users, deleted/banned users, or a stale `ver` (revoked by logout, password/status change, or deletion) |
+| `200` | New token pair (`Token`) bound to the user's current `token_version` and the same session (`sid`); the old refresh token can no longer be used |
+| `401` | `Invalid refresh token` — returned for malformed/expired/wrong-type/untyped tokens, tokens missing `exp` or `iat`, tokens without a usable `sub`, missing/invalid/foreign `sid`, missing users, deleted/banned users, a stale `ver` (revoked by logout, password/status change, or deletion), a revoked or expired session, or reuse of an already-rotated refresh token (reuse revokes the session) |
 | `422` | Missing or invalid request body |
 
 ### POST `/jwt/logout/`
 
-Revokes all access and refresh tokens for the authenticated user.
+Revokes all access and refresh tokens for the authenticated user by incrementing `token_version` and marking every active session (`auth_session`) of the user as revoked. This is a logout-all-devices operation.
 
 **Authentication:** required (`access_token`).
 
@@ -392,9 +396,45 @@ Revokes all access and refresh tokens for the authenticated user.
 
 | Code | Description |
 |------|-------------|
-| `204` | `user.token_version` incremented atomically; no body. All previously issued access/refresh tokens for this user now fail with `401 Invalid token` / `401 Invalid refresh token`, including the token used for this request. |
+| `204` | `user.token_version` incremented and all user sessions revoked atomically; no body. All previously issued access/refresh tokens for this user now fail with `401 Invalid token` / `401 Invalid refresh token`, including the token used for this request. |
 | `401` | `Invalid token` / `Inactive user` for an invalid/inactive token |
 | `403` | `Not authenticated` for a missing or non-Bearer `Authorization` header |
+
+### GET `/jwt/sessions/`
+
+Lists the authenticated user's active per-device sessions (not revoked and not expired), newest first (`created_at DESC, id DESC`).
+
+**Authentication:** required (`access_token`).
+
+**Query parameters:** standard pagination (`limit` 1–100, default 20; `offset` >= 0, default 0); invalid values return `422`.
+
+**Response `200`:** page envelope (`items`, `total`, `limit`, `offset`) with `AuthSessionOut` items:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | integer | Session ID (matches the token's `sid`) |
+| `user_agent` | string \| null | `User-Agent` captured at login/register (truncated to 255 chars) |
+| `created_at` | string | Session creation timestamp (naive UTC ISO 8601) |
+| `last_used_at` | string | Last refresh timestamp (naive UTC ISO 8601) |
+| `expires_at` | string | Current refresh expiry (naive UTC ISO 8601) |
+| `is_current` | boolean | `true` when the session matches the access token's `sid` |
+
+**Errors:** `401 Invalid token` (including revoked/inactive session), `401 Inactive user`, `403 Not authenticated`, `422` for invalid pagination.
+
+### DELETE `/jwt/sessions/{session_id}`
+
+Revokes a single session owned by the authenticated user. Access and refresh tokens bound to that session (`sid`) stop working immediately.
+
+**Authentication:** required (`access_token`).
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `204` | Session marked revoked (`revoked_at`); no body |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `Not authenticated` |
+| `404` | `Session not found` — session does not exist, belongs to another user, is already revoked or expired, or the path segment is not numeric |
 
 ### GET `/jwt/users/me/`
 
@@ -1008,6 +1048,7 @@ The target article must be visible to the author: published articles and the aut
 | `403` | `No access.` or `Not authenticated` |
 | `404` | `Article not found` (missing or hidden draft); `Related object not found` for a foreign-key race (SQLSTATE `23503`) |
 | `422` | Validation error (including content bounds, strict type violations, whitespace-only content, and NUL bytes) |
+| `429` | `Too many requests` with `Retry-After` — more than `RATE_LIMIT_COMMENT_PER_MINUTE` comments from this user in the sliding 60-second window (checked after ownership and content validation) |
 
 ### PUT `/api/v1/comments/{comment_id}`
 
@@ -1358,7 +1399,7 @@ The test suite refuses to run against the application database: `tests/conftest.
 
 Docker startup: `backend/entrypoint.sh` runs `python scripts/migrate.py` before uvicorn. The script waits for PostgreSQL, acquires a PostgreSQL advisory lock (serializing concurrent replicas), runs `alembic upgrade head`, releases the lock, and exits non-zero on timeout or failure. Uvicorn always binds container port `8000`; `BACKEND_PORT` only changes the host-published port. The Compose backend service uses `restart: always`. Compose requires `--env-file ./backend/.env` and fails fast without it: the PostgreSQL service receives only `POSTGRES_DB`, `POSTGRES_USER`, and `POSTGRES_PASSWORD` via required `${VAR:?}` interpolation (no `env_file`). Published host ports bind to loopback only (`127.0.0.1:${POSTGRES_PORT:-5432}`, `127.0.0.1:${BACKEND_PORT:-8000}`, `127.0.0.1:3000`); the frontend waits for the backend healthcheck, sets `NUXT_API_INTERNAL_BASE=http://backend:8000` for its Nitro `/robots.txt` and `/sitemap.xml` proxies, and has its own HTTP healthcheck. The backend image contains only application sources (no `fake_data.py`, `pyrightconfig.json`, tests, or docs); `.dockerignore` excludes `.env`, `.env.example`, keys, `**/*.pem`, `.venv`, and caches. Its `HEALTHCHECK` uses `/health` with `--start-period=90s` to cover the DB wait and migrations.
 
-Migration `9b4e7c2a6d18` lowercases existing usernames and emails and fails if normalization would create duplicates; its downgrade is intentionally a no-op because the normalization is irreversible. Current head is `c3d5e7f9a1b2`, which drops single-column foreign-key indexes covered by the composite indexes added in `4f1c8b7d2e90` (downgrade recreates them).
+Migration `9b4e7c2a6d18` lowercases existing usernames and emails and fails if normalization would create duplicates; its downgrade is intentionally a no-op because the normalization is irreversible. Migration `c3d5e7f9a1b2` drops single-column foreign-key indexes covered by the composite indexes added in `4f1c8b7d2e90` (downgrade recreates them); current head is `8a2c4e6f9b10`, which adds the `auth_session` table (`fk_auth_session_user_id_user` cascading FK, `ix_auth_session_user_id`, UTC defaults).
 
 Admin CLI: `scripts/create_admin.py` never accepts a password in argv. It reads the password from `--password-stdin` (first line of stdin, highest precedence), then `ADMIN_PASSWORD` via Settings (process environment overrides `backend/.env`), then an interactive TTY prompt; otherwise it exits non-zero. `ADMIN_PASSWORD` is part of Settings but is consumed only by the CLI, not by the API.
 
@@ -1375,5 +1416,6 @@ Allowed origins are echoed in `Access-Control-Allow-Origin` (including for `OPTI
 
 - `expires_in` in `Token` equals `ACCESS_TOKEN_EXPIRE_MINUTES * 60`.
 - Access and refresh tokens are signed with RS256 and verified against the public key.
-- Each token includes `sub = str(user.id)` and `ver = user.token_version`; authenticated access and refresh checks require `ver` to equal the user's current `token_version`.
-- `POST /jwt/logout/`, password changes, admin status changes, and soft deletion increment `token_version`, revoking all existing access and refresh tokens for the user. There is no per-device session table, refresh-token rotation, or reuse detection yet.
+- Each token includes `sub = str(user.id)` and `ver = user.token_version`; authenticated access and refresh checks require `ver` to equal the user's current `token_version`. Session-bound tokens also carry `sid`; access checks reject a revoked session and refresh checks require an active, unexpired session whose stored sha256 hash matches the presented refresh token.
+- Refresh tokens are single-use: `POST /jwt/refresh/` rotates the token for the same session (`jti` makes each token unique), and reusing a rotated token revokes the session (`revoked_at`) and returns `401 Invalid refresh token`. Rate limiting can be disabled with `RATE_LIMIT_ENABLED=false`; limits apply per direct client IP (login/register) and per authenticated user (comment creation).
+- `POST /jwt/logout/`, password changes, admin status changes, and soft deletion increment `token_version` and revoke all active sessions, revoking all existing access and refresh tokens for the user. `GET /jwt/sessions/` lists active sessions; `DELETE /jwt/sessions/{session_id}` revokes one device's session. The rate limiter is in-memory per process (single-instance only).
