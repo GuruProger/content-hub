@@ -2,7 +2,7 @@
 
 [← Back to README](../README.md)
 
-GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `main`, pull requests, and manual dispatch. The workflow is read-only (`permissions: contents: read`); third-party actions (`actions/checkout@v4`, `actions/setup-python@v5`, `actions/setup-node@v4`) are pinned to commit SHAs, dependency caches use `frontend/yarn.lock`/`backend/requirements*.txt`, and the PostgreSQL image and Dockerfile base images are digest-pinned:
+GitHub Actions workflow `.github/workflows/ci.yml` runs four jobs on pushes to `main`, pull requests, and manual dispatch. The workflow is read-only (`permissions: contents: read`); third-party actions (`actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7`) are pinned to commit SHAs, dependency caches use `frontend/yarn.lock`/`backend/requirements*.txt`, and the PostgreSQL image and Dockerfile base images are digest-pinned:
 
 - **quality** — installs dependencies, runs `ruff format --check .`, `ruff check .`, and `pyright` in `backend/content-hub`, and runs the blocking `pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940` step.
 - **tests** — starts a digest-pinned PostgreSQL 17 service, creates `backend/.env` with distinct `POSTGRES_DB=content-hub` and `TEST_POSTGRES_DB=content-hub-test`, generates JWT keys, and runs `pytest -q` (including migration tests).
