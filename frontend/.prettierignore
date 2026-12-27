@@ -5,4 +5,5 @@ yarn.lock
 yarn-audit.json
 test-results
 playwright-report
+coverage
 app/components.d.ts

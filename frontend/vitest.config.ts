@@ -36,5 +36,17 @@ export default defineConfig({
     setupFiles: ["./vitest.setup.ts"],
     include: ["**/*.test.ts"],
     exclude: ["node_modules", ".nuxt", ".output", "dist"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "json-summary"],
+      include: ["app/**/*.{ts,vue}"],
+      exclude: ["app/**/*.test.ts", "app/types/**"],
+      thresholds: {
+        statements: 30,
+        branches: 34,
+        functions: 26,
+        lines: 31,
+      },
+    },
   },
 });
