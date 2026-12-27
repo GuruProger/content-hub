@@ -44,6 +44,14 @@ BOOKMARK_CASCADING_FKS = {
 BOOKMARK_INDEXES = {
     "ix_bookmark_user_id_created_at",
 }
+AUTH_SESSION_CASCADING_FKS = {
+    "fk_auth_session_user_id_user",
+}
+AUTH_SESSION_INDEXES = {
+    "ix_auth_session_user_id",
+}
+AUTH_SESSION_REVISION = "8a2c4e6f9b10"
+AUTH_SESSION_PREVIOUS_REVISION = "c3d5e7f9a1b2"
 REMOVED_REDUNDANT_INDEXES = {
     "ix_comment_article_id",
     "ix_comment_user_id",
@@ -351,7 +359,9 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
     assert REMOVED_REDUNDANT_INDEXES.isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
-    assert set(delete_rules) == EXPECTED_CASCADING_FKS | BOOKMARK_CASCADING_FKS
+    assert set(delete_rules) == (
+        EXPECTED_CASCADING_FKS | BOOKMARK_CASCADING_FKS | AUTH_SESSION_CASCADING_FKS
+    )
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
 
@@ -498,6 +508,40 @@ def test_bookmark_migration_creates_and_drops_table(migration_database):
     assert asyncio.run(_table_exists(migration_database, "bookmark"))
     indexes = asyncio.run(_fetch_indexes(migration_database))
     assert BOOKMARK_INDEXES <= indexes
+
+
+def test_auth_session_migration_creates_and_drops_table(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+    assert asyncio.run(_table_exists(migration_database, "auth_session"))
+
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert AUTH_SESSION_INDEXES <= indexes
+
+    defaults = asyncio.run(
+        _fetch_column_defaults(
+            migration_database,
+            "auth_session",
+            ("created_at", "last_used_at"),
+        )
+    )
+    for column_name in ("created_at", "last_used_at"):
+        default = defaults[column_name]
+        assert default is not None
+        assert "timezone('UTC'" in default
+
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert AUTH_SESSION_CASCADING_FKS <= set(delete_rules)
+    assert all(delete_rules[name] == "CASCADE" for name in AUTH_SESSION_CASCADING_FKS)
+
+    _run_alembic(migration_database, "downgrade", AUTH_SESSION_PREVIOUS_REVISION)
+    assert not asyncio.run(_table_exists(migration_database, "auth_session"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert AUTH_SESSION_INDEXES.isdisjoint(indexes)
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert AUTH_SESSION_CASCADING_FKS.isdisjoint(set(delete_rules))
+
+    _run_alembic(migration_database, "upgrade", AUTH_SESSION_REVISION)
+    assert asyncio.run(_table_exists(migration_database, "auth_session"))
 
 
 @pytest.mark.asyncio
