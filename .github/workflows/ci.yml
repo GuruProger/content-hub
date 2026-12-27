@@ -115,9 +115,9 @@ jobs:
           openssl genpkey -algorithm RSA -out keys/jwt-private.pem -pkeyopt rsa_keygen_bits:2048
           openssl rsa -pubout -in keys/jwt-private.pem -out keys/jwt-public.pem
 
-      - name: Run tests
+      - name: Run tests with coverage
         working-directory: backend/content-hub
-        run: python -m pytest -q
+        run: python -m pytest -q --cov=api --cov=core --cov=crud --cov=utils --cov=scripts --cov=main --cov-fail-under=78
 
   frontend:
     runs-on: ubuntu-latest
@@ -182,8 +182,8 @@ jobs:
       - name: Typecheck
         run: yarn typecheck
 
-      - name: Unit tests
-        run: yarn test
+      - name: Unit tests with coverage
+        run: yarn test:coverage
 
       - name: Build
         run: yarn build
