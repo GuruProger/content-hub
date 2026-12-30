@@ -73,6 +73,12 @@ test("key pages have no serious accessibility violations", async ({ page }) => {
   await expect(page.locator(".comment-text", { hasText: "Accessibility check comment" })).toBeVisible();
   await expectNoSeriousViolations(page, "/articles/:id (with comment)");
 
+  await page.getByRole("button", { name: `Reply to ${username}` }).click();
+  await page.getByRole("textbox", { name: `Reply to ${username}` }).fill("Accessibility check reply");
+  await page.getByRole("button", { name: "Post reply" }).click();
+  await expect(page.locator(".comment-replies .comment-text", { hasText: "Accessibility check reply" })).toBeVisible();
+  await expectNoSeriousViolations(page, "/articles/:id (with reply)");
+
   await page.locator(".site-header .nav-user").click();
   await expect(page).toHaveURL(/\/users\/\d+$/);
   await page.getByRole("button", { name: "Edit profile" }).click();

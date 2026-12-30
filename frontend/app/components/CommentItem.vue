@@ -4,13 +4,18 @@ import { errorMessage } from "~/utils/api-error";
 import { relativeTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
 
-const props = defineProps<{
-  comment: CommentOut;
-  currentUserId: number | null;
-  onToggleLike: (comment: CommentOut) => Promise<void>;
-  onUpdate: (comment: CommentOut, content: string) => Promise<void>;
-  onDelete: (comment: CommentOut) => Promise<void>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    comment: CommentOut;
+    currentUserId: number | null;
+    isReply?: boolean;
+    onToggleLike: (comment: CommentOut) => Promise<void>;
+    onUpdate: (comment: CommentOut, content: string) => Promise<void>;
+    onDelete: (comment: CommentOut) => Promise<void>;
+    onReply?: (comment: CommentOut, content: string) => Promise<void>;
+  }>(),
+  { isReply: false, onReply: undefined },
+);
 
 const editing = ref(false);
 const draft = ref(props.comment.content);
@@ -20,21 +25,64 @@ const busySave = ref(false);
 const busyDelete = ref(false);
 const localError = ref("");
 
-const isOwner = computed(() => props.currentUserId !== null && props.currentUserId === props.comment.user_id);
+const replying = ref(false);
+const replyDraft = ref("");
+const busyReply = ref(false);
+const replyError = ref("");
 
+const isOwner = computed(() => props.currentUserId !== null && props.currentUserId === props.comment.user_id);
 const authorName = computed(() => props.comment.author?.username || "Unknown");
+const canReply = computed(() => !props.isReply && Boolean(props.onReply));
 
 function startEdit() {
   draft.value = props.comment.content;
   localError.value = "";
   editing.value = true;
   confirmingDelete.value = false;
+  cancelReply();
 }
 
 function cancelEdit() {
   editing.value = false;
   draft.value = props.comment.content;
   localError.value = "";
+}
+
+function startReply() {
+  replying.value = true;
+  replyDraft.value = "";
+  replyError.value = "";
+  editing.value = false;
+  confirmingDelete.value = false;
+}
+
+function cancelReply() {
+  replying.value = false;
+  replyDraft.value = "";
+  replyError.value = "";
+}
+
+async function submitReply() {
+  if (!props.onReply) return;
+  const content = replyDraft.value;
+  const validationError = validateComment(content, {
+    blankMessage: "Write a reply before posting.",
+  });
+  if (validationError) {
+    replyError.value = validationError;
+    return;
+  }
+  busyReply.value = true;
+  replyError.value = "";
+  try {
+    await props.onReply(props.comment, content);
+    replying.value = false;
+    replyDraft.value = "";
+  } catch (error) {
+    replyError.value = errorMessage(error);
+  } finally {
+    busyReply.value = false;
+  }
 }
 
 async function saveEdit() {
@@ -83,8 +131,8 @@ async function deleteComment() {
 </script>
 
 <template>
-  <li class="comment">
-    <AvatarBadge :username="authorName" :size="40" />
+  <li class="comment" :class="{ 'is-reply': isReply }">
+    <AvatarBadge :username="authorName" :size="isReply ? 32 : 40" />
     <div class="comment-main">
       <div class="comment-head">
         <NuxtLink :to="`/users/${comment.user_id}`" class="comment-author">
@@ -117,11 +165,35 @@ async function deleteComment() {
           <span class="sr-only">{{ comment.is_liked ? "Unlike" : "Like" }} comment by {{ authorName }}: </span>
           {{ comment.like_count }}
         </button>
+        <button
+          v-if="canReply"
+          type="button"
+          class="comment-action"
+          :aria-label="`Reply to ${authorName}`"
+          @click="startReply"
+        >
+          Reply
+        </button>
         <template v-if="isOwner">
           <button type="button" class="comment-action" @click="startEdit">Edit</button>
           <button type="button" class="comment-action" @click="confirmingDelete = true">Delete</button>
         </template>
       </div>
+
+      <form v-if="replying && canReply" class="comment-reply-form" @submit.prevent="submitReply">
+        <PrimeTextarea
+          v-model="replyDraft"
+          rows="3"
+          :aria-label="`Reply to ${authorName}`"
+          :placeholder="`Reply to ${authorName}…`"
+          :invalid="Boolean(replyError)"
+        />
+        <div v-if="replyError" class="field-error" role="alert">{{ replyError }}</div>
+        <div class="comment-edit-actions">
+          <PrimeButton type="submit" label="Post reply" class="btn-sm" :loading="busyReply" />
+          <PrimeButton label="Cancel" class="btn-ghost btn-sm" :disabled="busyReply" @click="cancelReply" />
+        </div>
+      </form>
 
       <div v-if="confirmingDelete && !editing" class="comment-edit-actions">
         <span class="field-error">Delete this comment?</span>
@@ -130,6 +202,19 @@ async function deleteComment() {
       </div>
 
       <p v-if="localError" class="field-error" role="alert">{{ localError }}</p>
+
+      <ol v-if="!isReply && comment.replies?.length" class="comment-replies">
+        <CommentItem
+          v-for="reply in comment.replies"
+          :key="reply.id"
+          :comment="reply"
+          :current-user-id="currentUserId"
+          :is-reply="true"
+          :on-toggle-like="onToggleLike"
+          :on-update="onUpdate"
+          :on-delete="onDelete"
+        />
+      </ol>
     </div>
   </li>
 </template>

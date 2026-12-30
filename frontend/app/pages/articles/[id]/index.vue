@@ -5,6 +5,7 @@ import { errorMessage, isApiError } from "~/utils/api-error";
 import { buildTableOfContents, readingProgressPercent } from "~/utils/article";
 import { reconcileSaveError } from "~/utils/bookmarks";
 import { copyTextToClipboard } from "~/utils/clipboard";
+import { addReplyToTree, countComments, removeCommentFromTree, updateCommentTree } from "~/utils/comments";
 import { formatDate, readingTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
 
@@ -131,6 +132,7 @@ const readLabel = computed(() => readingTime(article.value?.content || ""));
 const hasMoreComments = computed(
   () => commentsOffset.value < commentsTotal.value && comments.value.length < commentsTotal.value,
 );
+const totalComments = computed(() => countComments(comments.value));
 
 function compareComments(a: CommentOut, b: CommentOut): number {
   const timeA = Date.parse(a.created_at);
@@ -435,7 +437,13 @@ async function submitComment() {
     });
     if (requestId !== articleRequestId || article.value?.id !== targetId) return;
     if (!comments.value.some((item) => item.id === created.id)) {
-      comments.value = sortComments([...comments.value, created]);
+      const rootComment: CommentOut = {
+        ...created,
+        parent_id: null,
+        replies: created.replies ?? [],
+        reply_count: created.reply_count ?? 0,
+      };
+      comments.value = sortComments([...comments.value, rootComment]);
     }
     commentsTotal.value += 1;
     newComment.value = "";
@@ -446,12 +454,33 @@ async function submitComment() {
   }
 }
 
+async function submitReply(root: CommentOut, content: string) {
+  if (!article.value) return;
+  if (!(await requireAuth())) throw new Error("Sign in to reply.");
+  const uid = auth.user.value?.id;
+  if (!uid) throw new Error("Sign in to reply.");
+  const targetId = article.value.id;
+  const requestId = articleRequestId;
+  const created = await api.post<CommentOut>("/api/v1/comments/", {
+    content,
+    article_id: targetId,
+    user_id: uid,
+    parent_id: root.id,
+  });
+  if (requestId !== articleRequestId || article.value?.id !== targetId) return;
+  comments.value = addReplyToTree(comments.value, root.id, {
+    ...created,
+    parent_id: root.id,
+    replies: [],
+    reply_count: 0,
+  });
+}
+
 async function updateComment(comment: CommentOut, content: string) {
   const requestId = articleRequestId;
   const updated = await api.put<CommentOut>(`/api/v1/comments/${comment.id}`, { content });
   if (requestId !== articleRequestId) return;
-  const index = comments.value.findIndex((item) => item.id === comment.id);
-  if (index >= 0) comments.value[index] = updated;
+  comments.value = updateCommentTree(comments.value, updated);
 }
 
 async function deleteComment(comment: CommentOut) {
@@ -462,9 +491,12 @@ async function deleteComment(comment: CommentOut) {
     if (!(isApiError(error) && error.status === 404)) throw error;
   }
   if (requestId !== articleRequestId) return;
-  comments.value = comments.value.filter((item) => item.id !== comment.id);
-  commentsTotal.value = Math.max(0, commentsTotal.value - 1);
-  commentsOffset.value = Math.max(0, commentsOffset.value - 1);
+  const removed = removeCommentFromTree(comments.value, comment.id);
+  comments.value = removed.items;
+  if (removed.removedRoot) {
+    commentsTotal.value = Math.max(0, commentsTotal.value - 1);
+    commentsOffset.value = Math.max(0, commentsOffset.value - 1);
+  }
 }
 
 async function deleteArticle() {
@@ -673,7 +705,7 @@ watch(
               <h2 id="comments-title">Comments</h2>
               <div class="comments-head-tools">
                 <span>
-                  {{ commentsTotal }} {{ commentsTotal === 1 ? "reply" : "replies" }} ·
+                  {{ totalComments }} {{ totalComments === 1 ? "comment" : "comments" }} ·
                   {{ commentOrder === "asc" ? "oldest first" : "newest first" }}
                 </span>
                 <div class="comment-sort" role="group" aria-label="Sort comments">
@@ -716,6 +748,7 @@ watch(
                 :on-toggle-like="toggleCommentLike"
                 :on-update="updateComment"
                 :on-delete="deleteComment"
+                :on-reply="auth.isAuthenticated.value ? submitReply : undefined"
               />
             </ol>
             <p v-else-if="commentsLoaded && !commentsError" class="field-hint">
@@ -768,8 +801,8 @@ watch(
                 <span>rating</span>
               </div>
               <div class="rail-stat">
-                <b>{{ commentsTotal }}</b>
-                <span>{{ commentsTotal === 1 ? "comment" : "comments" }}</span>
+                <b>{{ totalComments }}</b>
+                <span>{{ totalComments === 1 ? "comment" : "comments" }}</span>
               </div>
             </div>
           </div>

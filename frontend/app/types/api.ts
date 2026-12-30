@@ -136,6 +136,7 @@ export interface CommentOut {
   author: AuthorBrief;
   parent_id?: number | null;
   reply_count?: number;
+  replies?: CommentOut[];
   created_at: string;
   like_count: number;
   is_liked: boolean;
