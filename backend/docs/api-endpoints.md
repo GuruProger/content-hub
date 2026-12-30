@@ -728,7 +728,7 @@ Prefix: `/api/v1/articles`
 
 **Tag (`TagReadSchema`):** `{"id": int, "name": string}`
 
-**`ArticleReadSchema`** — returned by `POST /`, `GET /{article_id}`, and `PATCH /{article_id}`:
+**`ArticleReadSchema`** — returned by `POST /`, `GET /{article_id}`, `PATCH /{article_id}`, and the cover endpoints:
 
 | Field | Type | Description |
 |-------|------|-------------|
@@ -746,10 +746,11 @@ Prefix: `/api/v1/articles`
 | `is_liked` | boolean | Whether the authenticated viewer liked the article; `false` for anonymous |
 | `is_saved` | boolean | Whether the authenticated viewer bookmarked the article; `false` for anonymous |
 | `tags` | array | `TagReadSchema[]` in persisted tag order |
+| `cover` | string \| null | Base64-encoded JPEG/PNG cover image; `null` when the article has no cover |
 
 **`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/`, `GET /user/{user_id}`, `GET /following/`, `GET /api/v1/bookmarks/`, and `GET /{article_id}/related`:
 
-Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`response_model_exclude_none=True`) unless `include_content=true` is requested on `GET /suggested/`. `GET /user/{user_id}` never includes content. Previews omit the `content` key entirely rather than returning `"content": null`.
+Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`response_model_exclude_none=True`) unless `include_content=true` is requested on `GET /suggested/`. `GET /user/{user_id}` never includes content. Previews omit the `content` key entirely rather than returning `"content": null`; the same applies to `cover` when the article has no cover.
 
 **Behavior notes:**
 
@@ -1009,6 +1010,46 @@ Deletes an article and removes any tags that become unused. Only the author may 
 | Code | Description |
 |------|-------------|
 | `204` | Deleted; no body |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` (visible article owned by another user) / `Not authenticated` |
+| `404` | `Article not found` (missing, hidden draft, or article by a banned/soft-deleted author) |
+
+### PUT `/api/v1/articles/{article_id}/cover`
+
+Uploads or replaces the article cover image. Only the author may change it. Visibility is checked first: a missing article, another user's draft, or an article by a banned/soft-deleted author returns `404 {"detail": "Article not found"}`; a visible article owned by another user returns `403 {"detail": "No access."}`.
+
+**Authentication:** required.
+
+**Request body (`multipart/form-data`):**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `cover` | file | yes | Image upload (JPEG/PNG/WEBP/GIF content type, max 5 MB, dimensions max 2000×2000). EXIF orientation is applied; the image is re-encoded as PNG when it has alpha, otherwise JPEG for JPEG uploads and PNG for PNG/WEBP/GIF uploads |
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | Updated `ArticleReadSchema` with `cover` set to the base64-encoded processed image |
+| `400` | Non-image content type (`File must be an image`), dimensions above 2000×2000, decompression bomb, or re-encoded file above 5 MB; validation errors use `detail: {"loc": "cover", "msg": "..."}` |
+| `401` | `Invalid token` / `Inactive user` |
+| `403` | `No access.` (visible article owned by another user) / `Not authenticated` |
+| `404` | `Article not found` (missing, hidden draft, or article by a banned/soft-deleted author) |
+| `413` | Uploaded file exceeds 5 MB (`detail: {"loc": "cover", "msg": "File size exceeds maximum allowed 5MB"}`) |
+| `415` | Unsupported content type/format or invalid image bytes (`Uploaded file is not a valid image`) |
+| `422` | Missing `cover` field or malformed multipart request |
+
+### DELETE `/api/v1/articles/{article_id}/cover`
+
+Removes the article cover. Only the author may remove it; visibility and ownership errors match `PUT`. Idempotent when the article has no cover.
+
+**Authentication:** required.
+
+**Responses**
+
+| Code | Description |
+|------|-------------|
+| `200` | Updated `ArticleReadSchema` with `cover: null` |
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` (visible article owned by another user) / `Not authenticated` |
 | `404` | `Article not found` (missing, hidden draft, or article by a banned/soft-deleted author) |

@@ -81,6 +81,9 @@ COMMENT_REPLY_INDEXES = {
 }
 COMMENT_REPLY_REVISION = "f3c5d7a9b1e2"
 COMMENT_REPLY_PREVIOUS_REVISION = "e7a1c3d5f9b2"
+ARTICLE_COVER_COLUMN = "cover"
+ARTICLE_COVER_REVISION = "b7d9e1f3a5c8"
+ARTICLE_COVER_PREVIOUS_REVISION = "f3c5d7a9b1e2"
 AUTH_SESSION_PREVIOUS_REVISION = "c3d5e7f9a1b2"
 REMOVED_REDUNDANT_INDEXES = {
     "ix_comment_article_id",
@@ -563,6 +566,20 @@ def test_notification_migration_creates_and_drops_table(migration_database):
 
     _run_alembic(migration_database, "upgrade", NOTIFICATION_REVISION)
     assert asyncio.run(_table_exists(migration_database, "notification"))
+
+
+def test_article_cover_migration_adds_and_drops_nullable_column(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+    columns = asyncio.run(_fetch_columns(migration_database, "article"))
+    assert columns.get(ARTICLE_COVER_COLUMN) == "YES"
+
+    _run_alembic(migration_database, "downgrade", ARTICLE_COVER_PREVIOUS_REVISION)
+    columns = asyncio.run(_fetch_columns(migration_database, "article"))
+    assert ARTICLE_COVER_COLUMN not in columns
+
+    _run_alembic(migration_database, "upgrade", ARTICLE_COVER_REVISION)
+    columns = asyncio.run(_fetch_columns(migration_database, "article"))
+    assert columns.get(ARTICLE_COVER_COLUMN) == "YES"
 
 
 def test_downgrade_past_head_restores_status_default_and_reaches_base(

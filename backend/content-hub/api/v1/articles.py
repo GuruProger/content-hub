@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta
 from typing import Annotated, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth.auth_config import (
@@ -20,6 +20,7 @@ from core.schemas.pagination import Page
 from core.schemas.validation import TAG_MAX_LENGTH, contains_nul_byte
 from crud import articles as articles_crud
 from crud.visibility import is_article_visible_to
+from utils.article_utils import process_cover
 
 router = APIRouter(tags=["Articles"])
 
@@ -393,4 +394,67 @@ async def delete_article_endpoint(
     await articles_crud.delete_article(
         session=session,
         article_id=article_id,
+    )
+
+
+@router.put("/{article_id:int}/cover", response_model=ArticleReadSchema)
+async def upload_article_cover_endpoint(
+    article_id: int,
+    cover: UploadFile = File(...),
+    session: Annotated[AsyncSession, Depends(db_helper.session_getter)] = None,
+    current_user: User = Depends(get_current_auth_user),
+) -> ArticleReadSchema:
+    article = await articles_crud.get_article(session=session, article_id=article_id)
+    if not is_article_visible_to(article, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
+    if article.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No access.",
+        )
+    processed = await process_cover(cover)
+    if processed is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"loc": "cover", "msg": "File must be an image"},
+        )
+    updated = await articles_crud.set_article_cover(
+        session=session,
+        article_id=article_id,
+        cover=processed,
+    )
+    stats = await articles_crud.get_article_stats(session, [updated.id], viewer_id=current_user.id)
+    return articles_crud.build_article_read(
+        updated, stats.get(updated.id, articles_crud.ArticleStats())
+    )
+
+
+@router.delete("/{article_id:int}/cover", response_model=ArticleReadSchema)
+async def delete_article_cover_endpoint(
+    article_id: int,
+    session: Annotated[AsyncSession, Depends(db_helper.session_getter)] = None,
+    current_user: User = Depends(get_current_auth_user),
+) -> ArticleReadSchema:
+    article = await articles_crud.get_article(session=session, article_id=article_id)
+    if not is_article_visible_to(article, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Article not found",
+        )
+    if article.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No access.",
+        )
+    updated = await articles_crud.set_article_cover(
+        session=session,
+        article_id=article_id,
+        cover=None,
+    )
+    stats = await articles_crud.get_article_stats(session, [updated.id], viewer_id=current_user.id)
+    return articles_crud.build_article_read(
+        updated, stats.get(updated.id, articles_crud.ArticleStats())
     )

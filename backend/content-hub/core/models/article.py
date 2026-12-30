@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING, List
 
-from sqlalchemy import REAL, Boolean, ForeignKey, Index, String, Text, text
+from sqlalchemy import REAL, Boolean, ForeignKey, Index, LargeBinary, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base
@@ -71,6 +71,7 @@ class Article(IDMixin, TimestampMixin, Base):
         ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
     )
     is_published: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    cover: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
 
     author: Mapped["User"] = relationship("User", back_populates="articles")
     like_articles: Mapped[List["LikeArticle"]] = relationship(

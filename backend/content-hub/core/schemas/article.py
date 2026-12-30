@@ -125,6 +125,7 @@ class ArticleReadSchema(ArticleBaseSchema):
     is_liked: bool = False
     is_saved: bool = False
     tags: List[TagReadSchema] = []
+    cover: Optional[str] = None
 
 
 class ArticlePreviewSchema(BaseModel, ConfigMixin):
@@ -143,6 +144,7 @@ class ArticlePreviewSchema(BaseModel, ConfigMixin):
     is_liked: bool = False
     is_saved: bool = False
     tags: List[TagReadSchema] = []
+    cover: Optional[str] = None
     content: Optional[str] = None  # Просто Optional с None по умолчанию
 
     class Config(ConfigMixin.Config):

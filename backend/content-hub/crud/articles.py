@@ -1,3 +1,4 @@
+import base64
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Sequence
@@ -157,6 +158,20 @@ async def update_article(
 
 
 @article_error_handler
+async def set_article_cover(
+    session: AsyncSession,
+    article_id: int,
+    cover: bytes | None,
+) -> Article:
+    """Store or remove an article cover and return the reloaded article."""
+    article = await get_article(session=session, article_id=article_id)
+    article.cover = cover
+    await session.commit()
+    session.expire(article)
+    return await get_article(session=session, article_id=article_id)
+
+
+@article_error_handler
 async def delete_article(
     session: AsyncSession,
     article_id: int,
@@ -227,6 +242,7 @@ def _preview_load_fields(include_content: bool = False) -> list:
         Article.created_at,
         Article.updated_at,
         Article.is_published,
+        Article.cover,
     ]
     if include_content:
         fields.append(Article.content)
@@ -543,6 +559,13 @@ async def get_article_stats(
     }
 
 
+def _article_cover_payload(article: Article) -> str | None:
+    cover = article.cover
+    if not cover:
+        return None
+    return base64.b64encode(cover).decode("utf-8")
+
+
 def _article_tags_payload(article: Article) -> list[TagReadSchema]:
     return [
         TagReadSchema(id=article_tag.tag.id, name=article_tag.tag.name)
@@ -573,6 +596,7 @@ def build_article_preview(
         is_liked=stats.is_liked,
         is_saved=stats.is_saved,
         tags=_article_tags_payload(article),
+        cover=_article_cover_payload(article),
         content=article.content if include_content else None,
     )
 
@@ -600,4 +624,5 @@ def build_article_read(
         is_liked=stats.is_liked,
         is_saved=stats.is_saved,
         tags=_article_tags_payload(article),
+        cover=_article_cover_payload(article),
     )

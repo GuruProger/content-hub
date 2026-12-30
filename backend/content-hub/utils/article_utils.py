@@ -1,6 +1,6 @@
 from typing import Any, Iterable, List, cast
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from core.schemas.validation import (
     contains_invalid_xml_char,
     contains_nul_byte,
 )
+from utils.image_utils import process_image
 
 
 def validate_tags(tags: List[str], max_tags: int) -> list[str]:
@@ -119,3 +120,18 @@ async def delete_unused_tags(session: AsyncSession, tag_ids: Iterable[int]) -> i
     )
     result = await session.execute(stmt)
     return cast(CursorResult[Any], result).rowcount or 0
+
+
+async def process_cover(
+    cover: UploadFile | None,
+    max_size_mb: int = 5,
+    max_dimensions: tuple[int, int] = (2000, 2000),
+) -> bytes | None:
+    """Validate and re-encode an uploaded article cover image."""
+    return await process_image(
+        cover,
+        field="cover",
+        label="Cover",
+        max_size_mb=max_size_mb,
+        max_dimensions=max_dimensions,
+    )
