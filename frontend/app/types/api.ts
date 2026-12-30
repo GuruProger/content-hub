@@ -30,6 +30,46 @@ export interface UserPublic {
   created_at: string;
   rating: number;
   avatar: string | null;
+  followers_count?: number;
+  following_count?: number;
+  is_following?: boolean;
+}
+
+export type AdminUserStatus = "active" | "banned" | "deleted";
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  email: string;
+  is_admin: boolean;
+  status: AdminUserStatus;
+  bio: string | null;
+  created_at: string;
+  rating: number;
+}
+
+export interface FollowUser {
+  id: number;
+  username: string;
+  bio: string | null;
+  created_at: string;
+  published_article_count: number;
+  followers_count?: number;
+  is_following?: boolean;
+}
+
+export type NotificationType = "comment" | "like_article" | "like_comment" | "follow";
+
+export interface NotificationOut {
+  id: number;
+  type: NotificationType;
+  actor: AuthorBrief;
+  article_id: number | null;
+  article_title: string | null;
+  comment_id: number | null;
+  comment_excerpt: string | null;
+  created_at: string;
+  read_at: string | null;
 }
 
 /** PATCH /api/v1/users/{id} replaces the avatar URL with a boolean status. */
@@ -59,6 +99,8 @@ export interface WriterSummary {
   bio: string | null;
   created_at: string;
   published_article_count: number;
+  followers_count?: number;
+  is_following?: boolean;
 }
 
 export interface Article {
@@ -76,6 +118,7 @@ export interface Article {
   is_liked: boolean;
   is_saved: boolean;
   tags: TagRead[];
+  cover_url?: string | null;
 }
 
 export interface BookmarkOut {
@@ -91,6 +134,8 @@ export interface CommentOut {
   article_title: string;
   user_id: number;
   author: AuthorBrief;
+  parent_id?: number | null;
+  reply_count?: number;
   created_at: string;
   like_count: number;
   is_liked: boolean;
