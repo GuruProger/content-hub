@@ -48,6 +48,14 @@ async function handleLogout() {
           >
             Saved
           </NuxtLink>
+          <NuxtLink
+            v-if="auth.isAuthenticated.value"
+            to="/following"
+            class="nav-link"
+            :class="{ 'router-link-active': route.path === '/following' }"
+          >
+            Following
+          </NuxtLink>
           <NuxtLink to="/about" class="nav-link">About</NuxtLink>
           <NuxtLink
             v-if="auth.user.value?.is_admin"

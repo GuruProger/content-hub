@@ -3,6 +3,7 @@ import { nextTick } from "vue";
 import type { Article, CommentOut, Page, UserPublic } from "~/types/api";
 import { errorMessage, isApiError } from "~/utils/api-error";
 import { commentPreview } from "~/utils/comments";
+import { followersLabel, followingLabel } from "~/utils/follows";
 import { formatDate, relativeTime } from "~/utils/format";
 import { buildAuthorFeedUrl } from "~/utils/feed";
 
@@ -91,7 +92,7 @@ async function loadProfile(options: { silent?: boolean } = {}) {
     return;
   }
   try {
-    const loaded = await api.get<UserPublic>(`/api/v1/users/${userId.value}`, { auth: false });
+    const loaded = await api.get<UserPublic>(`/api/v1/users/${userId.value}`);
     if (requestId !== profileRequestId) return;
     profile.value = loaded;
   } catch (error) {
@@ -279,6 +280,15 @@ function onTabKeydown(event: KeyboardEvent, current: ArticleFilter) {
   });
 }
 
+function onFollowUpdated(payload: { isFollowing: boolean; followersCount: number }) {
+  if (!profile.value) return;
+  profile.value = {
+    ...profile.value,
+    is_following: payload.isFollowing,
+    followers_count: payload.followersCount,
+  };
+}
+
 async function onSettingsUpdated() {
   // Refresh in place so the settings panel and its success message stay mounted.
   await loadProfile({ silent: true });
@@ -350,7 +360,11 @@ watch(
             <h1>{{ profile.username }}</h1>
             <div class="profile-meta">
               Joined {{ formatDate(profile.created_at) }}<br />
-              Rating {{ profile.rating }}
+              Rating {{ profile.rating }}<br />
+              <span class="profile-follow-counts">
+                {{ followersLabel(profile.followers_count ?? 0) }} ·
+                {{ followingLabel(profile.following_count ?? 0) }}
+              </span>
             </div>
           </div>
         </div>
@@ -361,6 +375,14 @@ watch(
           </p>
         </div>
         <div class="profile-actions">
+          <FollowButton
+            v-if="!isOwner"
+            :user-id="profile.id"
+            :username="profile.username"
+            :is-following="profile.is_following ?? false"
+            :followers-count="profile.followers_count ?? 0"
+            @updated="onFollowUpdated"
+          />
           <a
             :href="authorFeedUrl"
             class="section-link profile-rss"

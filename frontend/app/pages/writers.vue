@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import type { Page, WriterSummary } from "~/types/api";
 import { errorMessage } from "~/utils/api-error";
+import { followersLabel } from "~/utils/follows";
 import { formatDate } from "~/utils/format";
 import {
   buildWritersApiQuery,
@@ -48,7 +49,6 @@ async function loadWriters() {
         page: page.value,
         q: activeQuery.value,
       }),
-      auth: false,
     });
     if (currentRequest !== requestId) return;
     writers.value = response.items;
@@ -193,12 +193,22 @@ watch(activeQuery, (value) => {
               <p v-else class="writer-bio writer-bio-empty">No bio yet.</p>
               <p class="writer-meta">
                 <span>{{ publishedStoriesLabel(writer.published_article_count) }}</span>
+                <span>{{ followersLabel(writer.followers_count ?? 0) }}</span>
                 <span>Joined {{ formatDate(writer.created_at) }}</span>
               </p>
             </div>
-            <NuxtLink :to="`/users/${writer.id}`" class="writer-link">
-              Profile <span aria-hidden="true">→</span>
-            </NuxtLink>
+            <div class="writer-actions">
+              <FollowButton
+                :user-id="writer.id"
+                :username="writer.username"
+                :is-following="writer.is_following ?? false"
+                :followers-count="writer.followers_count ?? 0"
+                compact
+              />
+              <NuxtLink :to="`/users/${writer.id}`" class="writer-link">
+                Profile <span aria-hidden="true">→</span>
+              </NuxtLink>
+            </div>
           </li>
         </ol>
         <div class="pager">

@@ -3594,3 +3594,92 @@ main#main-content:focus {
   color: var(--muted);
   font-size: 12px;
 }
+
+/* ==========================================================================
+   Follows
+   ========================================================================== */
+
+.follow-control {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.follow-control.is-compact {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.follow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 16px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.follow-btn:hover:not(:disabled) {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--paper);
+}
+
+.follow-btn.is-following {
+  background: transparent;
+  color: var(--ink);
+}
+
+.follow-btn.is-following:hover:not(:disabled) {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--paper);
+}
+
+.follow-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.follow-btn:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+
+.follow-count {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.follow-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.writer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.profile-follow-counts {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink);
+}
