@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from core.config import settings
 
+from .admin import router as admin_router
 from .articles import router as articles_router
 from .bookmarks import router as bookmarks_router
 from .comment import router as comments_router
@@ -41,4 +42,8 @@ router.include_router(
 router.include_router(
     bookmarks_router,
     prefix=settings.api.v1.bookmarks,
+)
+router.include_router(
+    admin_router,
+    prefix=settings.api.v1.admin,
 )

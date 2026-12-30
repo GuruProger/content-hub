@@ -45,6 +45,9 @@ class UserPublicSchema(BaseModel):
     created_at: datetime
     rating: int
     avatar: str | bool | None
+    followers_count: int = 0
+    following_count: int = 0
+    is_following: bool = False
 
     class Config:
         from_attributes = True
@@ -58,3 +61,29 @@ class WriterSummarySchema(BaseModel):
     bio: str | None = None
     created_at: datetime
     published_article_count: int = 0
+    followers_count: int = 0
+    is_following: bool = False
+
+
+class AdminUserSchema(BaseModel):
+    """Administrator view of a user account."""
+
+    id: int
+    username: str
+    email: str
+    is_admin: bool
+    status: AccountStatus
+    bio: str | None = None
+    created_at: datetime
+    rating: int
+
+    class Config:
+        from_attributes = True
+
+
+class FollowOutSchema(BaseModel):
+    """Follow relationship returned after follow/unfollow or in follow lists."""
+
+    follower_id: int
+    following_id: int
+    created_at: datetime

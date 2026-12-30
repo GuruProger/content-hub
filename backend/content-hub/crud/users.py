@@ -12,6 +12,7 @@ from core.models import Article, AuthSession, User
 from core.models.mixins.timestamp_mixin import utc_now
 from core.models.user import AccountStatus
 from core.schemas.user import (
+    AdminUserSchema,
     UserPublicSchema,
     UserUpdateSchema,
     WriterSummarySchema,
@@ -102,6 +103,54 @@ async def get_writers_page(
             published_article_count=int(row.published_article_count or 0),
         )
         for row in rows
+    ]
+    return items, total
+
+
+async def get_admin_users_page(
+    session: AsyncSession,
+    *,
+    limit: int = 20,
+    offset: int = 0,
+    search: str | None = None,
+    status: AccountStatus | None = None,
+) -> tuple[list[AdminUserSchema], int]:
+    """Return a page of accounts for administrator moderation."""
+    filters = []
+    normalized = search.strip() if search else ""
+    if normalized:
+        pattern = f"%{_escape_like(normalized)}%"
+        filters.append(
+            or_(
+                User.username.ilike(pattern, escape="\\"),
+                User.email.ilike(pattern, escape="\\"),
+            )
+        )
+    if status is not None:
+        filters.append(User.status == status)
+
+    total_stmt = select(func.count(User.id)).where(*filters)
+    total = int((await session.execute(total_stmt)).scalar_one())
+    stmt = (
+        select(User)
+        .where(*filters)
+        .order_by(User.created_at.desc(), User.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    rows = (await session.execute(stmt)).scalars().all()
+    items = [
+        AdminUserSchema(
+            id=user.id,
+            username=user.username,
+            email=user.email,
+            is_admin=user.is_admin,
+            status=user.status,
+            bio=user.bio,
+            created_at=user.created_at,
+            rating=user.rating,
+        )
+        for user in rows
     ]
     return items, total
 

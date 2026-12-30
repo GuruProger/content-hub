@@ -466,6 +466,29 @@ Returns the authenticated user's account information.
 
 ---
 
+## Admin API
+
+Prefix: `/api/v1/admin`
+
+All endpoints require an active administrator (`GET /jwt/users/me/` shows `is_admin: true`). Anonymous requests get `401 Not authenticated`; non-admin users get `403 Admin access required`.
+
+### GET `/api/v1/admin/users/`
+
+Returns a page of accounts for moderation, including admins, banned and soft-deleted users.
+
+| Query | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | integer | `20` | Page size, `1..100` |
+| `offset` | integer | `0` | Offset, `0..1000000` |
+| `q` | string | — | Case-insensitive substring search in `username` or `email` (max 200 chars; NUL byte returns `422`) |
+| `status` | string | — | Optional filter: `active`, `banned`, or `deleted` (other values return `422`) |
+
+Ordering: `created_at` descending, then `id` descending.
+
+Response: `Page[AdminUserSchema]` with `id`, `username`, `email`, `is_admin`, `status` (`active`/`banned`/`deleted`), `bio`, `created_at`, `rating`. Passwords and avatars are never returned. Status changes use `PATCH /api/v1/users/{user_id}/status`.
+
+---
+
 ## Users API
 
 Prefix: `/api/v1/users`

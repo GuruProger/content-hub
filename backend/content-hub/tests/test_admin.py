@@ -622,3 +622,103 @@ async def test_admin_cli_reports_missing_password(monkeypatch, capsys):
     assert exit_code == 1
     captured = capsys.readouterr()
     assert "Password is required" in captured.err
+
+
+@pytest.mark.asyncio
+async def test_admin_users_list_authorization(async_client, normal_user):
+    response = await async_client.get("/api/v1/admin/users/")
+    assert response.status_code == 401, response.text
+    assert response.json()["detail"] == "Not authenticated"
+
+    invalid = await async_client.get(
+        "/api/v1/admin/users/",
+        headers={"Authorization": "Bearer invalid.token.value"},
+    )
+    assert invalid.status_code == 401
+    assert invalid.json()["detail"] == "Invalid token"
+
+    tokens = await _login(async_client, normal_user.username, "test_password")
+    forbidden = await async_client.get(
+        "/api/v1/admin/users/",
+        headers={"Authorization": f"Bearer {tokens['access_token']}"},
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["detail"] == "Admin access required"
+
+
+@pytest.mark.asyncio
+async def test_admin_users_list_search_filter_pagination(
+    async_client, admin_user, normal_user, get_async_session: AsyncSession
+):
+    suffix = uuid4().hex[:8]
+    banned = await _create_user(
+        get_async_session,
+        prefix=f"target_{suffix}",
+        status=AccountStatus.BANNED,
+    )
+    deleted = await _create_user(
+        get_async_session,
+        prefix=f"gone_{suffix}",
+        status=AccountStatus.DELETED,
+    )
+    tokens = await _login(async_client, admin_user.username, "admin_password")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    listing = await async_client.get("/api/v1/admin/users/", headers=headers)
+    assert listing.status_code == 200, listing.text
+    body = listing.json()
+    assert body["total"] == 4
+    assert body["limit"] == 20
+    assert {item["id"] for item in body["items"]} == {
+        admin_user.id,
+        normal_user.id,
+        banned.id,
+        deleted.id,
+    }
+    admin_item = next(item for item in body["items"] if item["id"] == admin_user.id)
+    assert admin_item["is_admin"] is True
+    assert admin_item["email"] == admin_user.email
+    assert admin_item["status"] == "active"
+    assert "password" not in admin_item
+
+    searched = await async_client.get(
+        "/api/v1/admin/users/", params={"q": f"target_{suffix}"}, headers=headers
+    )
+    assert searched.status_code == 200
+    assert [item["id"] for item in searched.json()["items"]] == [banned.id]
+
+    searched_email = await async_client.get(
+        "/api/v1/admin/users/", params={"q": deleted.email}, headers=headers
+    )
+    assert [item["id"] for item in searched_email.json()["items"]] == [deleted.id]
+
+    banned_only = await async_client.get(
+        "/api/v1/admin/users/", params={"status": "banned"}, headers=headers
+    )
+    assert [item["id"] for item in banned_only.json()["items"]] == [banned.id]
+
+    paged = await async_client.get(
+        "/api/v1/admin/users/",
+        params={"limit": 1, "offset": 0},
+        headers=headers,
+    )
+    assert paged.status_code == 200
+    assert len(paged.json()["items"]) == 1
+    assert paged.json()["total"] == 4
+
+
+@pytest.mark.asyncio
+async def test_admin_users_list_validation(async_client, admin_user):
+    tokens = await _login(async_client, admin_user.username, "admin_password")
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    bad_status = await async_client.get(
+        "/api/v1/admin/users/", params={"status": "unknown"}, headers=headers
+    )
+    assert bad_status.status_code == 422
+
+    nul_query = await async_client.get(
+        "/api/v1/admin/users/", params={"q": "bad\x00query"}, headers=headers
+    )
+    assert nul_query.status_code == 422
+    assert nul_query.json()["detail"] == "Query parameter q must not contain NUL bytes"

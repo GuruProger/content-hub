@@ -154,6 +154,9 @@ class ApiV1Prefix(BaseModel):
     like_comments: str = "/like_comments"
     bookmarks: str = "/bookmarks"
     tags: str = "/tags"
+    admin: str = "/admin"
+    follows: str = "/follows"
+    notifications: str = "/notifications"
 
 
 class ApiPrefix(BaseModel):
