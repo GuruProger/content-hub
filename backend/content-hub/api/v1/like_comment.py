@@ -11,6 +11,7 @@ from core.models import User, db_helper
 from core.schemas.like_comment import LikeCommentCreate, LikeCommentOut
 from core.schemas.pagination import Page
 from crud.like_comment import LikeCommentManager
+from crud.notifications import notify_comment_liked
 from crud.visibility import is_comment_visible
 
 router = APIRouter(tags=["LikeComments"])
@@ -51,6 +52,7 @@ async def create_like_endpoint(
     if existing_like:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Like already exists")
     like = await manager.create_like(like_in.comment_id, like_in.user_id)
+    await notify_comment_liked(db, comment_id=like_in.comment_id, actor_id=current_user.id)
     return like
 
 

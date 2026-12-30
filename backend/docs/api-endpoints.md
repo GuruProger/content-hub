@@ -699,6 +699,25 @@ The public profile response (`GET /api/v1/users/{user_id}`) and the writers dire
 
 ---
 
+## Notifications API
+
+Prefix: `/api/v1/notifications`
+
+All endpoints require an active authenticated user (`403 Not authenticated` otherwise) and only operate on the caller's own notifications.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/` | Page of notifications (`limit` `1..100` default `20`, `offset` `0..1000000`, `unread=true` to filter unread). Newest first. |
+| `GET` | `/unread-count` | `{"count": int}` for unread notifications |
+| `PATCH` | `/{notification_id}/read` | Mark one notification read; returns `NotificationOut` (idempotent, `404 Notification not found` for missing or foreign notifications) |
+| `POST` | `/read-all` | Mark all notifications read; returns `{"updated": int}` |
+
+`NotificationOut`: `id`, `type` (`comment`/`reply`/`like_article`/`like_comment`/`follow`), `actor {id, username}`, `article_id`, `article_title`, `comment_id`, `comment_excerpt` (whitespace-normalized, truncated to 160 characters), `created_at`, `read_at`.
+
+Notifications are created automatically for: comments on your article (`comment`), replies to your comment (`reply`), likes on your article (`like_article`) or comment (`like_comment`), and new followers (`follow`). Self-actions are ignored, duplicate notifications for the same actor/type/target are not repeated, and notifications from banned/soft-deleted actors are hidden from the list and unread count. Deleting an article or comment cascades its notifications.
+
+---
+
 ## Articles API
 
 Prefix: `/api/v1/articles`

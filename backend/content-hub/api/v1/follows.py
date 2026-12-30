@@ -11,6 +11,7 @@ from core.schemas.follow import FollowOutSchema
 from core.schemas.pagination import Page
 from core.schemas.user import WriterSummarySchema
 from crud import follows as follows_crud
+from crud.notifications import notify_followed
 
 router = APIRouter(tags=["Follows"])
 
@@ -38,6 +39,7 @@ async def follow_user_endpoint(
         follower_id=current_user.id,
         following_id=user_id,
     )
+    await notify_followed(session, actor_id=current_user.id, following_id=user_id)
     return FollowOutSchema.model_validate(follow)
 
 

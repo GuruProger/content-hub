@@ -18,6 +18,7 @@ from crud.comment import (
     attach_comment_article_titles,
     attach_comment_stats,
 )
+from crud.notifications import notify_comment_created
 from crud.visibility import is_article_visible, is_comment_visible
 
 router = APIRouter(tags=["Comments"])
@@ -159,6 +160,13 @@ async def create_comment_endpoint(
         content=comment_in.content,
         article_id=comment_in.article_id,
         user_id=comment_in.user_id,
+    )
+    await notify_comment_created(
+        db,
+        comment_id=comment.id,
+        article_id=comment.article_id,
+        actor_id=current_user.id,
+        parent_comment_id=getattr(comment, "parent_id", None),
     )
     await _attach_comment_metadata(db, [comment], current_user.id)
     return comment

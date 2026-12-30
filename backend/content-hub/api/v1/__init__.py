@@ -9,6 +9,7 @@ from .comment import router as comments_router
 from .follows import router as follows_router
 from .like_article import router as like_articles_router
 from .like_comment import router as like_comments_router
+from .notifications import router as notifications_router
 from .tags import router as tags_router
 from .users import router as users_router
 
@@ -51,4 +52,8 @@ router.include_router(
 router.include_router(
     follows_router,
     prefix=settings.api.v1.follows,
+)
+router.include_router(
+    notifications_router,
+    prefix=settings.api.v1.notifications,
 )

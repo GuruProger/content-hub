@@ -11,6 +11,8 @@ __all__ = (
     "ArticleTag",
     "Comment",
     "Follow",
+    "Notification",
+    "NotificationType",
 )
 
 from .article import Article
@@ -22,5 +24,6 @@ from .db_helper import db_helper
 from .follow import Follow
 from .like_article import LikeArticle
 from .like_comment import LikeComment
+from .notification import Notification, NotificationType
 from .tag import ArticleTag, Tag
 from .user import User

@@ -61,6 +61,18 @@ FOLLOW_INDEXES = {
 }
 FOLLOW_REVISION = "d4f2a8b1c6e3"
 FOLLOW_PREVIOUS_REVISION = "8a2c4e6f9b10"
+NOTIFICATION_CASCADING_FKS = {
+    "fk_notification_user_id_user",
+    "fk_notification_actor_id_user",
+    "fk_notification_article_id_article",
+    "fk_notification_comment_id_comment",
+}
+NOTIFICATION_INDEXES = {
+    "ix_notification_user_id_created_at",
+    "ix_notification_user_id_read_at",
+}
+NOTIFICATION_REVISION = "e7a1c3d5f9b2"
+NOTIFICATION_PREVIOUS_REVISION = "d4f2a8b1c6e3"
 AUTH_SESSION_PREVIOUS_REVISION = "c3d5e7f9a1b2"
 REMOVED_REDUNDANT_INDEXES = {
     "ix_comment_article_id",
@@ -374,6 +386,7 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
         | BOOKMARK_CASCADING_FKS
         | AUTH_SESSION_CASCADING_FKS
         | FOLLOW_CASCADING_FKS
+        | NOTIFICATION_CASCADING_FKS
     )
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
@@ -473,6 +486,30 @@ def test_follow_migration_creates_and_drops_table(migration_database):
 
     _run_alembic(migration_database, "upgrade", FOLLOW_REVISION)
     assert asyncio.run(_table_exists(migration_database, "follow"))
+
+
+def test_notification_migration_creates_and_drops_table(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+    assert asyncio.run(_table_exists(migration_database, "notification"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert NOTIFICATION_INDEXES <= indexes
+    defaults = asyncio.run(
+        _fetch_column_defaults(migration_database, "notification", ("created_at",))
+    )
+    assert "timezone('UTC'" in (defaults["created_at"] or "")
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert NOTIFICATION_CASCADING_FKS <= set(delete_rules)
+    assert all(delete_rules[name] == "CASCADE" for name in NOTIFICATION_CASCADING_FKS)
+
+    _run_alembic(migration_database, "downgrade", NOTIFICATION_PREVIOUS_REVISION)
+    assert not asyncio.run(_table_exists(migration_database, "notification"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert NOTIFICATION_INDEXES.isdisjoint(indexes)
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert NOTIFICATION_CASCADING_FKS.isdisjoint(set(delete_rules))
+
+    _run_alembic(migration_database, "upgrade", NOTIFICATION_REVISION)
+    assert asyncio.run(_table_exists(migration_database, "notification"))
 
 
 def test_downgrade_past_head_restores_status_default_and_reaches_base(

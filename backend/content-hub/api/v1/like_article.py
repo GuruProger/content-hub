@@ -11,6 +11,7 @@ from core.models import User, db_helper
 from core.schemas.like_article import LikeCreate, LikeOut
 from core.schemas.pagination import Page
 from crud.like_article import LikeManager
+from crud.notifications import notify_article_liked
 from crud.visibility import is_article_visible
 
 router = APIRouter(tags=["Likearticles"])
@@ -51,6 +52,7 @@ async def create_like_endpoint(
     if existing_like:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Like already exists")
     like = await manager.create_like(like_in.article_id, like_in.user_id)
+    await notify_article_liked(db, article_id=like_in.article_id, actor_id=current_user.id)
     return like
 
 
