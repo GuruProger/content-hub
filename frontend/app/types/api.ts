@@ -58,7 +58,7 @@ export interface FollowUser {
   is_following?: boolean;
 }
 
-export type NotificationType = "comment" | "like_article" | "like_comment" | "follow";
+export type NotificationType = "comment" | "reply" | "like_article" | "like_comment" | "follow";
 
 export interface NotificationOut {
   id: number;

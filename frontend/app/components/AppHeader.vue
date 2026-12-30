@@ -2,9 +2,39 @@
 import { isNavigationFailure } from "vue-router";
 import { logoutRedirectTarget } from "~/utils/auth-routes";
 import { formatDate } from "~/utils/format";
+import { unreadBadgeText } from "~/utils/notifications";
 
 const auth = useAuth();
 const route = useRoute();
+const notifications = useNotifications();
+
+const unreadCount = computed(() => notifications.unread.value);
+const notificationsAriaLabel = computed(() =>
+  unreadCount.value > 0 ? `Notifications, ${unreadCount.value} unread` : "Notifications",
+);
+
+onMounted(async () => {
+  await auth.init();
+  if (auth.isAuthenticated.value) void notifications.refreshUnread();
+});
+
+watch(
+  () => auth.isAuthenticated.value,
+  (authenticated) => {
+    if (authenticated) {
+      void notifications.refreshUnread();
+    } else {
+      notifications.clearUnread();
+    }
+  },
+);
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (auth.isAuthenticated.value) void notifications.refreshUnread();
+  },
+);
 const today = computed(() => formatDate(new Date().toISOString()));
 
 // The auth middleware redirects anonymous visitors with ?redirect=/articles/new.
@@ -55,6 +85,16 @@ async function handleLogout() {
             :class="{ 'router-link-active': route.path === '/following' }"
           >
             Following
+          </NuxtLink>
+          <NuxtLink
+            v-if="auth.isAuthenticated.value"
+            to="/notifications"
+            class="nav-link nav-notifications"
+            :class="{ 'router-link-active': route.path === '/notifications' }"
+            :aria-label="notificationsAriaLabel"
+          >
+            Notifications
+            <span v-if="unreadCount > 0" class="nav-badge" aria-hidden="true">{{ unreadBadgeText(unreadCount) }}</span>
           </NuxtLink>
           <NuxtLink to="/about" class="nav-link">About</NuxtLink>
           <NuxtLink

@@ -53,6 +53,7 @@ test("key pages have no serious accessibility violations", async ({ page }) => {
 
   await checkPage(page, "/saved");
   await checkPage(page, "/following");
+  await checkPage(page, "/notifications");
   await checkPage(page, "/articles/new");
   await checkPage(page, "/admin");
   await expect(page.getByRole("heading", { name: "Admin access required" })).toBeVisible();

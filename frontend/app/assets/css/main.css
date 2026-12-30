@@ -3683,3 +3683,137 @@ main#main-content:focus {
   font-size: 11px;
   color: var(--ink);
 }
+
+/* ==========================================================================
+   Notifications
+   ========================================================================== */
+
+.nav-notifications {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.notification-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 24px 0 16px;
+}
+
+.notification-list {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+  border-top: 1px solid var(--ink);
+}
+
+.notification-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.notification-item.is-unread {
+  background: color-mix(in srgb, var(--red) 4%, transparent);
+}
+
+.notification-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-top: 7px;
+  background: transparent;
+  border: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+
+.notification-item.is-unread .notification-dot {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.notification-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.notification-text {
+  margin: 0 0 4px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.notification-actor,
+.notification-target {
+  color: var(--ink);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.notification-excerpt {
+  margin: 0 0 6px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hairline);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.notification-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.notification-unread-label {
+  color: var(--red);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.notification-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .notification-item {
+    flex-wrap: wrap;
+  }
+
+  .notification-actions {
+    flex-direction: row;
+    width: 100%;
+    padding-left: 22px;
+  }
+}
