@@ -30,6 +30,7 @@ MAX_ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 30  # 30 days
 MAX_REFRESH_TOKEN_EXPIRE_DAYS = 3650  # 10 years
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+LogFormat = Literal["text", "json"]
 
 
 def parse_cors_origins(raw: str | None) -> list[str]:
@@ -211,6 +212,7 @@ class Settings(BaseSettings):
     site_url: str = "http://localhost:3000"
     app_env: Literal["development", "test", "production"] = "production"
     log_level: LogLevel = "INFO"
+    log_format: LogFormat = "text"
     disable_auth: bool = False
     cors_origins: str = DEFAULT_CORS_ORIGINS
     access_token_expire_minutes: int = Field(default=10, gt=0, le=MAX_ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -231,6 +233,13 @@ class Settings(BaseSettings):
     def _normalise_log_level(cls, value: object) -> object:
         if isinstance(value, str):
             return value.strip().upper()
+        return value
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def _normalise_log_format(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
         return value
 
     @field_validator("site_url")

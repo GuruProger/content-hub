@@ -126,7 +126,8 @@ Standard validation errors use FastAPI's `{"detail": [...]}` format, where each 
 - Every response carries an `X-Request-ID` header. An inbound `X-Request-ID` matching `[A-Za-z0-9._-]{1,64}` is echoed; a missing or invalid value is replaced with a generated id. Request logs and unhandled-error logs include the same `request_id`, and `500` responses also include the header.
 - An unhandled exception is logged once with a single traceback for the root cause and returned as `500 {"detail": "Internal server error"}` without exposing internal details.
 - SQLAlchemy bound parameters are hidden in engine logs (`hide_parameters=True`); the async engine also enables `pool_pre_ping` and uses a 10-second connection timeout.
-- Logging verbosity is controlled by `LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`, case-insensitive); configurable via environment variables described in [CORS and Environment Configuration](#cors-and-environment-configuration).
+- Logging verbosity is controlled by `LOG_LEVEL` (`DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`, case-insensitive) and the output format by `LOG_FORMAT` (`text`, default; or `json`, case-insensitive); configurable via environment variables described in [CORS and Environment Configuration](#cors-and-environment-configuration). JSON mode emits one JSON object per line with `timestamp`, `level`, `logger`, `message`, `request_id`, and request fields (`method`, `path`, `status`, `duration_ms`; `exception` for tracebacks). The text format is unchanged.
+- No Sentry/OTel SDK is bundled; integrate via `X-Request-ID`, JSON logs, and `/metrics` from the log/metrics collector.
 
 ---
 
@@ -142,6 +143,22 @@ Public liveness/readiness check. Does not require authentication and does not in
 |------|-------------|
 | `200` | `{"status": "ok"}` — database query succeeded |
 | `503` | `{"status": "unavailable"}` — database check failed (failure is logged) |
+
+### GET `/metrics`
+
+Public Prometheus scrape endpoint (`Content-Type: text/plain; version=0.0.4; charset=utf-8`). Does not require authentication and is excluded from its own HTTP metrics. Exposes low-cardinality metrics only:
+
+| Metric | Type | Labels | Description |
+|---|---|---|---|
+| `content_hub_up` | gauge | — | Always `1` while the API process is serving |
+| `content_hub_http_requests_total` | counter | `method`, `route`, `status` | HTTP requests handled |
+| `content_hub_http_request_duration_seconds` | histogram | `method`, `route` (+ `le` on buckets) | Request duration; buckets `0.005`–`10` seconds plus `+Inf` |
+| `content_hub_db_pool_size` | gauge | — | SQLAlchemy pool size |
+| `content_hub_db_pool_checked_out` | gauge | — | Connections currently checked out |
+| `content_hub_db_pool_checked_in` | gauge | — | Idle connections in the pool |
+| `content_hub_db_pool_overflow` | gauge | — | Connections in use above the base pool size |
+
+`route` is the matched route template (for example `/api/v1/articles/{article_id}`) or `unmatched`; raw request paths are never used as labels, so dynamic IDs and unknown URLs do not inflate cardinality. Unhandled exceptions are recorded with `status="500"`. Database pool gauges are best-effort and read at scrape time.
 
 ---
 
@@ -1499,6 +1516,7 @@ Removes the authenticated user's bookmark for the article.
 | `BACKEND_HOST` | `0.0.0.0` | Bind address used by `python main.py` (`uvicorn.run`) |
 | `BACKEND_PORT` | `8000` | Host port published by Docker Compose (`${BACKEND_PORT:-8000}:8000`). Valid range `1`–`65535`. The container always listens on internal port `8000` and its healthcheck uses `8000`. |
 | `LOG_LEVEL` | `INFO` | Logging level; case-insensitive, validated to `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` (other values fail configuration loading at startup) |
+| `LOG_FORMAT` | `text` | Log output format: `text` (default human-readable) or `json` (structured single-line JSON with `request_id` and request fields); case-insensitive, other values fail configuration loading at startup |
 | `DISABLE_AUTH` | `false` | Development/test auth bypass; **startup fails** when `true` and `APP_ENV` is not `development`/`test`. Requests run as the persisted `dev` user; if that user is not `active`, requests fail closed with `403 Disabled-auth dev user is not active`. |
 | `CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated allowed CORS origins. Each entry is trimmed and empty entries ignored; an entry equal to `*` is rejected at configuration load (credentials are enabled, so explicit origins are required). |
 | `SITE_URL` | `http://localhost:3000` | Public frontend bare origin used to build links in the RSS feed (`GET /feed.xml`), sitemap (`GET /sitemap.xml`, `GET /sitemap/{n}.xml`), and robots file (`GET /robots.txt`). Must be an `http` or `https` origin (`scheme://host[:port]`) with a host, no credentials, no path other than an optional `/`, no query, no fragment, and no whitespace; it is normalized to the origin without a trailing slash at configuration load. |
@@ -1525,7 +1543,7 @@ Removes the authenticated user's bookmark for the article.
 | `MIGRATE_TIMEOUT_SECONDS` | `60` | Timeout (in seconds) for `scripts/migrate.py`/the Docker entrypoint while waiting for PostgreSQL, acquiring the advisory lock, and running migrations. Read through Settings from `backend/.env` or the process environment (process environment wins); must be a finite number `> 0`. Invalid values make the script print `Invalid MIGRATE_TIMEOUT_SECONDS` and exit with code `2`; migration failures/timeouts exit non-zero. |
 | `ADMIN_PASSWORD` | — (unset) | CLI-only password source for `scripts/create_admin.py`, read through Settings from the process environment or `backend/.env` (process environment wins); never passed in argv and not used by the API. The template ships it commented out. |
 
-All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. This includes `POOL_SIZE`, `MAX_OVERFLOW`, `BACKEND_HOST`, `JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH`, `MIGRATE_TIMEOUT_SECONDS`, and `ADMIN_PASSWORD`, so key paths, CLI password, and migration timeout configured in `.env` are honored. Database URLs are built with proper URL escaping for credentials containing special characters. Configuration is validated at startup: invalid ports, non-positive or over-limit token TTLs, invalid `LOG_LEVEL`, `CORS_ORIGINS` wildcard entries, non-bare-origin `SITE_URL` (path, credentials, query, fragment), non-positive pool sizes (`POOL_SIZE`/`MAX_OVERFLOW`), or non-positive/non-finite `MIGRATE_TIMEOUT_SECONDS` fail loading. Database pool settings default to `pool_size=10`, `max_overflow=20`; the async engine sets `pool_pre_ping=True`, `hide_parameters=True`, and a 10-second connection timeout.
+All settings can be provided entirely through environment variables — `backend/.env` is optional and only loaded when present. If both are present, environment variables take precedence. This includes `POOL_SIZE`, `MAX_OVERFLOW`, `BACKEND_HOST`, `JWT_PRIVATE_KEY_PATH`/`JWT_PUBLIC_KEY_PATH`, `MIGRATE_TIMEOUT_SECONDS`, and `ADMIN_PASSWORD`, so key paths, CLI password, and migration timeout configured in `.env` are honored. Database URLs are built with proper URL escaping for credentials containing special characters. Configuration is validated at startup: invalid ports, non-positive or over-limit token TTLs, invalid `LOG_LEVEL`/`LOG_FORMAT`, `CORS_ORIGINS` wildcard entries, non-bare-origin `SITE_URL` (path, credentials, query, fragment), non-positive pool sizes (`POOL_SIZE`/`MAX_OVERFLOW`), or non-positive/non-finite `MIGRATE_TIMEOUT_SECONDS` fail loading. Database pool settings default to `pool_size=10`, `max_overflow=20`; the async engine sets `pool_pre_ping=True`, `hide_parameters=True`, and a 10-second connection timeout.
 
 The test suite refuses to run against the application database: `tests/conftest.py` defers database validation and engine creation to fixtures (not import/collection time), calls `ensure_test_database_isolated` on first database use, requires all `TEST_POSTGRES_*` values and a distinct `(host, port, database)` target after normalizing host case and loopback aliases (`localhost`, `127.0.0.0/8`, `::1`, `0.0.0.0`, `::`), drops and recreates the schema once per session, and truncates every table with `RESTART IDENTITY CASCADE` after each database-using test so tests start from an empty database and never depend on prior rows.
 

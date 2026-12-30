@@ -27,6 +27,8 @@ from core.logging import (
     request_logging_middleware,
     unhandled_exception_handler,
 )
+from core.metrics import metrics_middleware
+from core.metrics import router as metrics_router
 from core.middleware import RequestBodySizeLimitMiddleware
 from core.models import db_helper
 
@@ -60,12 +62,13 @@ def create_app() -> FastAPI:
     if settings.disable_auth and settings.app_env not in {"development", "test"}:
         raise RuntimeError("DISABLE_AUTH=true is only allowed when APP_ENV is development or test")
 
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, settings.log_format)
     app = FastAPI(lifespan=lifespan)
     app.add_exception_handler(Exception, unhandled_exception_handler)
     app.add_exception_handler(RequestValidationError, request_validation_exception_handler)
     app.add_middleware(RequestBodySizeLimitMiddleware)
     app.middleware("http")(request_logging_middleware)
+    app.middleware("http")(metrics_middleware)
     app.middleware("http")(request_id_middleware)
     if settings.disable_auth:
 
@@ -107,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router)
     app.include_router(auth_router)
     app.include_router(health_router)
+    app.include_router(metrics_router)
     app.include_router(feed_router)
     app.include_router(sitemap_router)
 

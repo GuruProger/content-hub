@@ -1,8 +1,10 @@
+import json
 import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from fastapi import Request, Response
@@ -14,6 +16,9 @@ error_logger = logging.getLogger("content_hub.errors")
 REQUEST_ID_HEADER = "X-Request-ID"
 _REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 request_id_contextvar: ContextVar[str | None] = ContextVar("request_id", default=None)
+
+TEXT_LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+_JSON_EXTRA_FIELDS = ("request_id", "method", "path", "status", "duration_ms", "event")
 
 
 def sanitize_request_id(raw: str | None) -> str:
@@ -34,13 +39,40 @@ def get_request_id(request: Request | None = None) -> str | None:
     return None
 
 
-def configure_logging(level: str) -> None:
+class JsonFormatter(logging.Formatter):
+    """Render log records as single-line JSON with structured request fields."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, object] = {
+            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        for field in _JSON_EXTRA_FIELDS:
+            if hasattr(record, field):
+                payload[field] = getattr(record, field)
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False, default=str)
+
+
+def configure_logging(level: str, log_format: str = "text") -> None:
     numeric_level = getattr(logging, level.upper(), logging.INFO)
-    logging.basicConfig(
-        level=numeric_level,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    root = logging.getLogger()
+    handler = next(
+        (item for item in root.handlers if getattr(item, "_content_hub_handler", False)),
+        None,
     )
-    logging.getLogger().setLevel(numeric_level)
+    if handler is None:
+        handler = logging.StreamHandler()
+        handler._content_hub_handler = True  # type: ignore[attr-defined]
+        root.addHandler(handler)
+    if log_format.lower() == "json":
+        handler.setFormatter(JsonFormatter())
+    else:
+        handler.setFormatter(logging.Formatter(TEXT_LOG_FORMAT))
+    root.setLevel(numeric_level)
 
 
 async def request_id_middleware(
@@ -75,6 +107,14 @@ async def request_logging_middleware(
             500,
             duration_ms,
             request_id,
+            extra={
+                "event": "http_request",
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status": 500,
+                "duration_ms": round(duration_ms, 2),
+            },
         )
         raise
 
@@ -86,6 +126,14 @@ async def request_logging_middleware(
         response.status_code,
         duration_ms,
         request_id,
+        extra={
+            "event": "http_request",
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+            "status": response.status_code,
+            "duration_ms": round(duration_ms, 2),
+        },
     )
     return response
 
@@ -106,6 +154,12 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
         request.url.path,
         request_id or "-",
         exc_info=(type(root), root, root.__traceback__),
+        extra={
+            "event": "unhandled_exception",
+            "request_id": request_id,
+            "method": request.method,
+            "path": request.url.path,
+        },
     )
     headers = {REQUEST_ID_HEADER: request_id} if request_id else None
     return JSONResponse(
