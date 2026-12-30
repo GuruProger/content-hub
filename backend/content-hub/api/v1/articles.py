@@ -401,7 +401,7 @@ async def delete_article_endpoint(
 async def upload_article_cover_endpoint(
     article_id: int,
     cover: UploadFile = File(...),
-    session: Annotated[AsyncSession, Depends(db_helper.session_getter)] = None,
+    session: AsyncSession = Depends(db_helper.session_getter),
     current_user: User = Depends(get_current_auth_user),
 ) -> ArticleReadSchema:
     article = await articles_crud.get_article(session=session, article_id=article_id)
@@ -435,7 +435,7 @@ async def upload_article_cover_endpoint(
 @router.delete("/{article_id:int}/cover", response_model=ArticleReadSchema)
 async def delete_article_cover_endpoint(
     article_id: int,
-    session: Annotated[AsyncSession, Depends(db_helper.session_getter)] = None,
+    session: AsyncSession = Depends(db_helper.session_getter),
     current_user: User = Depends(get_current_auth_user),
 ) -> ArticleReadSchema:
     article = await articles_crud.get_article(session=session, article_id=article_id)

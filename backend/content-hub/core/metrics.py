@@ -74,7 +74,9 @@ def _db_pool_values() -> dict[str, float]:
         ):
             getter = getattr(pool, attribute, None)
             if callable(getter):
-                values[key] = max(0.0, float(getter()))
+                raw_value = getter()
+                if isinstance(raw_value, (int, float)):
+                    values[key] = max(0.0, float(raw_value))
     except Exception:
         # Pool introspection is best-effort; the endpoint must still respond.
         pass
