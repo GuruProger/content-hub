@@ -9,6 +9,7 @@ from api.auth.auth_config import (
     get_current_admin_user,
     get_current_auth_user,
     get_current_auth_user_for_delete,
+    get_current_auth_user_optional,
 )
 from core.models import User, db_helper
 from core.models.user import AccountStatus
@@ -29,6 +30,7 @@ from core.schemas.validation import (
     USERNAME_MIN_LENGTH,
     contains_nul_byte,
 )
+from crud import follows as follows_crud
 from crud import users as users_crud
 
 router = APIRouter(tags=["Users"])
@@ -44,6 +46,7 @@ async def list_writers_endpoint(
         description="Case-insensitive search in username and bio",
     ),
     session: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User | None = Depends(get_current_auth_user_optional),
 ) -> Page[WriterSummarySchema]:
     """Return public active writers with published story counts."""
     if q is not None and contains_nul_byte(q):
@@ -57,6 +60,7 @@ async def list_writers_endpoint(
         limit=limit,
         offset=offset,
         search=search,
+        viewer_id=current_user.id if current_user else None,
     )
     return Page[WriterSummarySchema](
         items=items,
@@ -70,6 +74,7 @@ async def list_writers_endpoint(
 async def get_user_endpoint(
     user_id: int,
     session: Annotated[AsyncSession, Depends(db_helper.session_getter)],
+    current_user: User | None = Depends(get_current_auth_user_optional),
 ) -> UserPublicSchema:
     user = await users_crud.get_user(
         session=session,
@@ -80,7 +85,18 @@ async def get_user_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found",
         )
-    return users_crud.serialize_user(user)
+    counts = await follows_crud.get_follow_counts(
+        session,
+        [user.id],
+        current_user.id if current_user else None,
+    )
+    count = counts[user.id]
+    return users_crud.serialize_user(
+        user,
+        followers_count=count.followers_count,
+        following_count=count.following_count,
+        is_following=count.is_following,
+    )
 
 
 @router.patch("/{user_id}", response_model=UserPublicSchema)

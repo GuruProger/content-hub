@@ -10,6 +10,7 @@ __all__ = (
     "Tag",
     "ArticleTag",
     "Comment",
+    "Follow",
 )
 
 from .article import Article
@@ -18,6 +19,7 @@ from .base import Base
 from .bookmark import Bookmark
 from .comment import Comment
 from .db_helper import db_helper
+from .follow import Follow
 from .like_article import LikeArticle
 from .like_comment import LikeComment
 from .tag import ArticleTag, Tag

@@ -121,6 +121,8 @@ async def test_writers_directory_counts_ordering_and_visibility(async_client, ge
         "bio",
         "created_at",
         "published_article_count",
+        "followers_count",
+        "is_following",
     }
     assert "avatar" not in alpha
     assert not {"email", "is_admin", "status"} & set(alpha)

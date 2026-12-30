@@ -676,6 +676,29 @@ Status changes are serialized with a transaction-scoped PostgreSQL advisory lock
 
 ---
 
+## Follows API
+
+Prefix: `/api/v1/follows`
+
+Requires an active authenticated user except the public user relation lists (`401`/`403` auth errors as documented for JWT-protected routes).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/{user_id}` | yes | Follow an active user; returns `201` `{follower_id, following_id, created_at}` |
+| `DELETE` | `/{user_id}` | yes | Unfollow; `204` |
+| `GET` | `/following/` | yes | Current user's followed writers (`Page[WriterSummarySchema]`) |
+| `GET` | `/followers/` | yes | Current user's followers (`Page[WriterSummarySchema]`) |
+| `GET` | `/user/{user_id}/following/` | optional | Writers followed by a user |
+| `GET` | `/user/{user_id}/followers/` | optional | Followers of a user |
+
+All list endpoints accept `limit` `1..100` (default `20`) and `offset` `0..1000000` and return active accounts only, ordered by follow time descending. `WriterSummarySchema` fields: `id`, `username`, `bio`, `created_at`, `published_article_count`, `followers_count`, `is_following`.
+
+Errors: `POST` returns `400 You cannot follow yourself`, `400 Already following`, `404 User not found` (missing or non-active target); `DELETE` returns `404 Follow not found`; public lists return `404 User not found` for missing or soft-deleted users.
+
+The public profile response (`GET /api/v1/users/{user_id}`) and the writers directory (`GET /api/v1/users/`) include `followers_count`, `following_count` (profile only) and `is_following` for the authenticated viewer.
+
+---
+
 ## Articles API
 
 Prefix: `/api/v1/articles`
@@ -705,7 +728,7 @@ Prefix: `/api/v1/articles`
 | `is_saved` | boolean | Whether the authenticated viewer bookmarked the article; `false` for anonymous |
 | `tags` | array | `TagReadSchema[]` in persisted tag order |
 
-**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/`, `GET /user/{user_id}`, `GET /api/v1/bookmarks/`, and `GET /{article_id}/related`:
+**`ArticlePreviewSchema`** — returned inside `Page` by `GET /suggested/`, `GET /user/{user_id}`, `GET /following/`, `GET /api/v1/bookmarks/`, and `GET /{article_id}/related`:
 
 Same fields as `ArticleReadSchema` except `content` is omitted from the JSON (`response_model_exclude_none=True`) unless `include_content=true` is requested on `GET /suggested/`. `GET /user/{user_id}` never includes content. Previews omit the `content` key entirely rather than returning `"content": null`.
 
@@ -745,6 +768,10 @@ Creates an article as the authenticated user.
 | `403` | `No access.` or `Not authenticated` (authentication errors) |
 | `422` | Validation error (title/content blanks, NUL bytes, or XML-invalid control characters; bounds, or types; tags types, NUL bytes, or XML-invalid tag characters) |
 | `500` | `Database error` / `Internal server error` |
+
+### GET `/api/v1/articles/following/`
+
+Authenticated. Returns published articles by active authors the viewer follows (`Page[ArticlePreviewSchema]`, no content). Supports `limit` (`1..100`, default `20`), `offset` (`0..1000000`), `sort_by` (`created_at`, `updated_at`, `rating`, `like_count`) and `order` (`asc`, `desc`). Drafts, disabled authors and non-followed authors are excluded. Anonymous requests are rejected (`403 Not authenticated`).
 
 ### GET `/api/v1/articles/suggested/`
 

@@ -17,11 +17,19 @@ from core.schemas.user import (
     UserUpdateSchema,
     WriterSummarySchema,
 )
+from crud.follows import get_follow_counts
 from utils.decorators import user_error_handler
 from utils.user_utils import get_user_by_id, process_avatar
 
 
-def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSchema:
+def serialize_user(
+    user: User,
+    *,
+    avatar_as_bool: bool = False,
+    followers_count: int = 0,
+    following_count: int = 0,
+    is_following: bool = False,
+) -> UserPublicSchema:
     """Serialize a user without mutating the ORM instance."""
     avatar = user.avatar
     if isinstance(avatar, (bytes, bytearray)):
@@ -36,6 +44,9 @@ def serialize_user(user: User, *, avatar_as_bool: bool = False) -> UserPublicSch
         created_at=user.created_at,
         rating=user.rating,
         avatar=avatar,
+        followers_count=followers_count,
+        following_count=following_count,
+        is_following=is_following,
     )
 
 
@@ -49,6 +60,7 @@ async def get_writers_page(
     limit: int = 20,
     offset: int = 0,
     search: str | None = None,
+    viewer_id: int | None = None,
 ) -> tuple[list[WriterSummarySchema], int]:
     """Return active writers ordered by published story count and username."""
     filters = [User.status == AccountStatus.ACTIVE]
@@ -94,6 +106,7 @@ async def get_writers_page(
         .offset(offset)
     )
     rows = (await session.execute(stmt)).all()
+    counts = await get_follow_counts(session, [row.id for row in rows], viewer_id)
     items = [
         WriterSummarySchema(
             id=row.id,
@@ -101,6 +114,8 @@ async def get_writers_page(
             bio=row.bio,
             created_at=row.created_at,
             published_article_count=int(row.published_article_count or 0),
+            followers_count=counts[row.id].followers_count,
+            is_following=counts[row.id].is_following,
         )
         for row in rows
     ]

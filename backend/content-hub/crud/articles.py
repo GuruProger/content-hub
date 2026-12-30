@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
 from core.config import settings
-from core.models import Article, ArticleTag, Bookmark, Comment, LikeArticle, Tag, User
+from core.models import Article, ArticleTag, Bookmark, Comment, Follow, LikeArticle, Tag, User
 from core.models.mixins.timestamp_mixin import utc_now
 from core.models.user import AccountStatus
 from core.schemas.article import (
@@ -352,6 +352,44 @@ async def get_suggested_articles_page(
     result = await session.execute(query)
     articles = result.scalars().all()
     return articles, total
+
+
+@article_error_handler
+async def get_following_articles_page(
+    session: AsyncSession,
+    *,
+    follower_id: int,
+    sort_by: str = "created_at",
+    order: str = "desc",
+    limit: int = 20,
+    offset: int = 0,
+) -> tuple[Sequence[Article], int]:
+    """Return published articles by active authors the user follows."""
+    base_query = (
+        select(Article)
+        .join(Follow, Follow.following_id == Article.user_id)
+        .where(
+            Follow.follower_id == follower_id,
+            Article.is_published.is_(True),
+            article_author_active_clause(),
+        )
+    )
+    total = await _count_articles(session, base_query)
+    query = (
+        _apply_article_ordering(
+            base_query.options(
+                selectinload(Article.article_tags).selectinload(ArticleTag.tag),
+                selectinload(Article.author),
+                load_only(*_preview_load_fields(include_content=False)),
+            ),
+            sort_by,
+            order,
+        )
+        .limit(limit)
+        .offset(offset)
+    )
+    result = await session.execute(query)
+    return result.scalars().all(), total
 
 
 async def get_published_article_sitemap_entries(

@@ -180,6 +180,44 @@ async def get_suggested_articles_endpoint(
 
 
 @router.get(
+    "/following/",
+    response_model=Page[ArticlePreviewSchema],
+    response_model_exclude_none=True,
+)
+async def get_following_articles_endpoint(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=1_000_000),
+    sort_by: ArticleSortBy = Query(default="created_at"),
+    order: SortOrder = Query(default="desc"),
+    session: AsyncSession = Depends(db_helper.session_getter),
+    current_user: User = Depends(get_current_auth_user),
+) -> Page[ArticlePreviewSchema]:
+    """Return a page of published stories from authors the user follows."""
+    articles, total = await articles_crud.get_following_articles_page(
+        session=session,
+        follower_id=current_user.id,
+        sort_by=sort_by,
+        order=order,
+        limit=limit,
+        offset=offset,
+    )
+    stats = await articles_crud.get_article_stats(
+        session,
+        [article.id for article in articles],
+        viewer_id=current_user.id,
+    )
+    items = [
+        articles_crud.build_article_preview(
+            article,
+            stats.get(article.id, articles_crud.ArticleStats()),
+            include_content=False,
+        )
+        for article in articles
+    ]
+    return Page[ArticlePreviewSchema](items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get(
     "/user/{user_id}",
     response_model=Page[ArticlePreviewSchema],
     response_model_exclude_none=True,

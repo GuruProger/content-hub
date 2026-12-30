@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from .auth_session import AuthSession
     from .bookmark import Bookmark
     from .comment import Comment
+    from .follow import Follow
     from .like_article import LikeArticle
     from .like_comment import LikeComment
 
@@ -101,6 +102,20 @@ class User(IDMixin, TimestampMixin, Base):
     sessions: Mapped[List["AuthSession"]] = relationship(
         "AuthSession",
         back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    following_links: Mapped[List["Follow"]] = relationship(
+        "Follow",
+        foreign_keys="Follow.follower_id",
+        back_populates="follower",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    follower_links: Mapped[List["Follow"]] = relationship(
+        "Follow",
+        foreign_keys="Follow.following_id",
+        back_populates="following",
         cascade="all, delete-orphan",
         passive_deletes=True,
     )

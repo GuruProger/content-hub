@@ -51,6 +51,16 @@ AUTH_SESSION_INDEXES = {
     "ix_auth_session_user_id",
 }
 AUTH_SESSION_REVISION = "8a2c4e6f9b10"
+FOLLOW_CASCADING_FKS = {
+    "fk_follow_follower_id_user",
+    "fk_follow_following_id_user",
+}
+FOLLOW_INDEXES = {
+    "ix_follow_follower_id_created_at",
+    "ix_follow_following_id_created_at",
+}
+FOLLOW_REVISION = "d4f2a8b1c6e3"
+FOLLOW_PREVIOUS_REVISION = "8a2c4e6f9b10"
 AUTH_SESSION_PREVIOUS_REVISION = "c3d5e7f9a1b2"
 REMOVED_REDUNDANT_INDEXES = {
     "ix_comment_article_id",
@@ -360,7 +370,10 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert set(delete_rules) == (
-        EXPECTED_CASCADING_FKS | BOOKMARK_CASCADING_FKS | AUTH_SESSION_CASCADING_FKS
+        EXPECTED_CASCADING_FKS
+        | BOOKMARK_CASCADING_FKS
+        | AUTH_SESSION_CASCADING_FKS
+        | FOLLOW_CASCADING_FKS
     )
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
@@ -438,6 +451,28 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
     assert EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES <= indexes
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert all(rule == "CASCADE" for rule in delete_rules.values())
+
+
+def test_follow_migration_creates_and_drops_table(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+    assert asyncio.run(_table_exists(migration_database, "follow"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert FOLLOW_INDEXES <= indexes
+    defaults = asyncio.run(_fetch_column_defaults(migration_database, "follow", ("created_at",)))
+    assert "timezone('UTC'" in (defaults["created_at"] or "")
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert FOLLOW_CASCADING_FKS <= set(delete_rules)
+    assert all(delete_rules[name] == "CASCADE" for name in FOLLOW_CASCADING_FKS)
+
+    _run_alembic(migration_database, "downgrade", FOLLOW_PREVIOUS_REVISION)
+    assert not asyncio.run(_table_exists(migration_database, "follow"))
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert FOLLOW_INDEXES.isdisjoint(indexes)
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert FOLLOW_CASCADING_FKS.isdisjoint(set(delete_rules))
+
+    _run_alembic(migration_database, "upgrade", FOLLOW_REVISION)
+    assert asyncio.run(_table_exists(migration_database, "follow"))
 
 
 def test_downgrade_past_head_restores_status_default_and_reaches_base(
