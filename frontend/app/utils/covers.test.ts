@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { coverDataUri, MAX_COVER_BYTES, validateCoverFile } from "./covers";
+import { coverDataUri, coverFormData, MAX_COVER_BYTES, validateCoverFile } from "./covers";
 
 const PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -31,5 +31,13 @@ describe("validateCoverFile", () => {
   it("rejects unsupported types and oversized files", () => {
     expect(validateCoverFile({ type: "image/bmp", size: 1024 })).toContain("Unsupported image format");
     expect(validateCoverFile({ type: "image/png", size: MAX_COVER_BYTES + 1 })).toContain("5 MB");
+  });
+});
+
+describe("coverFormData", () => {
+  it("appends the file under the cover field", () => {
+    const file = new File(["image"], "cover.png", { type: "image/png" });
+    const form = coverFormData(file);
+    expect(form.get("cover")).toBe(file);
   });
 });
