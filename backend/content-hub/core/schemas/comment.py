@@ -18,6 +18,7 @@ class CommentCreate(BaseModel):
     )
     article_id: int
     user_id: int
+    parent_id: int | None = None
 
 
 class CommentUpdate(BaseModel):
@@ -35,9 +36,15 @@ class CommentOut(BaseModel):
     article_title: str = ""
     user_id: int
     author: AuthorBriefSchema
+    parent_id: int | None = None
+    reply_count: int = 0
+    replies: list["CommentOut"] = Field(default_factory=list)
     created_at: datetime
     like_count: int = 0
     is_liked: bool = False
 
     class Config:
         from_attributes = True
+
+
+CommentOut.model_rebuild()

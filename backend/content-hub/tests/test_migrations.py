@@ -73,6 +73,14 @@ NOTIFICATION_INDEXES = {
 }
 NOTIFICATION_REVISION = "e7a1c3d5f9b2"
 NOTIFICATION_PREVIOUS_REVISION = "d4f2a8b1c6e3"
+COMMENT_REPLY_CASCADING_FKS = {
+    "fk_comment_parent_id_comment",
+}
+COMMENT_REPLY_INDEXES = {
+    "ix_comment_parent_id_created_at",
+}
+COMMENT_REPLY_REVISION = "f3c5d7a9b1e2"
+COMMENT_REPLY_PREVIOUS_REVISION = "e7a1c3d5f9b2"
 AUTH_SESSION_PREVIOUS_REVISION = "c3d5e7f9a1b2"
 REMOVED_REDUNDANT_INDEXES = {
     "ix_comment_article_id",
@@ -323,6 +331,23 @@ async def _table_exists(database: MigrationDatabase, table_name: str) -> bool:
         await connection.close()
 
 
+async def _fetch_columns(
+    database: MigrationDatabase,
+    table_name: str,
+) -> dict[str, str]:
+    connection = await asyncpg.connect(**database.connect_kwargs())
+    try:
+        rows = await connection.fetch(
+            "SELECT column_name, is_nullable "
+            "FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = $1",
+            table_name,
+        )
+        return {str(row["column_name"]): str(row["is_nullable"]) for row in rows}
+    finally:
+        await connection.close()
+
+
 async def _fetch_column_defaults(
     database: MigrationDatabase,
     table_name: str,
@@ -377,7 +402,9 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
     _run_alembic(migration_database, "upgrade", "head")
 
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES <= indexes
+    assert (
+        EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES | COMMENT_REPLY_INDEXES <= indexes
+    )
     assert REMOVED_REDUNDANT_INDEXES.isdisjoint(indexes)
 
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
@@ -387,6 +414,7 @@ def test_schema_indexes_and_cascading_foreign_keys(migration_database):
         | AUTH_SESSION_CASCADING_FKS
         | FOLLOW_CASCADING_FKS
         | NOTIFICATION_CASCADING_FKS
+        | COMMENT_REPLY_CASCADING_FKS
     )
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
@@ -461,7 +489,9 @@ def test_downgrade_reverts_indexes_defaults_and_cascades(migration_database):
 
     _run_alembic(migration_database, "upgrade", "head")
     indexes = asyncio.run(_fetch_indexes(migration_database))
-    assert EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES <= indexes
+    assert (
+        EXPECTED_INDEXES | BOOKMARK_INDEXES | HOT_QUERY_INDEXES | COMMENT_REPLY_INDEXES <= indexes
+    )
     delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
     assert all(rule == "CASCADE" for rule in delete_rules.values())
 
@@ -486,6 +516,29 @@ def test_follow_migration_creates_and_drops_table(migration_database):
 
     _run_alembic(migration_database, "upgrade", FOLLOW_REVISION)
     assert asyncio.run(_table_exists(migration_database, "follow"))
+
+
+def test_comment_reply_migration_adds_and_drops_parent_id(migration_database):
+    _run_alembic(migration_database, "upgrade", "head")
+    columns = asyncio.run(_fetch_columns(migration_database, "comment"))
+    assert columns.get("parent_id") == "YES"
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert COMMENT_REPLY_INDEXES <= indexes
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert COMMENT_REPLY_CASCADING_FKS <= set(delete_rules)
+    assert all(delete_rules[name] == "CASCADE" for name in COMMENT_REPLY_CASCADING_FKS)
+
+    _run_alembic(migration_database, "downgrade", COMMENT_REPLY_PREVIOUS_REVISION)
+    columns = asyncio.run(_fetch_columns(migration_database, "comment"))
+    assert "parent_id" not in columns
+    indexes = asyncio.run(_fetch_indexes(migration_database))
+    assert COMMENT_REPLY_INDEXES.isdisjoint(indexes)
+    delete_rules = asyncio.run(_fetch_fk_delete_rules(migration_database))
+    assert COMMENT_REPLY_CASCADING_FKS.isdisjoint(set(delete_rules))
+
+    _run_alembic(migration_database, "upgrade", COMMENT_REPLY_REVISION)
+    columns = asyncio.run(_fetch_columns(migration_database, "comment"))
+    assert columns.get("parent_id") == "YES"
 
 
 def test_notification_migration_creates_and_drops_table(migration_database):

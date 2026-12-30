@@ -714,7 +714,7 @@ All endpoints require an active authenticated user (`403 Not authenticated` othe
 
 `NotificationOut`: `id`, `type` (`comment`/`reply`/`like_article`/`like_comment`/`follow`), `actor {id, username}`, `article_id`, `article_title`, `comment_id`, `comment_excerpt` (whitespace-normalized, truncated to 160 characters), `created_at`, `read_at`.
 
-Notifications are created automatically for: comments on your article (`comment`), replies to your comment (`reply`), likes on your article (`like_article`) or comment (`like_comment`), and new followers (`follow`). Self-actions are ignored, duplicate notifications for the same actor/type/target are not repeated, and notifications from banned/soft-deleted actors are hidden from the list and unread count. Deleting an article or comment cascades its notifications.
+Notifications are created automatically for: comments on your article (`comment`), replies to your comment (`reply`; a reply also creates a `comment` notification for the article author when that is a different user), likes on your article (`like_article`) or comment (`like_comment`), and new followers (`follow`). Self-actions are ignored, duplicate notifications for the same actor/type/target are not repeated, and notifications from banned/soft-deleted actors are hidden from the list and unread count. Deleting an article or comment cascades its notifications.
 
 ---
 
@@ -1031,6 +1031,9 @@ Every comment-returning endpoint returns this shape:
 | `article_title` | string | Current title of the commented article, loaded in a batched lookup so renames are reflected immediately (empty string only if the article row is missing) |
 | `user_id` | integer | Author user ID |
 | `author` | object | `{id, username}` |
+| `parent_id` | integer \| null | Parent root comment ID for a one-level reply; `null` for root comments |
+| `reply_count` | integer | Number of visible one-level replies nested under this root (`0` for replies and comments returned without nesting) |
+| `replies` | array | Visible one-level replies (`CommentOut[]`), ascending by creation time; populated on root comments returned by `GET /article/{id}`, `GET /{id}` and `PUT /{id}`, empty otherwise |
 | `created_at` | string | ISO 8601 UTC timestamp |
 | `like_count` | integer | Number of comment likes |
 | `is_liked` | boolean | Whether the authenticated viewer liked it; `false` for anonymous |
@@ -1043,6 +1046,24 @@ Every comment-returning endpoint returns this shape:
   "article_title": "My First Article",
   "user_id": 1,
   "author": {"id": 1, "username": "johndoe"},
+  "parent_id": null,
+  "reply_count": 1,
+  "replies": [
+    {
+      "id": 8,
+      "content": "Good point!",
+      "article_id": 10,
+      "article_title": "My First Article",
+      "user_id": 2,
+      "author": {"id": 2, "username": "janedoe"},
+      "parent_id": 7,
+      "reply_count": 0,
+      "replies": [],
+      "created_at": "2026-01-15T11:05:00.123456",
+      "like_count": 0,
+      "is_liked": false
+    }
+  ],
   "created_at": "2026-01-15T11:00:00.123456",
   "like_count": 2,
   "is_liked": false
@@ -1071,7 +1092,7 @@ Draft visibility for comments:
 
 ### GET `/api/v1/comments/article/{article_id}`
 
-Lists comments for a visible article, oldest first by default. Optional authentication.
+Lists root comments for a visible article, oldest first by default. Optional authentication. Replies are nested inside each root comment's `replies` array, ascending by creation time; `total` counts root threads only and pagination applies to roots. Banned/soft-deleted reply authors are omitted from `replies` and `reply_count`.
 
 **Responses:** `200 Page[CommentOut]`, `401 Invalid token` (bad optional token), `404 Article not found` (missing or hidden draft) or `404 Not Found` (non-integer path segment), `422` invalid query values.
 
@@ -1083,7 +1104,7 @@ Lists comments authored by a user on visible articles, oldest first by default. 
 
 ### GET `/api/v1/comments/{comment_id}`
 
-Returns one comment on a visible article. Optional authentication.
+Returns one comment on a visible article. Optional authentication. Root comments include their nested replies and `reply_count`; replies include `parent_id` and an empty `replies` array.
 
 | Code | Description |
 |------|-------------|
@@ -1104,6 +1125,7 @@ Creates a comment as the authenticated user.
 | `content` | string | yes | 1–10000 characters; whitespace-only content or content containing a NUL byte (`\x00`) returns `422`; stored verbatim |
 | `article_id` | integer | yes | Target article ID |
 | `user_id` | integer | yes | Author ID (must be the authenticated user) |
+| `parent_id` | integer \| null | no | Root comment ID to reply to; omit or `null` for a root comment. Replies are limited to one level: a visible parent must belong to the same article, and replying to a reply returns `422 Replies can only be one level deep` |
 
 The target article must be visible to the author: published articles and the author's own drafts are allowed; another user's draft or a missing article returns `404 {"detail": "Article not found"}`.
 
@@ -1111,12 +1133,12 @@ The target article must be visible to the author: published articles and the aut
 
 | Code | Description |
 |------|-------------|
-| `201` | `CommentOut` |
+| `201` | `CommentOut` (for a reply, `parent_id` is set and `replies` is empty) |
 | `400` | `Database integrity error` for integrity failures other than foreign-key races |
 | `401` | `Invalid token` / `Inactive user` |
 | `403` | `No access.` or `Not authenticated` |
-| `404` | `Article not found` (missing or hidden draft); `Related object not found` for a foreign-key race (SQLSTATE `23503`) |
-| `422` | Validation error (including content bounds, strict type violations, whitespace-only content, and NUL bytes) |
+| `404` | `Article not found` (missing or hidden draft); `Parent comment not found` (missing or invisible parent); `Related object not found` for a foreign-key race (SQLSTATE `23503`) |
+| `422` | Validation error (including content bounds, strict type violations, whitespace-only content, and NUL bytes); `Parent comment must belong to the same article`; `Replies can only be one level deep` |
 | `429` | `Too many requests` with `Retry-After` — more than `RATE_LIMIT_COMMENT_PER_MINUTE` comments from this user in the sliding 60-second window (checked after ownership and content validation) |
 
 ### PUT `/api/v1/comments/{comment_id}`
@@ -1137,7 +1159,7 @@ Updates a comment's text. Only the comment author may update it.
 
 ### DELETE `/api/v1/comments/{comment_id}`
 
-Deletes a comment. Only the comment author may delete it. Visibility/existence is checked before ownership: a missing comment or hidden draft returns `404 Comment not found`, and a visible comment owned by another user returns `403 No access.`. Deletion executes a single SQL `DELETE` by primary key; a concurrent double-delete reports `404 Comment not found` rather than `500`. Child comment likes are removed through database `ON DELETE CASCADE`.
+Deletes a comment. Only the comment author may delete it. Visibility/existence is checked before ownership: a missing comment or hidden draft returns `404 Comment not found`, and a visible comment owned by another user returns `403 No access.`. Deletion executes a single SQL `DELETE` by primary key; a concurrent double-delete reports `404 Comment not found` rather than `500`. Child comment likes and nested replies (with their likes) are removed through database `ON DELETE CASCADE`.
 
 **Authentication:** required.
 

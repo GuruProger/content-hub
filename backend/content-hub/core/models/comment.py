@@ -16,6 +16,7 @@ class Comment(Base, TimestampMixin):
     __table_args__ = (
         Index("ix_comment_article_id_created_at", "article_id", "created_at"),
         Index("ix_comment_user_id_created_at", "user_id", "created_at"),
+        Index("ix_comment_parent_id_created_at", "parent_id", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -24,6 +25,9 @@ class Comment(Base, TimestampMixin):
         ForeignKey("article.id", ondelete="CASCADE"), nullable=False
     )
     user_id: Mapped[int] = mapped_column(ForeignKey("user.id", ondelete="CASCADE"), nullable=False)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("comment.id", ondelete="CASCADE"), nullable=True
+    )
 
     article: Mapped["Article"] = relationship("Article", back_populates="comments")
     user: Mapped["User"] = relationship("User", back_populates="comments")

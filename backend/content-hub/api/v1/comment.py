@@ -34,6 +34,37 @@ async def _attach_comment_metadata(
     await attach_comment_article_titles(db, comments)
 
 
+async def _serialize_comments(
+    db: AsyncSession,
+    comments: Sequence[Comment],
+    viewer_id: int | None,
+    *,
+    include_replies: bool = False,
+) -> list[CommentOut]:
+    """Attach stats/titles and serialize comments, optionally nesting replies."""
+    roots = [comment for comment in comments if comment.parent_id is None]
+    replies: list[Comment] = []
+    if include_replies and roots:
+        replies = await CommentManager(db).list_replies_for_roots([root.id for root in roots])
+    await _attach_comment_metadata(db, [*comments, *replies], viewer_id)
+
+    replies_by_parent: dict[int, list[CommentOut]] = {}
+    for reply in replies:
+        if reply.parent_id is not None:
+            replies_by_parent.setdefault(reply.parent_id, []).append(
+                CommentOut.model_validate(reply)
+            )
+
+    serialized: list[CommentOut] = []
+    for comment in comments:
+        item = CommentOut.model_validate(comment)
+        if include_replies and comment.parent_id is None:
+            item.replies = replies_by_parent.get(comment.id, [])
+            item.reply_count = len(item.replies)
+        serialized.append(item)
+    return serialized
+
+
 def _validate_comment_content(content: str) -> None:
     """Reject blank (whitespace-only) content and NUL bytes with 422.
 
@@ -75,9 +106,9 @@ async def list_comments_by_article_endpoint(
         limit=limit,
         offset=offset,
     )
-    await _attach_comment_metadata(db, comments, viewer_id)
+    items = await _serialize_comments(db, comments, viewer_id, include_replies=True)
     return Page[CommentOut](
-        items=[CommentOut.model_validate(comment) for comment in comments],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,
@@ -104,9 +135,9 @@ async def list_comments_by_user_endpoint(
         offset=offset,
         viewer_id=viewer_id,
     )
-    await _attach_comment_metadata(db, comments, viewer_id)
+    items = await _serialize_comments(db, comments, viewer_id)
     return Page[CommentOut](
-        items=[CommentOut.model_validate(comment) for comment in comments],
+        items=items,
         total=total,
         limit=limit,
         offset=offset,
@@ -127,8 +158,8 @@ async def get_comment_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Comment not found",
         )
-    await _attach_comment_metadata(db, [comment], viewer_id)
-    return comment
+    items = await _serialize_comments(db, [comment], viewer_id, include_replies=True)
+    return items[0]
 
 
 @router.post("/", response_model=CommentOut, status_code=status.HTTP_201_CREATED)
@@ -156,10 +187,30 @@ async def create_comment_endpoint(
             detail="Article not found",
         )
     manager = CommentManager(db)
+    if comment_in.parent_id is not None:
+        parent = await manager.get_comment(comment_in.parent_id)
+        if parent is None or not await is_comment_visible(
+            db, comment_in.parent_id, current_user.id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Parent comment not found",
+            )
+        if parent.article_id != comment_in.article_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Parent comment must belong to the same article",
+            )
+        if parent.parent_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Replies can only be one level deep",
+            )
     comment = await manager.create_comment(
         content=comment_in.content,
         article_id=comment_in.article_id,
         user_id=comment_in.user_id,
+        parent_id=comment_in.parent_id,
     )
     await notify_comment_created(
         db,
@@ -168,8 +219,8 @@ async def create_comment_endpoint(
         actor_id=current_user.id,
         parent_comment_id=getattr(comment, "parent_id", None),
     )
-    await _attach_comment_metadata(db, [comment], current_user.id)
-    return comment
+    items = await _serialize_comments(db, [comment], current_user.id)
+    return items[0]
 
 
 @router.put("/{comment_id:int}", response_model=CommentOut)
@@ -193,8 +244,8 @@ async def update_comment_endpoint(
         )
     _validate_comment_content(comment_update.content)
     updated_comment = await manager.update_comment(comment_id, comment_update.content)
-    await _attach_comment_metadata(db, [updated_comment], current_user.id)
-    return updated_comment
+    items = await _serialize_comments(db, [updated_comment], current_user.id, include_replies=True)
+    return items[0]
 
 
 @router.delete("/{comment_id:int}", status_code=status.HTTP_204_NO_CONTENT)

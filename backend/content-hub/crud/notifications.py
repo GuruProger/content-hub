@@ -105,7 +105,7 @@ async def notify_comment_created(
         parent = await session.get(Comment, parent_comment_id)
         if parent is None:
             return None
-        return await create_notification(
+        reply_notification = await create_notification(
             session,
             recipient_id=parent.user_id,
             actor_id=actor_id,
@@ -113,6 +113,18 @@ async def notify_comment_created(
             article_id=article_id,
             comment_id=comment_id,
         )
+        article = await session.get(Article, article_id)
+        article_notification = None
+        if article is not None and article.user_id != parent.user_id:
+            article_notification = await create_notification(
+                session,
+                recipient_id=article.user_id,
+                actor_id=actor_id,
+                type=NotificationType.COMMENT,
+                article_id=article_id,
+                comment_id=comment_id,
+            )
+        return reply_notification or article_notification
     article = await session.get(Article, article_id)
     if article is None:
         return None

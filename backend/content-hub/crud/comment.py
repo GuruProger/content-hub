@@ -92,11 +92,18 @@ class CommentManager:
         result = await self.db_session.execute(query)
         return result.scalar()
 
-    async def create_comment(self, content: str, article_id: int, user_id: int) -> Comment:
+    async def create_comment(
+        self,
+        content: str,
+        article_id: int,
+        user_id: int,
+        parent_id: int | None = None,
+    ) -> Comment:
         new_comment = Comment(
             content=content,
             article_id=article_id,
             user_id=user_id,
+            parent_id=parent_id,
         )
         self.db_session.add(new_comment)
         try:
@@ -154,6 +161,7 @@ class CommentManager:
     ) -> tuple[list[Comment], int]:
         base = select(Comment).filter(
             Comment.article_id == article_id,
+            Comment.parent_id.is_(None),
             comment_author_active_clause(),
         )
         total = (
@@ -166,6 +174,22 @@ class CommentManager:
         )
         result = await self.db_session.execute(query)
         return list(result.scalars().all()), total
+
+    async def list_replies_for_roots(self, root_ids: Sequence[int]) -> list[Comment]:
+        ids = list(root_ids)
+        if not ids:
+            return []
+        query = (
+            select(Comment)
+            .filter(
+                Comment.parent_id.in_(ids),
+                comment_author_active_clause(),
+            )
+            .options(selectinload(Comment.user))
+            .order_by(Comment.created_at.asc(), Comment.id.asc())
+        )
+        result = await self.db_session.execute(query)
+        return list(result.scalars().all())
 
     async def list_comments_by_user(
         self,
