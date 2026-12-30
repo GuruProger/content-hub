@@ -5,6 +5,7 @@ import type { ArticleFormInitial, ArticleFormPayload } from "~/components/Articl
 import { useArticleDraft } from "~/composables/useArticleDraft";
 import { useUnsavedChanges } from "~/composables/useUnsavedChanges";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { coverFormData, type CoverChange } from "~/utils/covers";
 import { formatDraftTime } from "~/utils/editor";
 
 definePageMeta({ middleware: "auth" });
@@ -23,6 +24,11 @@ const auth = useAuth();
 const loading = ref(false);
 const formError = ref("");
 const fieldErrors = ref<Record<string, string>>({});
+const pendingCover = ref<CoverChange>({ file: null, remove: false });
+
+function onCoverChange(change: CoverChange) {
+  pendingCover.value = change;
+}
 
 const {
   renderedInitial,
@@ -68,6 +74,19 @@ async function submit(payload: ArticleFormPayload) {
       is_published: payload.is_published,
       tags: payload.tags,
     });
+    if (pendingCover.value.file) {
+      try {
+        await api.put<Article>(`/api/v1/articles/${created.id}/cover`, coverFormData(pendingCover.value.file));
+      } catch (coverError) {
+        commitSuccess();
+        armLeave();
+        await navigateTo({
+          path: `/articles/${created.id}/edit`,
+          query: { coverError: errorMessage(coverError) },
+        });
+        return;
+      }
+    }
     commitSuccess();
     armLeave();
     await navigateTo(`/articles/${created.id}`);
@@ -118,6 +137,7 @@ function cancel() {
           :form-error="formError"
           :field-errors="fieldErrors"
           :status-text="statusText"
+          @cover-change="onCoverChange"
           @submit="submit"
           @cancel="cancel"
           @change="onChange"

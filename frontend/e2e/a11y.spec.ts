@@ -62,10 +62,21 @@ test("key pages have no serious accessibility violations", async ({ page }) => {
   await page.goto("/articles/new");
   await page.locator("#article-title").fill(title);
   await page.locator("#article-content").fill("Accessibility story body.\n\n## Section\nMore body.");
+  const coverPng = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  await page.locator("#article-cover").setInputFiles({
+    name: "cover.png",
+    mimeType: "image/png",
+    buffer: coverPng,
+  });
+  await expect(page.locator(".cover-preview img")).toBeVisible();
   await page.locator("#article-published").check();
   await page.getByRole("button", { name: "Save article" }).click();
   await expect(page).toHaveURL(/\/articles\/\d+$/);
   await page.waitForLoadState("networkidle");
+  await expect(page.locator(".article-cover img")).toBeVisible();
   await expectNoSeriousViolations(page, "/articles/:id");
 
   await page.getByLabel("Write a comment").fill("Accessibility check comment");

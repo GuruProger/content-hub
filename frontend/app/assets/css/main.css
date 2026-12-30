@@ -3848,3 +3848,90 @@ main#main-content:focus {
     padding-left: 22px;
   }
 }
+
+/* ==========================================================================
+   Article covers
+   ========================================================================== */
+
+.poster-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.article-cover {
+  margin: 0 0 32px;
+  border: 1px solid var(--ink);
+}
+
+.article-cover img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 520px;
+  object-fit: cover;
+}
+
+.story-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.story-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.story-thumb {
+  display: block;
+  flex: 0 0 112px;
+  width: 112px;
+  height: 84px;
+  object-fit: cover;
+  border: 1px solid var(--hairline);
+}
+
+.cover-upload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.cover-preview {
+  max-width: 360px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ink);
+}
+
+.cover-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 220px;
+  object-fit: cover;
+}
+
+.cover-upload-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cover-file-input {
+  max-width: 100%;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+@media (max-width: 720px) {
+  .story-thumb {
+    flex-basis: 84px;
+    width: 84px;
+    height: 64px;
+  }
+}

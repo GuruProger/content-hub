@@ -6,6 +6,7 @@ import { buildTableOfContents, readingProgressPercent } from "~/utils/article";
 import { reconcileSaveError } from "~/utils/bookmarks";
 import { copyTextToClipboard } from "~/utils/clipboard";
 import { addReplyToTree, countComments, removeCommentFromTree, updateCommentTree } from "~/utils/comments";
+import { coverDataUri } from "~/utils/covers";
 import { formatDate, readingTime } from "~/utils/format";
 import { validateComment } from "~/utils/validation";
 
@@ -128,6 +129,7 @@ const kicker = computed(() => {
 });
 
 const readLabel = computed(() => readingTime(article.value?.content || ""));
+const articleCover = computed(() => coverDataUri(article.value?.cover));
 
 const hasMoreComments = computed(
   () => commentsOffset.value < commentsTotal.value && comments.value.length < commentsTotal.value,
@@ -628,6 +630,9 @@ watch(
         </aside>
 
         <div class="article-body-col">
+          <figure v-if="articleCover" class="article-cover">
+            <img :src="articleCover" :alt="`Cover image for ${article.title}`" />
+          </figure>
           <ArticleBody :content="article.content || ''" />
 
           <div class="article-tags-row">

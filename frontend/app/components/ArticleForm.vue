@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { nextTick } from "vue";
+import { nextTick, onBeforeUnmount } from "vue";
+import { coverDataUri, validateCoverFile, type CoverChange } from "~/utils/covers";
 import { parseTags, readingTime, validateTags } from "~/utils/format";
 
 export interface ArticleFormInitial {
@@ -19,6 +20,7 @@ export interface ArticleFormPayload {
 const props = withDefaults(
   defineProps<{
     initial?: ArticleFormInitial;
+    initialCover?: string | null;
     submitLabel?: string;
     loading?: boolean;
     formError?: string;
@@ -27,6 +29,7 @@ const props = withDefaults(
   }>(),
   {
     initial: () => ({ title: "", content: "", tags: [], is_published: false }),
+    initialCover: null,
     submitLabel: "Save article",
     loading: false,
     formError: "",
@@ -39,6 +42,7 @@ const emit = defineEmits<{
   submit: [payload: ArticleFormPayload];
   cancel: [];
   change: [payload: ArticleFormPayload];
+  coverChange: [change: CoverChange];
 }>();
 
 type EditorTab = "write" | "preview";
@@ -52,6 +56,52 @@ const localErrors = ref<Record<string, string>>({});
 const activeTab = ref<EditorTab>("write");
 const writeTabRef = ref<HTMLButtonElement | null>(null);
 const previewTabRef = ref<HTMLButtonElement | null>(null);
+
+const coverInput = ref<HTMLInputElement | null>(null);
+const coverPreview = ref<string | null>(null);
+const coverRemoved = ref(false);
+const coverError = ref("");
+
+const displayedCover = computed(() => {
+  if (coverPreview.value) return coverPreview.value;
+  if (coverRemoved.value) return null;
+  return coverDataUri(props.initialCover);
+});
+const coverErrorText = computed(() => props.fieldErrors.cover || coverError.value);
+
+function revokeCoverPreview() {
+  if (coverPreview.value) {
+    URL.revokeObjectURL(coverPreview.value);
+    coverPreview.value = null;
+  }
+}
+
+onBeforeUnmount(revokeCoverPreview);
+
+function onCoverSelected(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0] || null;
+  if (!file) return;
+  coverError.value = "";
+  const validationError = validateCoverFile(file);
+  if (validationError) {
+    coverError.value = validationError;
+    input.value = "";
+    return;
+  }
+  revokeCoverPreview();
+  coverPreview.value = URL.createObjectURL(file);
+  coverRemoved.value = false;
+  emit("coverChange", { file, remove: false });
+}
+
+function removeCover() {
+  coverError.value = "";
+  revokeCoverPreview();
+  coverRemoved.value = true;
+  if (coverInput.value) coverInput.value.value = "";
+  emit("coverChange", { file: null, remove: true });
+}
 
 const parsedTags = computed(() => parseTags(tagsRaw.value));
 
@@ -138,6 +188,37 @@ function onSubmit() {
         />
         <span class="field-hint">{{ title.length }} / 255 characters.</span>
         <span v-if="combinedErrors.title" class="field-error">{{ combinedErrors.title }}</span>
+      </div>
+
+      <div class="form-field span-2">
+        <label class="field-label" for="article-cover">Cover image</label>
+        <div class="cover-upload">
+          <div v-if="displayedCover" class="cover-preview">
+            <img :src="displayedCover" alt="Cover preview" />
+          </div>
+          <div class="cover-upload-controls">
+            <input
+              id="article-cover"
+              ref="coverInput"
+              class="cover-file-input"
+              type="file"
+              accept="image/jpeg,image/jpg,image/png,image/webp,image/gif"
+              aria-describedby="article-cover-hint"
+              @change="onCoverSelected"
+            />
+            <div id="article-cover-hint" class="field-hint">
+              JPEG, PNG, WEBP or GIF · up to 5 MB. Shown in the feed and at the top of the story.
+            </div>
+            <PrimeButton
+              v-if="displayedCover"
+              type="button"
+              label="Remove cover"
+              class="btn-ghost"
+              @click="removeCover"
+            />
+          </div>
+        </div>
+        <span v-if="coverErrorText" class="field-error">{{ coverErrorText }}</span>
       </div>
 
       <div class="form-field span-2 editor-content">

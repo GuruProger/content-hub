@@ -118,7 +118,7 @@ export interface Article {
   is_liked: boolean;
   is_saved: boolean;
   tags: TagRead[];
-  cover_url?: string | null;
+  cover?: string | null;
 }
 
 export interface BookmarkOut {

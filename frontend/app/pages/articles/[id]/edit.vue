@@ -5,6 +5,7 @@ import type { ArticleFormInitial, ArticleFormPayload } from "~/components/Articl
 import { useArticleDraft } from "~/composables/useArticleDraft";
 import { useUnsavedChanges } from "~/composables/useUnsavedChanges";
 import { errorMessage, isApiError } from "~/utils/api-error";
+import { coverFormData, type CoverChange } from "~/utils/covers";
 import { formatDraftTime } from "~/utils/editor";
 
 definePageMeta({ middleware: "auth" });
@@ -25,6 +26,11 @@ const notOwner = computed(() =>
 const saving = ref(false);
 const formError = ref("");
 const fieldErrors = ref<Record<string, string>>({});
+const pendingCover = ref<CoverChange>({ file: null, remove: false });
+
+function onCoverChange(change: CoverChange) {
+  pendingCover.value = change;
+}
 
 const {
   renderedInitial,
@@ -72,6 +78,9 @@ async function loadArticle() {
   try {
     const loaded = await api.get<Article>(`/api/v1/articles/${id}`, { auth: true });
     article.value = loaded;
+    if (typeof route.query.coverError === "string" && route.query.coverError) {
+      formError.value = route.query.coverError;
+    }
     if (auth.user.value && loaded.user_id === auth.user.value.id) {
       prime(articleFields(loaded));
     }
@@ -92,8 +101,10 @@ async function submit(payload: ArticleFormPayload) {
   saving.value = true;
   formError.value = "";
   fieldErrors.value = {};
+  let patched: Article | null = null;
   try {
     const original = article.value;
+    let updated = original;
     const changes: UpdateArticlePayload = {};
     if (payload.title !== original.title) changes.title = payload.title;
     if (payload.content !== (original.content || "")) changes.content = payload.content;
@@ -101,12 +112,21 @@ async function submit(payload: ArticleFormPayload) {
     const originalTags = original.tags.map((tag) => tag.name);
     if (payload.tags.join(",") !== originalTags.join(",")) changes.tags = payload.tags;
     if (Object.keys(changes).length > 0) {
-      await api.patch<Article>(`/api/v1/articles/${original.id}`, changes);
+      updated = await api.patch<Article>(`/api/v1/articles/${original.id}`, changes);
+      patched = updated;
     }
+    if (pendingCover.value.remove) {
+      updated = await api.del<Article>(`/api/v1/articles/${updated.id}/cover`);
+    } else if (pendingCover.value.file) {
+      updated = await api.put<Article>(`/api/v1/articles/${updated.id}/cover`, coverFormData(pendingCover.value.file));
+    }
+    pendingCover.value = { file: null, remove: false };
+    article.value = updated;
     commitSuccess();
     armLeave();
-    await navigateTo(`/articles/${original.id}`);
+    await navigateTo(`/articles/${updated.id}`);
   } catch (error) {
+    if (patched) article.value = patched;
     if (isApiError(error)) {
       fieldErrors.value = error.fields || {};
       formError.value = error.message;
@@ -177,11 +197,13 @@ onMounted(loadArticle);
           <ArticleForm
             :key="formVersion"
             :initial="renderedInitial"
+            :initial-cover="article.cover ?? null"
             submit-label="Save changes"
             :loading="saving"
             :form-error="formError"
             :field-errors="fieldErrors"
             :status-text="statusText"
+            @cover-change="onCoverChange"
             @submit="submit"
             @cancel="cancel"
             @change="onChange"

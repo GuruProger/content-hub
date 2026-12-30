@@ -3,6 +3,7 @@ import type { Article, BookmarkOut, Page, TagSummary } from "~/types/api";
 import { errorMessage } from "~/utils/api-error";
 import { reconcileSaveError } from "~/utils/bookmarks";
 import { buildFeedApiQuery, buildFeedRouteQuery, parseFeedSort, type FeedSort } from "~/utils/discovery";
+import { coverDataUri } from "~/utils/covers";
 import { buildExcerpt, formatDate, readingTime } from "~/utils/format";
 import { buildTagFeedUrl } from "~/utils/feed";
 
@@ -53,6 +54,7 @@ const featured = computed(() => (page.value === 1 ? articles.value[0] || null : 
 const rest = computed(() => (featured.value ? articles.value.slice(1) : articles.value));
 
 const featuredExcerpt = computed(() => (featured.value ? buildExcerpt(featured.value.content || "", 220) : ""));
+const featuredCover = computed(() => coverDataUri(featured.value?.cover));
 
 const featuredCategory = computed(() => {
   const tag = featured.value?.tags?.[0]?.name;
@@ -424,7 +426,14 @@ const meta = computed(() => {
         </div>
         <figure class="poster">
           <div class="poster-art">
+            <img
+              v-if="featuredCover"
+              class="poster-cover"
+              :src="featuredCover"
+              :alt="`Cover image for ${featured.title}`"
+            />
             <svg
+              v-else
               viewBox="0 0 400 520"
               role="img"
               aria-label="Flat red Swiss-style poster with paper circles, black bars and the issue number"
@@ -495,7 +504,9 @@ const meta = computed(() => {
             </svg>
           </div>
           <figcaption>
-            <span><b>Fig. A</b> — Issue {{ issueNumber }}</span>
+            <span
+              ><b>{{ featuredCover ? "Cover" : "Fig. A" }}</b> — Issue {{ issueNumber }}</span
+            >
             <span>Words &amp; systems</span>
           </figcaption>
         </figure>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Article } from "~/types/api";
+import { coverDataUri } from "~/utils/covers";
 import { buildExcerpt, readingTime } from "~/utils/format";
 
 const props = withDefaults(
@@ -26,6 +27,8 @@ async function handleToggleSave() {
 
 const category = computed(() => props.article.tags?.[0]?.name || "Story");
 
+const coverSrc = computed(() => coverDataUri(props.article.cover));
+
 const excerpt = computed(() => {
   if (props.article.content) return buildExcerpt(props.article.content, 175);
   if (props.article.tags?.length) {
@@ -51,14 +54,17 @@ const indexLabel = computed(() => String(props.index + 1).padStart(2, "0"));
   <li class="story-row">
     <span v-if="showIndex" class="story-idx" aria-hidden="true">{{ indexLabel }}</span>
     <div class="story-body">
-      <p class="story-cat">
-        {{ category }}
-        <span v-if="!article.is_published" class="draft-flag">· Draft</span>
-      </p>
-      <h3 class="story-title">
-        <NuxtLink :to="`/articles/${article.id}`">{{ article.title }}</NuxtLink>
-      </h3>
-      <p v-if="excerpt" class="story-excerpt">{{ excerpt }}</p>
+      <img v-if="coverSrc" class="story-thumb" :src="coverSrc" alt="" loading="lazy" />
+      <div class="story-text">
+        <p class="story-cat">
+          {{ category }}
+          <span v-if="!article.is_published" class="draft-flag">· Draft</span>
+        </p>
+        <h3 class="story-title">
+          <NuxtLink :to="`/articles/${article.id}`">{{ article.title }}</NuxtLink>
+        </h3>
+        <p v-if="excerpt" class="story-excerpt">{{ excerpt }}</p>
+      </div>
     </div>
     <div class="story-meta">
       <NuxtLink :to="`/users/${article.user_id}`" class="m-author">
